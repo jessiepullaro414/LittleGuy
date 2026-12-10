@@ -427,6 +427,7 @@ fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         characters,
         portraits,
         character: 0,
+        hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
         quiet: theme_dark,
         reduced_motion: false,
         always_on_top: true,

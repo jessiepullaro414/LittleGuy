@@ -94,6 +94,7 @@ pub fn profile(base_url: &str) -> ModelProfile {
         supports_tools: false,
         supports_streaming: true,
         allow_http: false,
+        supports_images: false,
     }
 }
 

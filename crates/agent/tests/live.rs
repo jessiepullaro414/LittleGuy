@@ -31,6 +31,7 @@ async fn live() {
         supports_tools: false,
         supports_streaming: true,
         allow_http: true,
+        supports_images: false,
     };
     let key = std::env::var("LITTLEGUY_API_KEY")
         .ok()
@@ -148,6 +149,7 @@ async fn live_instructions() {
         supports_tools: false,
         supports_streaming: true,
         allow_http: true,
+        supports_images: false,
     };
     let mut opts = ClientOptions::from_profile(&p);
     opts.idle_timeout = Duration::from_secs(120);
@@ -223,6 +225,7 @@ async fn live_tool_call() {
         supports_tools: true,
         supports_streaming: true,
         allow_http: true,
+        supports_images: false,
     };
     if p.model.is_empty() {
         let c = Client::new(&p, None).unwrap();

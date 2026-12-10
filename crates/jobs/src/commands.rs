@@ -430,6 +430,7 @@ fn action_phrase(store: &Store, ws: &str, job: &Job) -> String {
         Ok(JobAction::Builtin(Builtin::Report(r))) => {
             format!("drafts the report for {}", md(&r))
         }
+        Ok(JobAction::Builtin(Builtin::Digest)) => "saves the day's digest in the journal".into(),
         Ok(JobAction::Script(id)) => match store.get_script(ws, &id) {
             Ok(Some(s)) => format!("runs script **S{}** {}", s.seq, md(&clip(&s.name, 60))),
             _ => "runs a script that no longer exists".into(),
@@ -546,6 +547,9 @@ fn parse_action(
         };
         return match name.to_ascii_lowercase().as_str() {
             "agenda" if rest.is_empty() => Ok((JobAction::Builtin(Builtin::Agenda), "Agenda".into())),
+            "digest" if rest.eq_ignore_ascii_case("save") => {
+                Ok((JobAction::Builtin(Builtin::Digest), "Day digest".into()))
+            }
             "report" => {
                 let range = if rest.is_empty() { "week" } else { rest };
                 parse_range(range, ctx.now, ctx.tz).map_err(user)?;
@@ -561,7 +565,7 @@ fn parse_action(
                 Ok((JobAction::Script(s.id), s.name))
             }
             _ => Err(user(
-                "A job can run `/agenda`, `/report <range>`, `/script <n>`, or a request for the model in plain words.",
+                "A job can run `/agenda`, `/report <range>`, `/digest save`, `/script <n>`, or a request for the model in plain words.",
             )),
         };
     }

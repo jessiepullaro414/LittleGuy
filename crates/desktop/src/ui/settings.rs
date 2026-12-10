@@ -103,6 +103,7 @@ pub enum MCtl {
     Tools,
     Streaming,
     AllowHttp,
+    Images,
     Chat,
     Test,
 }
@@ -131,6 +132,7 @@ pub enum Ctl {
     EditInstructions,
     /// A character tile, by index into `CompanionForm::characters`.
     Char(usize),
+    Hotkey,
     Quiet,
     Reduced,
     OnTop,
@@ -162,6 +164,7 @@ pub fn ctl_for_field(f: Field) -> Ctl {
             },
         ),
         Field::Character => Ctl::Char(0),
+        Field::Hotkey => Ctl::Hotkey,
     }
 }
 
@@ -439,6 +442,14 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                 "Supports streaming",
                 true,
             )?;
+            l.y += CHECK_H + 2.0;
+            l.check(
+                c(MCtl::Images),
+                FIELD_X,
+                CHECK_H,
+                "Supports images (screenshots with /clip)",
+                true,
+            )?;
             l.y += CHECK_H + 4.0;
             l.label("Chat", CHECK_H)?;
             l.check(
@@ -678,6 +689,16 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     } else {
         l.y += 8.0;
     }
+    l.labelled("Chat hotkey", Ctl::Hotkey, 220.0, FieldKind::Edit)?;
+    let h = l.text(
+        "Opens the chat from any app. Leave empty for none.",
+        &g.small,
+        FIELD_X,
+        l.y - 6.0,
+        full,
+        Tone::Muted,
+    )?;
+    l.y += h + 10.0;
     l.label("Behaviour", CHECK_H)?;
     for (ctl, text, enabled) in [
         (Ctl::Quiet, "Quiet mode", true),
@@ -996,6 +1017,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::M(i, MCtl::Tools) => f.models.get(i).is_some_and(|m| m.supports_tools),
         Ctl::M(i, MCtl::Streaming) => f.models.get(i).is_some_and(|m| m.supports_streaming),
         Ctl::M(i, MCtl::AllowHttp) => f.models.get(i).is_some_and(|m| m.allow_http),
+        Ctl::M(i, MCtl::Images) => f.models.get(i).is_some_and(|m| m.supports_images),
         Ctl::M(i, MCtl::Chat) => f.models.get(i).is_some_and(|m| m.chat),
         Ctl::S(i, SCtl::Enabled) => f.servers.get(i).is_some_and(|s| s.enabled),
         Ctl::S(i, SCtl::Here) => f.servers.get(i).is_some_and(|s| s.here),
@@ -1017,6 +1039,10 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
         KeyState::Remove => Some(REMOVE_CUE),
     };
     match ctl {
+        Ctl::Hotkey => (
+            f.companion.hotkey.clone(),
+            Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
+        ),
         Ctl::ProfileCombo => (
             f.selected
                 .and_then(|i| f.models.get(i))
@@ -1362,6 +1388,7 @@ struct ModelCtls {
     tools: HWND,
     streaming: HWND,
     allow_http: HWND,
+    images: HWND,
     chat: HWND,
     test: HWND,
 }
@@ -1381,11 +1408,12 @@ impl ModelCtls {
             MCtl::Tools => self.tools,
             MCtl::Streaming => self.streaming,
             MCtl::AllowHttp => self.allow_http,
+            MCtl::Images => self.images,
             MCtl::Chat => self.chat,
             MCtl::Test => self.test,
         }
     }
-    fn all(&self) -> [HWND; 14] {
+    fn all(&self) -> [HWND; 15] {
         [
             self.id,
             self.base_url,
@@ -1399,6 +1427,7 @@ impl ModelCtls {
             self.tools,
             self.streaming,
             self.allow_http,
+            self.images,
             self.chat,
             self.test,
         ]
@@ -1454,6 +1483,7 @@ struct Fixed {
     remove_profile: HWND,
     add_server: HWND,
     instructions: HWND,
+    hotkey: HWND,
     quiet: HWND,
     reduced: HWND,
     on_top: HWND,
@@ -1943,6 +1973,12 @@ impl Settings {
             remove_profile: self.button(self.body, "Remove", 0, true)?,
             add_server: self.button(self.body, "Add server", 0, true)?,
             instructions: self.button(self.body, "Edit instructions...", 0, true)?,
+            hotkey: self.edit(
+                &self.form.companion.hotkey,
+                false,
+                Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
+                false,
+            )?,
             quiet: self.check(quiet, true, false)?,
             reduced: self.check(reduced, true, false)?,
             on_top: self.check(on_top, true, false)?,
@@ -2097,6 +2133,7 @@ impl Settings {
             tools: self.check(m.supports_tools, true, false)?,
             streaming: self.check(m.supports_streaming, true, false)?,
             allow_http: self.check(m.allow_http, true, false)?,
+            images: self.check(m.supports_images, true, false)?,
             chat: self.check(m.chat, true, false)?,
             test: self.button(self.body, "Test connection", 0, true)?,
         })
@@ -2156,6 +2193,7 @@ impl Settings {
             Ctl::AddServer => f.add_server,
             Ctl::EditInstructions => f.instructions,
             Ctl::Char(i) => *self.tiles.get(i)?,
+            Ctl::Hotkey => f.hotkey,
             Ctl::Quiet => f.quiet,
             Ctl::Reduced => f.reduced,
             Ctl::OnTop => f.on_top,
@@ -2175,6 +2213,7 @@ impl Settings {
             (Ctl::RemoveProfile, f.remove_profile),
             (Ctl::AddServer, f.add_server),
             (Ctl::EditInstructions, f.instructions),
+            (Ctl::Hotkey, f.hotkey),
             (Ctl::Quiet, f.quiet),
             (Ctl::Reduced, f.reduced),
             (Ctl::OnTop, f.on_top),
@@ -2188,7 +2227,7 @@ impl Settings {
         if let Some(i) = self.tiles.iter().position(|t| *t == h) {
             return Some(Ctl::Char(i));
         }
-        const M: [MCtl; 14] = [
+        const M: [MCtl; 15] = [
             MCtl::Id,
             MCtl::BaseUrl,
             MCtl::Model,
@@ -2201,6 +2240,7 @@ impl Settings {
             MCtl::Tools,
             MCtl::Streaming,
             MCtl::AllowHttp,
+            MCtl::Images,
             MCtl::Chat,
             MCtl::Test,
         ];
@@ -2355,6 +2395,7 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.hotkey,
                 self.fixed.quiet,
                 self.fixed.reduced,
                 self.fixed.on_top,
@@ -2421,6 +2462,7 @@ impl Settings {
             .chain(self.tiles.iter().copied())
             .chain([
                 self.fixed.profile,
+                self.fixed.hotkey,
                 self.fixed.save,
                 self.fixed.cancel,
                 self.fixed.add_profile,
@@ -2694,6 +2736,7 @@ impl Settings {
             m.supports_tools = checked(c.tools);
             m.supports_streaming = checked(c.streaming);
             m.allow_http = checked(c.allow_http);
+            m.supports_images = checked(c.images);
             m.chat = checked(c.chat);
         }
         for (s, c) in self.form.servers.iter_mut().zip(&self.servers) {
@@ -2709,6 +2752,7 @@ impl Settings {
         let f = &self.fixed;
         // The character is already in the form: tiles set it when picked.
         let comp = &mut self.form.companion;
+        comp.hotkey = super::window_text(f.hotkey);
         comp.quiet = checked(f.quiet);
         comp.reduced_motion = checked(f.reduced);
         comp.always_on_top = checked(f.on_top);
@@ -3160,7 +3204,7 @@ fn save() {
                                 "the token for server \"{}\"",
                                 s.form.servers.get(*i).map_or("", |m| m.id.trim())
                             ),
-                            Field::Character => String::new(),
+                            Field::Character | Field::Hotkey => String::new(),
                         },
                     ),
                     _ => (None, String::new()),

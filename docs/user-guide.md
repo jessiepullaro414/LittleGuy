@@ -96,6 +96,24 @@ the backup in its place, so a restore can itself be undone the same way.
   it celebrates and thanks you in its own words.
   Tray > Character > Import character (.zip)... adds a character pack.
 
+## Helpers
+
+See [helpers.md](helpers.md).
+
+- **Ctrl+Alt+Space** opens the chat from any app (Settings, Companion, "Chat
+  hotkey" changes it).
+- `/watch cargo` (a running program) or `/watch C:\builds\out.log until
+  Finished` (a log): Little Guy tells you when it's done, and looks worried
+  if it failed.
+- `/focus 25 write the report`: a focus session. Notifications wait, the
+  character works with you, and it goes in the journal when the time is up.
+- `/digest`: today's commits, finished tasks and journal. `/digest add
+  C:\code` adds a folder of git repositories; `/digest save` keeps it.
+- `/clip`: what's on the clipboard, with buttons to make it a task, a memory
+  or a journal entry. `/clip what does this mean?` asks the model. For a
+  screenshot, snip with Win+Shift+S first; the model's profile needs
+  "Supports images" ticked.
+
 ## Privacy, in one paragraph
 
 Everything stays on your PC except what you send to the model endpoint and

@@ -4,6 +4,7 @@
 pub mod config;
 pub mod credentials;
 pub mod events;
+pub mod hotkey;
 pub mod instructions;
 pub mod logging;
 pub mod paths;

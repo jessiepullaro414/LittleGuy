@@ -30,6 +30,7 @@ in (`now` plus a time zone), so every rule is tested with a fixed clock.
 | `/ws` · `/ws list` · `/ws <name>` | Show, list, switch (creates the workspace if new; the app applies the switch). |
 | `/undo` | Reverse the model's last change in this workspace. |
 | `/new` | Start a fresh chat; the old one stays saved and searchable (handled by the app). |
+| `/watch` · `/focus` · `/digest` · `/clip` | Desktop helpers, handled by the app: see [helpers.md](helpers.md). |
 | `/help` | The list. |
 
 Numbers are per workspace and never reused: tasks `#3`, journal `J3`,

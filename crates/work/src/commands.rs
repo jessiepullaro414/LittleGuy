@@ -159,6 +159,13 @@ const HELP: &str = "\
 - `/job add every weekday at 8:30 : /agenda` · `/jobs` · `/job 2` · `/job run 2` · `/job pause 2`
 - `/script add powershell <name>` (body on the next lines) · `/scripts` · `/script approve 1` · `/script run 1`
 
+**Helpers**
+- Ctrl+Alt+Space opens this chat from any app (change it in Settings).
+- `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
+- `/focus 25 write the report` · `/focus` · `/focus stop`
+- `/digest` · `/digest save` · `/digest add C:\\code`
+- `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
+
 **Wardrobe and treats**
 - `/xp` · `/achievements` · `/wardrobe` · `/wear party hat` · `/unwear head`
 - `/treat` (or `/treat a biscuit`) when Little Guy did a good job

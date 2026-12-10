@@ -1569,7 +1569,9 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 name = "little-guy"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "embed-resource",
+ "image",
  "littleguy-agent",
  "littleguy-character",
  "littleguy-core",

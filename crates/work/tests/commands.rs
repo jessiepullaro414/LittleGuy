@@ -442,3 +442,89 @@ fn undo_with_nothing_to_undo() {
     let s = store();
     assert!(ok(&s, "/undo").contains("Nothing to undo"));
 }
+
+#[test]
+fn digest_lists_commits_tasks_and_journal_and_saves_once() {
+    use littleguy_work::digest::{self, RepoLog};
+    let s = store();
+    ok(&s, "/task Renew the cert");
+    ok_at(&s, at(2026, 12, 9, 9, 0), "/task Old one");
+    ok(&s, "/done 1");
+    ok(&s, "/journal decision keep the retry loop");
+    let tz = tz();
+    let ctx = Ctx {
+        workspace_id: WS,
+        now: now(),
+        tz: &tz,
+        export_dir: None,
+    };
+    assert_eq!(digest::since_iso(&ctx), "2026-12-09T00:00:00-05:00");
+    let repos = vec![
+        RepoLog {
+            name: "tools".into(),
+            commits: vec!["Fix the *parser*".into(), "Add tests".into()],
+            error: None,
+        },
+        RepoLog {
+            name: "broken".into(),
+            commits: vec![],
+            error: Some("not a git repository".into()),
+        },
+    ];
+    let r = digest::show(&s, &ctx, &repos, true);
+    assert!(!r.is_error, "{}", r.markdown);
+    let m = &r.markdown;
+    assert!(m.contains("**Today, Wed 9 Dec**"), "{m}");
+    assert!(
+        m.contains("**Commits** (2)") && m.contains(r"tools: Fix the \*parser\*"),
+        "{m}"
+    );
+    assert!(
+        m.contains("**Tasks done** (1)") && m.contains("#1 Renew the cert"),
+        "{m}"
+    );
+    assert!(m.contains("decision: keep the retry loop"), "{m}");
+    assert!(
+        m.contains("Couldn't read broken: not a git repository"),
+        "{m}"
+    );
+    assert!(!m.contains("Old one"), "{m}");
+
+    let saved = digest::save(&s, &ctx, &repos, true);
+    assert!(
+        !saved.is_error && saved.markdown.contains("Saved in the journal as **J2**"),
+        "{}",
+        saved.markdown
+    );
+    assert!(matches!(
+        saved.actions[..],
+        [littleguy_work::Action::JournalAdded { .. }]
+    ));
+    // A saved digest is not part of the next one.
+    let again = digest::show(&s, &ctx, &repos, true);
+    assert!(
+        again.markdown.contains("**Journal** (1)"),
+        "{}",
+        again.markdown
+    );
+}
+
+#[test]
+fn an_empty_digest_says_how_to_add_folders() {
+    use littleguy_work::digest;
+    let s = store();
+    let tz = tz();
+    let ctx = Ctx {
+        workspace_id: WS,
+        now: now(),
+        tz: &tz,
+        export_dir: None,
+    };
+    let r = digest::save(&s, &ctx, &[], false);
+    assert!(
+        r.markdown.contains("Nothing yet") && r.markdown.contains("/digest add"),
+        "{}",
+        r.markdown
+    );
+    assert!(r.actions.is_empty());
+}

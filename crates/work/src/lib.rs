@@ -17,6 +17,7 @@
 pub mod agenda;
 mod commands;
 mod context;
+pub mod digest;
 pub mod fmt;
 pub mod report;
 pub mod schema;

@@ -6,6 +6,23 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Five helpers ([docs/helpers.md](docs/helpers.md)):
+  - **Chat hotkey**: Ctrl+Alt+Space opens the chat from any app (pressed
+    again, it closes it). Change it or turn it off in Settings (Companion).
+  - **`/watch`**: tells you when a running program exits (`/watch cargo`,
+    `/watch pid 1234`) or a log shows a line or stops growing
+    (`/watch C:\builds\out.log until Finished`), with a note, a tray
+    notification and the character's notify or error reaction.
+  - **`/focus 25 [label]`**: a focus session. The character works alongside
+    you, notifications wait, and at the end it celebrates and logs the
+    session in the journal.
+  - **`/digest`**: today's git commits (from folders added with
+    `/digest add`), finished tasks and journal; `/digest save` keeps it in
+    the journal, and a job can do that every evening
+    (`/job add every weekday at 17:30 : /digest save`).
+  - **`/clip`**: ask the model about the clipboard, or make it a task, a
+    memory or a journal entry. Screenshots (Win+Shift+S) work with models
+    marked "Supports images" (new checkbox in Settings).
 - Settings picks the character from a grid of portrait tiles instead of a
   drop-down, like a game's character select: the chosen one has a check
   badge and plays its idle animation (it stays still with reduced motion on), and

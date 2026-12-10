@@ -42,6 +42,7 @@ async fn main() {
         supports_tools: false,
         supports_streaming: true,
         allow_http: true,
+        supports_images: false,
     };
     let client = match Client::new(&p, key) {
         Ok(c) => c,

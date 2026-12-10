@@ -26,6 +26,8 @@ pub enum Builtin {
     Agenda,
     /// A report draft, as `/report <range>` (week, last week, month, ...).
     Report(String),
+    /// Today's digest saved in the journal, as `/digest save`.
+    Digest,
 }
 
 impl JobAction {
@@ -132,6 +134,12 @@ mod tests {
         assert_eq!(JobAction::from_json(&b.to_json()).unwrap(), b);
         let c = JobAction::Builtin(Builtin::Agenda);
         assert_eq!(JobAction::from_json(&c.to_json()).unwrap(), c);
+        let d = JobAction::Builtin(Builtin::Digest);
+        assert_eq!(
+            d.to_json(),
+            r#"{"kind":"builtin","value":{"name":"digest"}}"#
+        );
+        assert_eq!(JobAction::from_json(&d.to_json()).unwrap(), d);
         assert_eq!(ToolScope::ReadOnly.to_json(), r#"{"kind":"read_only"}"#);
         assert_eq!(ToolScope::from_json("garbage"), ToolScope::None);
         let t = ToolScope::Tools(vec!["agenda".into()]);

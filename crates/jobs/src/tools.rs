@@ -55,7 +55,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                         "description": "In words: every day at 5pm, every weekday at 8:30, every mon and thu at 9am, every 2 hours, every 30 minutes on weekdays between 9am and 5pm, on the 1st of every month at 9am, tomorrow at 9am, dec 12 at 3pm. Ambiguous input is rejected, never guessed."},
                     "prompt": {"type": "string", "minLength": 1, "maxLength": MAX_PROMPT_CHARS,
                         "description": "A request the model will carry out on schedule."},
-                    "builtin": {"type": "string", "enum": ["agenda", "report"],
+                    "builtin": {"type": "string", "enum": ["agenda", "report", "digest"],
                         "description": "A built-in: the agenda, or a report draft."},
                     "report_range": {"type": "string", "minLength": 1, "maxLength": 40,
                         "description": "For builtin report: week, last week, month, last month, today, yesterday. Default week."},
@@ -245,6 +245,8 @@ fn job_propose(
     } else if let Some(b) = s(a, "builtin") {
         if b == "agenda" {
             JobAction::Builtin(Builtin::Agenda)
+        } else if b == "digest" {
+            JobAction::Builtin(Builtin::Digest)
         } else {
             let range = s(a, "report_range").unwrap_or("week").to_lowercase();
             parse_range(&range, now, tz).map_err(fail)?;
@@ -391,6 +393,7 @@ fn jobs_list(store: &Store, ws: &str, tz: &TimeZone) -> Result<Done, WorkError> 
             Ok(JobAction::Prompt(p)) => json!({"prompt": clip(&p, 300)}),
             Ok(JobAction::Builtin(Builtin::Agenda)) => json!({"builtin": "agenda"}),
             Ok(JobAction::Builtin(Builtin::Report(r))) => json!({"builtin": "report", "range": r}),
+            Ok(JobAction::Builtin(Builtin::Digest)) => json!({"builtin": "digest"}),
             Ok(JobAction::Script(id)) => {
                 let n = store.get_script(ws, &id)?.map(|s| s.seq);
                 json!({"script_number": n})

@@ -71,6 +71,12 @@ release install puts `packs/` next to `little-guy.exe`.
   that ask the model on a schedule, and approved PowerShell or Python scripts
   from folders you list. See [docs/scheduler.md](docs/scheduler.md) and
   [docs/scripts.md](docs/scripts.md).
+- **Helpers** ([docs/helpers.md](docs/helpers.md)): **Ctrl+Alt+Space** opens
+  the chat from any app; `/watch cargo` or `/watch <log> until Finished`
+  tells you when a build is done; `/focus 25` is a focus session the
+  character works through with you; `/digest` sums up today's commits, tasks
+  and journal; `/clip` asks about, or keeps, what's on the clipboard,
+  screenshots included.
 - **Rewards**: finishing tasks and writing the journal earn XP; `/xp`,
   `/achievements`, `/wardrobe` and `/wear party hat`, and `/treat` when it
   did a good job. See

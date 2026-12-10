@@ -3,7 +3,11 @@
 
 mod app;
 mod backup;
+mod clip;
+mod digest;
+mod focus;
 mod geometry;
+mod hotkey;
 mod local_tools;
 mod mcp_glue;
 mod monitor;
@@ -12,6 +16,7 @@ mod startup;
 mod surface;
 mod tray;
 mod ui;
+mod watch;
 mod win;
 
 fn main() {

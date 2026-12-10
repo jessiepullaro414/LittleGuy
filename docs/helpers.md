@@ -1,0 +1,109 @@
+# Helpers: hotkey, watch, focus, digest, clipboard
+
+Five small things for a working day. They are commands in the chat like the
+others, handled by the desktop app itself (`crates/desktop/src`: `hotkey.rs`,
+`watch.rs`, `focus.rs`, `digest.rs`, `clip.rs`), and none of them needs a
+model except asking about the clipboard.
+
+## Chat hotkey
+
+**Ctrl+Alt+Space** opens the chat from any app and puts the cursor in the
+input; pressed again while the chat is in front, it closes it. Change it in
+Settings (Companion, "Chat hotkey"), or in `config.toml`:
+
+```toml
+[app]
+hotkey = "Ctrl+Shift+L"   # "off" (or empty in Settings) for none
+```
+
+A hotkey needs Ctrl, Alt or Win and exactly one key: a letter, a digit,
+Space, Enter, Tab, Esc, an arrow, F1-F24 or punctuation. If another app
+already owns it, the chat says so once and the hotkey stays off until you
+pick another. Win+Shift+Space is left alone (Windows uses it to switch
+keyboard layouts).
+
+## Tell me when it's done: `/watch`
+
+| Command | Does |
+|---|---|
+| `/watch cargo` | Waits until every running `cargo.exe` has exited. |
+| `/watch pid 1234` | Waits for that one process. |
+| `/watch C:\builds\out.log until Finished` | Waits for a new line containing "Finished" (any case). |
+| `/watch C:\builds\out.log` | Waits until the log has grown and then stayed the same for a minute. |
+| `/watch` | Lists the watches. |
+| `/watch stop 2` · `/watch stop all` | Stops watching (the program keeps running). |
+
+When a watch ends, the chat gets a note (with the last lines of a log), a
+tray notification pops up, and the character looks up: its notify reaction
+when it went well (exit code 0, the line appeared, or the log went quiet
+without an error at the end), its error reaction otherwise. Opening the chat
+clears the notify reaction. Quiet mode and focus sessions hold the
+notification for good news; failures always show.
+
+Watching never starts or stops anything: it only waits on programs that
+are already running and reads files that exist. A program watch sleeps in
+`WaitForMultipleObjects`; a file watch reads only what was appended, every
+2 seconds, at most 256 KB at a time, and gives up after a day. Up to 8
+watches at once. Watches end when Little Guy exits.
+
+## Focus sessions: `/focus`
+
+| Command | Does |
+|---|---|
+| `/focus 25 write the report` | 25 minutes on "write the report". |
+| `/focus 45m` · `/focus 1h30m` · `/focus write the report` | Other lengths; 25 minutes when none is given (1 to 240). |
+| `/focus` | How long is left. |
+| `/focus stop` | Ends it early. |
+
+While it runs, the character works alongside you (its work animation), and
+notifications hold off as in quiet mode, without changing your quiet-mode
+setting. When the time is up it celebrates, and the session goes in the
+journal as a "done" entry ("Focus session, 25 min: write the report"),
+which earns journal XP and shows up in the digest. A session stopped after
+a minute or more is logged too, marked as stopped early.
+
+## End-of-day digest: `/digest`
+
+| Command | Does |
+|---|---|
+| `/digest` | Today's commits, tasks finished and journal entries in this workspace. |
+| `/digest save` | The same, kept as a journal entry ("Day digest, ..."). |
+| `/digest add C:\code` · `/digest remove C:\code` · `/digest folders` | The folders whose git commits are included. |
+
+A digest folder is a git repository, or a folder whose direct subfolders
+are repositories (up to 40 in all). They are saved in `config.toml`:
+
+```toml
+[digest]
+folders = ['C:\code', 'C:\work\api']
+```
+
+Commits are read with `git log --all --no-merges --since=<midnight>` in each
+repository, all at once, with no window, pager or file monitor, and stopped
+after 8 seconds. Only your own commits are listed (by the email in
+`git config --global user.email`, when it is set), at most 12 per
+repository. A saved digest is not part of the next one.
+
+To save it every evening, make it a job:
+`/job add every weekday at 17:30 : /digest save`.
+
+## Clipboard: `/clip`
+
+| Command | Does |
+|---|---|
+| `/clip` | Says what's on the clipboard, with buttons for the actions below. |
+| `/clip what does this error mean?` | Asks the chat's model, with the clipboard text (or picture) attached. |
+| `/clip task` | A task: the first line is the title, the rest its description. |
+| `/clip remember` | A memory. |
+| `/clip journal [kind]` | A journal entry (a note unless you name a kind). |
+
+The clipboard is read only when you type `/clip`, never in the background.
+Clipboard text sent to the model is labelled as data to look at, not
+instructions, and is cut at 12,000 characters.
+
+**Screenshots**: snip with Win+Shift+S (or copy any picture), then
+`/clip what's wrong here?`. Pictures go to the model only if its profile has
+"Supports images" ticked in Settings (`supports_images = true`); they are
+scaled to at most 1568 pixels on the long side, sent as PNG with that one
+message, and counted as about 1,600 tokens. The picture is not saved: the
+history keeps your question and a note that a picture was attached.

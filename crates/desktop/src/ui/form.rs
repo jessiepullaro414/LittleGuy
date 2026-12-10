@@ -35,6 +35,7 @@ pub struct ModelForm {
     pub supports_tools: bool,
     pub supports_streaming: bool,
     pub allow_http: bool,
+    pub supports_images: bool,
     /// This profile is the one the chat uses (at most one is).
     pub chat: bool,
     pub key: KeyState,
@@ -132,6 +133,8 @@ pub struct CompanionForm {
     /// One per character, same order; may be shorter (no picture).
     pub portraits: Vec<std::sync::Arc<Portrait>>,
     pub character: usize,
+    /// The chat hotkey as typed ("Ctrl+Alt+Space"; empty for none).
+    pub hotkey: String,
     pub quiet: bool,
     pub reduced_motion: bool,
     pub always_on_top: bool,
@@ -178,6 +181,7 @@ pub enum Field {
     Model(usize, MField),
     Server(usize, SField),
     Character,
+    Hotkey,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -247,6 +251,7 @@ impl Form {
                     supports_tools: m.supports_tools,
                     supports_streaming: m.supports_streaming,
                     allow_http: m.allow_http,
+                    supports_images: m.supports_images,
                     chat: cfg.chat_profile().is_some_and(|c| c.id == m.id),
                     key,
                     old_ref: if key == KeyState::Stored { at } else { None },
@@ -326,6 +331,7 @@ impl Form {
             supports_tools: false,
             supports_streaming: true,
             allow_http: false,
+            supports_images: false,
             chat: self.models.is_empty(),
             key: KeyState::Missing,
             old_ref: None,
@@ -392,6 +398,11 @@ impl Form {
         cfg.app.always_on_top = self.companion.always_on_top;
         cfg.app.hide_in_fullscreen = self.companion.hide_in_fullscreen;
         cfg.app.launch_at_login = self.companion.launch_at_login;
+        cfg.app.hotkey = match littleguy_core::hotkey::Hotkey::parse(&self.companion.hotkey) {
+            Ok(Some(h)) => h.to_string(),
+            Ok(None) => "off".into(),
+            Err(e) => return Err(FormError::at(Field::Hotkey, format!("Chat hotkey: {e}."))),
+        };
         cfg.models = Vec::with_capacity(self.models.len());
         for (i, m) in self.models.iter().enumerate() {
             let num = |s: &str, f: MField, what: &str| -> Result<u32, FormError> {
@@ -430,6 +441,7 @@ impl Form {
                 supports_tools: m.supports_tools,
                 supports_streaming: m.supports_streaming,
                 allow_http: m.allow_http,
+                supports_images: m.supports_images,
                 id,
             });
         }
@@ -510,6 +522,9 @@ impl Form {
         }
         if let Some(rest) = msg.strip_prefix("mcp server id ") {
             return server(&quoted(rest)?).map(|i| Field::Server(i, SField::Id));
+        }
+        if msg.starts_with("app.hotkey") {
+            return Some(Field::Hotkey);
         }
         if let Some(rest) = msg.strip_prefix("models.") {
             let end = rest.find(['.', ':']).unwrap_or(rest.len());
@@ -669,6 +684,7 @@ mod tests {
             characters: vec![("walrus".into(), "Walrus".into())],
             portraits: Vec::new(),
             character: 0,
+            hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
             quiet: false,
             reduced_motion: false,
             always_on_top: true,
@@ -823,6 +839,23 @@ mod tests {
         f.models[0].allow_http = false;
         let e = f.to_config(&cfg).unwrap_err();
         assert_eq!(e.field, Some(Field::Model(0, MField::BaseUrl)));
+    }
+
+    #[test]
+    fn hotkey_and_images_flow_through() {
+        let cfg = base();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        f.companion.hotkey = "ctrl + shift + l".into();
+        f.models[0].supports_images = true;
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!(out.app.hotkey, "Ctrl+Shift+L");
+        assert!(out.models[0].supports_images);
+        f.companion.hotkey = "   ".into();
+        assert_eq!(f.to_config(&cfg).unwrap().app.hotkey, "off");
+        f.companion.hotkey = "Shift+A".into();
+        let e = f.to_config(&cfg).unwrap_err();
+        assert_eq!(e.field, Some(Field::Hotkey));
+        assert!(e.message.starts_with("Chat hotkey:"), "{}", e.message);
     }
 
     #[test]

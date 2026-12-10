@@ -37,8 +37,8 @@ pub use runner::{
 pub use schedule::{parse_schedule, Days, Schedule, TimeOfDay};
 pub use scheduler::{
     due, due_with, finish, finish_with, next_wake, next_wake_with, notification, prompt_for_model,
-    queue_manual_run, recover_interrupted, run_builtin, ClaimedRun, Finished, RunOutcome,
-    SchedulerConfig,
+    queue_manual_run, recover_interrupted, run_builtin, run_builtin_with, ClaimedRun, Finished,
+    RunOutcome, SchedulerConfig,
 };
 pub use scripts::{
     begin_script_run, record_refusal, record_script_result, sha256_hex, ApprovedScript,

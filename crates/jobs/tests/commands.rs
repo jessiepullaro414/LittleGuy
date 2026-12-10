@@ -449,3 +449,27 @@ fn jobs_list_reports_state() {
     assert!(o.is_error);
     let _ = JobRunStatus::Queued;
 }
+
+#[test]
+fn a_job_can_save_the_day_digest() {
+    let s = store();
+    let r = cmd(&s, "/job add every weekday at 17:30 : /digest save");
+    assert!(!r.is_error, "{}", r.markdown);
+    assert!(
+        r.markdown.contains("Added job **1** Day digest"),
+        "{}",
+        r.markdown
+    );
+    let r = cmd(&s, "/job 1");
+    assert!(
+        r.markdown.contains("saves the day's digest in the journal"),
+        "{}",
+        r.markdown
+    );
+    let r = cmd(&s, "/job add daily at 5pm : /digest");
+    assert!(
+        r.is_error && r.markdown.contains("/digest save"),
+        "{}",
+        r.markdown
+    );
+}

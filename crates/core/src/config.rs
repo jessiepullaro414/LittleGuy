@@ -23,6 +23,24 @@ pub struct AppConfig {
     pub mcp_servers: Vec<McpServer>,
     #[serde(default)]
     pub scripts: ScriptsSection,
+    #[serde(default, skip_serializing_if = "DigestSection::is_empty")]
+    pub digest: DigestSection,
+}
+
+/// The end-of-day digest (`/digest`): which folders hold git repositories
+/// to read today's commits from. Set with `/digest add <folder>` or by hand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct DigestSection {
+    /// A repository, or a folder whose direct subfolders are repositories.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<std::path::PathBuf>,
+}
+
+impl DigestSection {
+    fn is_empty(&self) -> bool {
+        self.folders.is_empty()
+    }
 }
 
 /// Where saved scripts may run (phase 6). Set by hand in `config.toml`.
@@ -55,6 +73,14 @@ pub struct AppSection {
     /// Id of the model profile the chat uses; unset = the first profile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_model: Option<String>,
+    /// Global shortcut that opens the chat from anywhere ("Ctrl+Alt+Space");
+    /// empty or "off" for none. See [`crate::hotkey::Hotkey::parse`].
+    #[serde(skip_serializing_if = "is_default_hotkey")]
+    pub hotkey: String,
+}
+
+fn is_default_hotkey(s: &String) -> bool {
+    s == crate::hotkey::DEFAULT_HOTKEY
 }
 
 impl Default for AppSection {
@@ -68,6 +94,7 @@ impl Default for AppSection {
             launch_at_login: false,
             scale: 0,
             chat_model: None,
+            hotkey: crate::hotkey::DEFAULT_HOTKEY.into(),
         }
     }
 }
@@ -95,6 +122,9 @@ pub struct ModelProfile {
     /// never allows plain HTTP to a public address.
     #[serde(default)]
     pub allow_http: bool,
+    /// The model takes pictures (a screenshot with `/clip`). Off by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub supports_images: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +200,10 @@ impl McpServer {
     pub fn allowed_in(&self, workspace_id: &str) -> bool {
         self.enabled && self.workspaces.iter().any(|w| w == workspace_id)
     }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_true(b: &bool) -> bool {
@@ -330,6 +364,17 @@ impl AppConfig {
         }
         if self.app.scale > 16 {
             return bad("app.scale must be 0 (auto) to 16".into());
+        }
+        if let Err(e) = crate::hotkey::Hotkey::parse(&self.app.hotkey) {
+            return bad(format!("app.hotkey: {e}"));
+        }
+        for d in &self.digest.folders {
+            if !d.is_absolute() {
+                return bad(format!(
+                    "digest.folders: {} is not a full path",
+                    d.display()
+                ));
+            }
         }
         for d in &self.scripts.approved_dirs {
             if !d.is_absolute() {

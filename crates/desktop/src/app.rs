@@ -66,12 +66,16 @@ const TIMER_FULLSCREEN: usize = 2;
 const TIMER_AGENT: usize = 3;
 /// Next scheduled job (or the next look at the schedule).
 const TIMER_JOBS: usize = 4;
+/// The end of a `/focus` session.
+const TIMER_FOCUS: usize = 5;
 /// A script finished on its worker thread.
 const WM_SCRIPT_DONE: u32 = WM_APP + 6;
 /// An MCP tool call is waiting for approval (or stopped waiting).
 const WM_APPROVAL: u32 = WM_APP + 7;
 /// Sign-in news or a status change from the MCP hub.
 const WM_MCP: u32 = WM_APP + 8;
+/// A `/watch` ended (posted from its thread).
+const WM_WATCH: u32 = WM_APP + 9;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -155,6 +159,10 @@ struct App {
     active_runs: Vec<ActiveRun>,
     /// Scripts that finished on a worker thread, for the UI thread to record.
     script_done: Arc<Mutex<Vec<ScriptDone>>>,
+    /// `/watch`: programs and log files being watched.
+    watcher: crate::watch::Watcher,
+    /// `/focus`: the session in progress.
+    focus: Option<crate::focus::Session>,
     /// Tray "Pause jobs": nothing scheduled starts while set.
     jobs_paused: bool,
     /// Job and script results for the chat panel, not yet shown.
@@ -430,6 +438,8 @@ pub fn run() -> Result<(), BoxError> {
         reward_notes: Vec::new(),
         active_runs: Vec::new(),
         script_done: Arc::new(Mutex::new(Vec::new())),
+        watcher: crate::watch::Watcher::new(sprite, WM_WATCH),
+        focus: None,
         jobs_paused: false,
         job_notes: Vec::new(),
         mcp: None,
@@ -464,6 +474,7 @@ pub fn run() -> Result<(), BoxError> {
     let out = app.behavior.handle(0, Input::Tick);
     app.apply(out, 0);
     app.schedule();
+    app.register_hotkey();
     APP.with(|a| *a.borrow_mut() = Some(app));
 
     // Re-check for full-screen apps only when the foreground window changes: no polling.
@@ -1018,10 +1029,23 @@ impl App {
         if let Some(answer) = parse_approval(text) {
             return Submitted::Reply(self.answer_approval(answer));
         }
+        if let Some(done) = self.helper_command(text) {
+            return done;
+        }
         if let Some(done) = self.run_command(text) {
             return done;
         }
+        self.send_to_model(text, None)
+    }
+
+    /// Send `text` (and a picture, as a `data:` URL) to the chat's model.
+    fn send_to_model(&mut self, text: &str, image: Option<String>) -> Submitted {
         let Some(profile) = self.cfg.chat_profile().cloned() else {
+            if image.is_some() {
+                return Submitted::Reply(
+                    "Asking about a picture needs a model. Add one in Settings.".into(),
+                );
+            }
             return Submitted::Reply(self.capture_to_inbox(text));
         };
         if self.chat_turn.is_some() {
@@ -1065,8 +1089,13 @@ impl App {
             .as_ref()
             .map_or(0, |t| estimate_tools_tokens(&t.specs()));
         budget.context_tokens = budget.context_tokens.saturating_sub(tools_tokens);
+        if image.is_some() {
+            budget.context_tokens = budget
+                .context_tokens
+                .saturating_sub(littleguy_agent::IMAGE_TOKENS);
+        }
         let system = self.system_prompt(&profile);
-        let request = match build_request(
+        let mut request = match build_request(
             &budget,
             &system,
             instr.as_deref(),
@@ -1080,6 +1109,9 @@ impl App {
                 return Submitted::Reply(format!("I can't send that: {e}"));
             }
         };
+        if let Some(url) = image {
+            request.attach_image(url);
+        }
         if !request.dropped_turn_ids.is_empty() {
             self.fold_wanted = true;
             if !self.told_dropped {
@@ -1214,6 +1246,462 @@ impl App {
         } else {
             Submitted::Reply(markdown)
         })
+    }
+
+    /// The desktop's own helpers: `/watch`, `/focus`, `/digest`, `/clip`.
+    /// `None` for anything else.
+    fn helper_command(&mut self, text: &str) -> Option<Submitted> {
+        let body = text.strip_prefix('/')?;
+        let (name, rest) = match body.find(char::is_whitespace) {
+            Some(i) => (&body[..i], body[i..].trim()),
+            None => (body, ""),
+        };
+        let name = name.to_ascii_lowercase();
+        if name == "clip" {
+            return Some(self.clip_command(text, crate::clip::parse(rest)));
+        }
+        let result: Result<String, String> = match name.as_str() {
+            "watch" | "watches" => {
+                crate::watch::parse(rest, &|p| p.is_file()).and_then(|r| self.watcher.handle(r))
+            }
+            "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
+            "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
+            _ => return None,
+        };
+        tracing::info!(command = %name, error = result.is_err(), "helper command ran");
+        Some(self.helper_reply(text, result))
+    }
+
+    /// `/clip ...`: what's on the clipboard, asked about or kept.
+    fn clip_command(&mut self, typed: &str, req: crate::clip::Request) -> Submitted {
+        use crate::clip::{Clip, Request};
+        let clip = match crate::clip::read(self.sprite) {
+            Ok(c) => c,
+            Err(e) => return self.helper_reply(typed, Err(e)),
+        };
+        let images = self.cfg.chat_profile().is_some_and(|p| p.supports_images);
+        if clip == Clip::Empty {
+            return self.helper_reply(
+                typed,
+                Err("The clipboard is empty. Copy some text, or snip the screen with Win+Shift+S, then `/clip`.".into()),
+            );
+        }
+        if let Request::Ask(q) = &req {
+            if self.chat_turn.is_some() {
+                return Submitted::Reply(
+                    "I'm still answering your last message. Press Stop first.".into(),
+                );
+            }
+            return match clip {
+                Clip::Text(t) => {
+                    tracing::info!(chars = t.chars().count(), "clipboard text to the model");
+                    self.send_to_model(&crate::clip::ask_text(q, &t), None)
+                }
+                Clip::Image { data_url, w, h } if images => {
+                    tracing::info!(w, h, bytes = data_url.len(), "clipboard picture to the model");
+                    let msg = format!("{q}\n\n(A {w}x{h} picture from my clipboard is attached.)");
+                    self.send_to_model(&msg, Some(data_url))
+                }
+                Clip::Image { .. } => self.helper_reply(
+                    typed,
+                    Err("The clipboard holds a picture, and this model isn't set up for pictures. If it takes them, tick \"Supports images\" for it in Settings.".into()),
+                ),
+                Clip::Empty => unreachable!(),
+            };
+        }
+        let text = match (&clip, &req) {
+            (Clip::Text(t), _) => t.clone(),
+            (Clip::Image { w, h, .. }, Request::Peek) => {
+                self.save_message(MessageRole::User, typed, Some(COMMAND_META));
+                let mut reply = format!("The clipboard holds a {w}x{h} picture.");
+                if !images {
+                    reply.push_str(" To ask about pictures, use a model that takes them and tick \"Supports images\" for it in Settings.");
+                    self.save_message(MessageRole::Note, &reply, None);
+                    return Submitted::Reply(reply);
+                }
+                self.save_message(MessageRole::Note, &reply, None);
+                return Submitted::WithButtons(
+                    reply,
+                    vec![("Explain it".into(), "/clip What's in this picture?".into())],
+                );
+            }
+            (Clip::Image { .. }, _) => {
+                return self.helper_reply(
+                    typed,
+                    Err("That needs text, and the clipboard holds a picture.".into()),
+                )
+            }
+            (Clip::Empty, _) => unreachable!(),
+        };
+        let ws = self.workspace.0.clone();
+        let now = now_ms();
+        let md = littleguy_work::fmt::md;
+        let err = |e: littleguy_store::StoreError| littleguy_work::WorkError::from(e).message();
+        let result: Result<String, String> = match req {
+            Request::Peek => {
+                let n = text.chars().count();
+                let preview = littleguy_work::fmt::clip(&text, 160);
+                self.save_message(MessageRole::User, typed, Some(COMMAND_META));
+                let reply = format!("The clipboard holds {n} characters: {}", md(&preview));
+                self.save_message(MessageRole::Note, &reply, None);
+                return Submitted::WithButtons(
+                    reply,
+                    vec![
+                        ("Explain it".into(), "/clip Explain this.".into()),
+                        ("Make a task".into(), "/clip task".into()),
+                        ("Remember it".into(), "/clip remember".into()),
+                        ("Journal".into(), "/clip journal".into()),
+                    ],
+                );
+            }
+            Request::Task => {
+                let (title, rest) = crate::clip::split_title(&text);
+                let mut new = littleguy_store::NewTask::titled(title, "clipboard");
+                new.description = rest.chars().take(4000).collect();
+                match &self.store {
+                    Some(st) => st
+                        .create_task(&ws, &new, now)
+                        .map(|t| format!("Task **#{}** {}", t.seq, md(&t.title)))
+                        .map_err(err),
+                    None => Err("Tasks need the local database, and it isn't available.".into()),
+                }
+            }
+            Request::Remember => match &self.store {
+                Some(st) => st
+                    .add_memory(&ws, text.trim(), littleguy_store::MemorySource::User, now)
+                    .map(|m| format!("Got it, I'll remember that (**M{}**).", m.seq))
+                    .map_err(err),
+                None => Err("Memories need the local database, and it isn't available.".into()),
+            },
+            Request::Journal(kind) => {
+                let kind = if kind.is_empty() {
+                    Some(littleguy_store::JournalKind::Note)
+                } else {
+                    littleguy_store::JournalKind::parse(&kind.to_lowercase())
+                };
+                match (kind, &self.store) {
+                    (None, _) => Err("Which kind? Try `/clip journal finding` (or decision, done, blocker, reference, note).".into()),
+                    (_, None) => Err("The journal needs the local database, and it isn't available.".into()),
+                    (Some(k), Some(st)) => match st.add_journal(
+                        &ws,
+                        k,
+                        text.trim(),
+                        littleguy_store::Evidence::User,
+                        None,
+                        now,
+                    ) {
+                        Ok(e) => {
+                            let r = format!("Journal **J{}** ({})", e.seq, e.kind);
+                            self.apply_action(WorkAction::JournalAdded { entry_id: e.id });
+                            Ok(match self.take_reward_notes() {
+                                Some(n) => format!("{r}\n\n{n}"),
+                                None => r,
+                            })
+                        }
+                        Err(e) => Err(err(e)),
+                    },
+                }
+            }
+            Request::Ask(_) => unreachable!(),
+        };
+        self.helper_reply(typed, result)
+    }
+
+    /// Save a helper command and its reply (an error also shows the error
+    /// face).
+    fn helper_reply(&mut self, typed: &str, result: Result<String, String>) -> Submitted {
+        self.save_message(MessageRole::User, typed, Some(COMMAND_META));
+        let reply = match result {
+            Ok(r) => r,
+            Err(e) => {
+                self.feed(Input::Error);
+                e
+            }
+        };
+        self.save_message(MessageRole::Note, &reply, None);
+        Submitted::Reply(reply)
+    }
+
+    /// Watches that ended: say so in the chat and the tray, and the
+    /// character looks up (or shows the error face).
+    fn on_watch_done(&mut self) {
+        let ws = self.workspace.0.clone();
+        for d in self.watcher.take_done() {
+            tracing::info!(watch = d.n, ok = d.ok, "watch ended");
+            let mut text = format!("**Watch {}** {}", d.n, d.summary);
+            if !d.tail.is_empty() {
+                text.push_str("\n\n```text\n");
+                for l in &d.tail {
+                    text.push_str(&l.replace('`', "'"));
+                    text.push('\n');
+                }
+                text.push_str("```");
+            }
+            self.job_note(&ws, &text);
+            if !self.hushed() || !d.ok {
+                let plain = d.summary.replace('`', "");
+                self.tray
+                    .notify(if d.ok { "Done" } else { "Something went wrong" }, &plain);
+            }
+            self.feed(if d.ok { Input::Notify } else { Input::Error });
+        }
+    }
+
+    /// Quiet mode, or a focus session: no tray pop-ups for good news.
+    fn hushed(&self) -> bool {
+        self.quiet || self.focus.is_some()
+    }
+
+    fn focus_command(&mut self, req: crate::focus::Request) -> Result<String, String> {
+        use crate::focus::{human, Request, Session};
+        match req {
+            Request::Status => Ok(match &self.focus {
+                Some(f) => format!(
+                    "Focusing on {}: {} left of {} min. `/focus stop` ends it early.",
+                    littleguy_work::fmt::md(&f.what()),
+                    human(f.left()),
+                    f.minutes
+                ),
+                None => "No focus session running. `/focus 25 write the report` starts one: I work alongside you, hold notifications, and log it when the time is up.".into(),
+            }),
+            Request::Stop => {
+                if self.focus.is_none() {
+                    return Err("There's no focus session to stop.".into());
+                }
+                Ok(self.end_focus(false))
+            }
+            Request::Start { minutes, label } => {
+                if let Some(f) = &self.focus {
+                    return Err(format!(
+                        "Already focusing on {} ({} left). `/focus stop` first.",
+                        littleguy_work::fmt::md(&f.what()),
+                        human(f.left())
+                    ));
+                }
+                let s = Session {
+                    label,
+                    minutes,
+                    started: std::time::Instant::now(),
+                };
+                unsafe {
+                    SetTimer(
+                        Some(self.sprite),
+                        TIMER_FOCUS,
+                        (s.length().as_millis() as u32).max(1000),
+                        None,
+                    );
+                }
+                let reply = format!(
+                    "Focus: {minutes} min on {}. I'll hold notifications and tell you when the time is up.",
+                    littleguy_work::fmt::md(&s.what())
+                );
+                tracing::info!(minutes, "focus started");
+                self.focus = Some(s);
+                self.feed(Input::WorkStarted);
+                self.feed(Input::SetQuiet(true));
+                Ok(reply)
+            }
+        }
+    }
+
+    /// End the focus session (time up, or stopped): log it in the journal,
+    /// celebrate a finished one. The reply text.
+    fn end_focus(&mut self, finished: bool) -> String {
+        unsafe {
+            let _ = KillTimer(Some(self.sprite), TIMER_FOCUS);
+        }
+        let Some(f) = self.focus.take() else {
+            return String::new();
+        };
+        self.feed(Input::WorkEnded);
+        self.feed(Input::SetQuiet(self.quiet));
+        let spent = f.started.elapsed().min(f.length());
+        tracing::info!(finished, secs = spent.as_secs(), "focus ended");
+        let mut text = if finished {
+            format!(
+                "**Focus done.** {} min on {}. Nice work; take a short break.",
+                f.minutes,
+                littleguy_work::fmt::md(&f.what())
+            )
+        } else {
+            format!("Focus stopped after {}.", crate::focus::human(spent))
+        };
+        if spent.as_secs() < 60 {
+            return text;
+        }
+        let entry = self.store.as_ref().map(|st| {
+            st.add_journal(
+                &self.workspace.0,
+                littleguy_store::JournalKind::Done,
+                &f.journal_text(spent, finished),
+                littleguy_store::Evidence::User,
+                None,
+                now_ms(),
+            )
+        });
+        match entry {
+            Some(Ok(e)) => {
+                text.push_str(&format!(" Logged as **J{}**.", e.seq));
+                let id = e.id.clone();
+                self.apply_action(WorkAction::JournalAdded { entry_id: id });
+                if let Some(notes) = self.take_reward_notes() {
+                    text = format!("{text}\n\n{notes}");
+                }
+            }
+            Some(Err(e)) => tracing::warn!(error = %e, "could not log the focus session"),
+            None => {}
+        }
+        if finished {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            ("focus", now_ms()).hash(&mut h);
+            self.feed(Input::Celebrate {
+                event_id: h.finish(),
+            });
+        }
+        text
+    }
+
+    /// Today's digest: shown, or saved in the journal (`save`).
+    fn digest(&mut self, save: bool) -> littleguy_work::Reply {
+        let Some(store) = &self.store else {
+            return littleguy_work::Reply {
+                markdown: "The digest needs the local database, and it isn't available.".into(),
+                actions: Vec::new(),
+                is_error: true,
+                buttons: Vec::new(),
+            };
+        };
+        let ctx = Ctx {
+            workspace_id: &self.workspace.0,
+            now: Timestamp::now(),
+            tz: &self.tz,
+            export_dir: None,
+        };
+        let folders = &self.cfg.digest.folders;
+        let repos = crate::digest::today(folders, &littleguy_work::digest::since_iso(&ctx));
+        let set = !folders.is_empty();
+        if save {
+            littleguy_work::digest::save(store, &ctx, &repos, set)
+        } else {
+            littleguy_work::digest::show(store, &ctx, &repos, set)
+        }
+    }
+
+    fn digest_command(&mut self, req: crate::digest::Request) -> Result<String, String> {
+        use crate::digest::Request;
+        let show = |folders: &[std::path::PathBuf]| {
+            if folders.is_empty() {
+                "No digest folders yet. `/digest add C:\\path\\to\\code` adds one (a repository, or a folder of them).".to_string()
+            } else {
+                let mut s = String::from("**Digest folders**\n");
+                for f in folders {
+                    s.push_str(&format!(
+                        "\n- {}",
+                        littleguy_work::fmt::md(&f.display().to_string())
+                    ));
+                }
+                s
+            }
+        };
+        match req {
+            Request::Show | Request::Save => {
+                let reply = self.digest(req == Request::Save);
+                if reply.is_error {
+                    return Err(reply.markdown);
+                }
+                let mut text = reply.markdown;
+                for a in reply.actions {
+                    self.apply_action(a);
+                }
+                if let Some(notes) = self.take_reward_notes() {
+                    text = format!("{text}\n\n{notes}");
+                }
+                Ok(text)
+            }
+            Request::Folders => Ok(show(&self.cfg.digest.folders)),
+            Request::Add(p) => {
+                if !p.is_dir() {
+                    return Err(format!(
+                        "I can't find the folder {}.",
+                        littleguy_work::fmt::md(&p.display().to_string())
+                    ));
+                }
+                let (repos, _) = crate::digest::find_repos(std::slice::from_ref(&p));
+                self.edit_config(|c| {
+                    if !c.digest.folders.contains(&p) {
+                        c.digest.folders.push(p.clone());
+                    }
+                })?;
+                let found = match repos.len() {
+                    0 => " There are no git repositories in it yet.".to_string(),
+                    1 => " 1 repository.".to_string(),
+                    n => format!(" {n} repositories."),
+                };
+                Ok(format!(
+                    "Added.{found}\n\n{}",
+                    show(&self.cfg.digest.folders)
+                ))
+            }
+            Request::Remove(p) => {
+                if !self.cfg.digest.folders.contains(&p) {
+                    return Err(
+                        "That folder isn't in the digest. `/digest folders` lists them.".into(),
+                    );
+                }
+                self.edit_config(|c| c.digest.folders.retain(|f| f != &p))?;
+                Ok(format!("Removed.\n\n{}", show(&self.cfg.digest.folders)))
+            }
+        }
+    }
+
+    /// Change config.toml (read fresh from disk, so hand edits are kept)
+    /// and the running app's copy the same way.
+    fn edit_config(&mut self, f: impl Fn(&mut AppConfig)) -> Result<(), String> {
+        let path = self.paths.config_file();
+        let mut disk = if path.exists() {
+            AppConfig::load(&path).map_err(|e| e.to_string())?
+        } else {
+            self.cfg.clone()
+        };
+        f(&mut disk);
+        disk.validate().map_err(|e| e.to_string())?;
+        disk.save(&path)
+            .map_err(|e| format!("I couldn't save config.toml: {e}"))?;
+        f(&mut self.cfg);
+        settings::refresh_base(&disk);
+        Ok(())
+    }
+
+    /// TIMER_FOCUS: the time is up.
+    fn on_focus_timer(&mut self) {
+        if self
+            .focus
+            .as_ref()
+            .is_some_and(|f| f.left() > std::time::Duration::from_secs(2))
+        {
+            // Woken early (timers are approximate): wait for the rest.
+            let ms = self
+                .focus
+                .as_ref()
+                .map_or(1000, |f| f.left().as_millis() as u32);
+            unsafe {
+                SetTimer(Some(self.sprite), TIMER_FOCUS, ms.max(1000), None);
+            }
+            return;
+        }
+        let text = self.end_focus(true);
+        if text.is_empty() {
+            return;
+        }
+        let ws = self.workspace.0.clone();
+        self.job_note(&ws, &text);
+        if !self.quiet {
+            self.tray.notify(
+                "Focus done",
+                text.replace("**", "").lines().next().unwrap_or_default(),
+            );
+        }
     }
 
     /// `/new`: start an empty conversation; the old one stays saved.
@@ -1778,9 +2266,28 @@ impl App {
         use littleguy_jobs::JobAction;
         tracing::info!(job = %run.job_name, manual = run.manual, missed = run.missed, "job run starting");
         match run.action.clone() {
-            JobAction::Builtin(_) => {
+            JobAction::Builtin(b) => {
                 let Some(store) = &self.store else { return };
-                let outcome = littleguy_jobs::run_builtin(store, &run, Timestamp::now());
+                let outcome = if b == littleguy_jobs::Builtin::Digest {
+                    let ctx = Ctx {
+                        workspace_id: &run.workspace_id,
+                        now: Timestamp::now(),
+                        tz: &self.tz,
+                        export_dir: None,
+                    };
+                    let folders = &self.cfg.digest.folders;
+                    let since = littleguy_work::digest::since_iso(&ctx);
+                    let repos = crate::digest::today(folders, &since);
+                    littleguy_jobs::run_builtin_with(
+                        store,
+                        &run,
+                        Timestamp::now(),
+                        &repos,
+                        !folders.is_empty(),
+                    )
+                } else {
+                    littleguy_jobs::run_builtin(store, &run, Timestamp::now())
+                };
                 self.finish_run(run, outcome);
             }
             JobAction::Prompt(_) => self.start_prompt_run(run),
@@ -2060,7 +2567,7 @@ impl App {
             }
             Err(e) => tracing::warn!(error = %e.message(), "could not record a job run"),
         }
-        if let Some(n) = littleguy_jobs::notification(&run, &outcome, self.quiet) {
+        if let Some(n) = littleguy_jobs::notification(&run, &outcome, self.hushed()) {
             self.tray.notify(&n.title, &n.body);
         }
         // The chat gets what the job's notify rule wants heard (quiet or not).
@@ -2165,7 +2672,7 @@ impl App {
                     .map(littleguy_rewards::Reward::message)
                     .collect::<Vec<_>>()
                     .join("\n");
-                if !self.quiet {
+                if !self.hushed() {
                     self.tray.notify("Little Guy", &text);
                 }
                 self.rebuild_outfit();
@@ -2483,7 +2990,7 @@ impl App {
         }
         self.quiet = on;
         self.save_setting("quiet_mode", if on { "true" } else { "false" });
-        self.feed(Input::SetQuiet(on));
+        self.feed(Input::SetQuiet(on || self.focus.is_some()));
     }
 
     fn set_reduced_motion(&mut self, on: bool) {
@@ -2501,6 +3008,20 @@ impl App {
                 self.set_pack(i, true);
                 self.step();
                 self.place_chat();
+            }
+        }
+    }
+
+    /// (Re-)register the chat hotkey from the config. A problem (another
+    /// app owns the keys) is said once in the chat and logged.
+    fn register_hotkey(&mut self) {
+        match crate::hotkey::register(self.sprite, &self.cfg.app.hotkey) {
+            Ok(Some(h)) => tracing::info!(hotkey = %h, "chat hotkey registered"),
+            Ok(None) => tracing::info!("chat hotkey off"),
+            Err(msg) => {
+                tracing::warn!(problem = %msg, "chat hotkey not registered");
+                let ws = self.workspace.0.clone();
+                self.job_note(&ws, &littleguy_work::fmt::md(&msg));
             }
         }
     }
@@ -2528,6 +3049,11 @@ impl App {
                     .map(|p| std::sync::Arc::new(crate::ui::form::Portrait::of(p)))
                     .collect(),
                 character: self.current,
+                hotkey: if base.app.hotkey == "off" {
+                    String::new()
+                } else {
+                    base.app.hotkey.clone()
+                },
                 quiet: self.quiet,
                 reduced_motion: self.reduced_motion,
                 always_on_top: base.app.always_on_top,
@@ -2549,6 +3075,7 @@ impl App {
     /// reduced motion (the database stays their source of truth); window
     /// order and the full-screen check follow the new config at once.
     fn apply_settings(&mut self, cfg: &AppConfig, applied: &settings::Applied) {
+        let hotkey_changed = cfg.app.hotkey != self.cfg.app.hotkey;
         let on_top = cfg.app.always_on_top;
         let on_top_changed = on_top != self.cfg.app.always_on_top;
         let removed: Vec<String> = self
@@ -2559,6 +3086,9 @@ impl App {
             .map(|s| s.id.clone())
             .collect();
         self.cfg = cfg.clone();
+        if hotkey_changed {
+            self.register_hotkey();
+        }
         self.update_mcp(&removed);
         if cfg.app.launch_at_login != crate::startup::is_enabled() {
             match crate::startup::set(cfg.app.launch_at_login) {
@@ -2682,6 +3212,8 @@ fn show_chat() {
             app.update_visibility();
         }
         let transcript = app.transcript_stale.then(|| app.take_transcript());
+        // Opening the chat is "seen it" for a finished watch.
+        app.feed(Input::NotifyCleared);
         (app.chat_placement(), app.cfg.app.always_on_top, transcript)
     }) else {
         return;
@@ -2689,6 +3221,17 @@ fn show_chat() {
     chat::show(&p, topmost);
     if let Some(t) = transcript {
         chat::set_transcript(&t);
+    }
+}
+
+/// The global hotkey: open the chat and put the cursor in its input; if it
+/// is already open and in front, close it.
+fn hotkey_pressed() {
+    let front = chat::hwnd().is_some_and(|h| unsafe { GetForegroundWindow() } == h);
+    if chat::is_open() && front {
+        chat::hide();
+    } else {
+        show_chat();
     }
 }
 
@@ -2973,8 +3516,21 @@ unsafe extern "system" fn sprite_proc(
                 jobs_tick(App::pump_jobs);
                 After::Nothing
             }
+            WM_HOTKEY if wparam.0 as i32 == crate::hotkey::ID => {
+                hotkey_pressed();
+                After::Nothing
+            }
             WM_SCRIPT_DONE => {
                 jobs_tick(App::on_script_done);
+                After::Nothing
+            }
+            WM_WATCH => {
+                jobs_tick(App::on_watch_done);
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_FOCUS => {
+                let _ = KillTimer(Some(hwnd), TIMER_FOCUS);
+                jobs_tick(App::on_focus_timer);
                 After::Nothing
             }
             WM_APPROVAL => {

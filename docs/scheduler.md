@@ -17,7 +17,7 @@ are passed in, so every rule is tested with a fixed clock.
 
 | Command | Does |
 |---|---|
-| `/job add <schedule> : <action>` | Add a job. The action is `/agenda`, `/report [range]`, `/script <n>`, or any other text, which becomes a prompt for the model. |
+| `/job add <schedule> : <action>` | Add a job. The action is `/agenda`, `/report [range]`, `/digest save` (today's digest into the journal, with the git commits from the `[digest]` folders), `/script <n>`, or any other text, which becomes a prompt for the model. |
 | `/jobs` | List jobs with their schedule, next run and state (paused, needs approval). |
 | `/job <n>` | Details: schedule, action, tools, notifications, missed-run policy, who made it, recent runs. |
 | `/job run <n>` | Run now, once. The schedule is not changed. Works on a paused job, never on an unapproved one. |

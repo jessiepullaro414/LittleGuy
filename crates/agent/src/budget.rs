@@ -96,6 +96,9 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCallMsg>,
     /// Tool messages only: which call this answers.
     pub tool_call_id: Option<String>,
+    /// User messages only: pictures sent with the text, as `data:` URLs.
+    /// Kept for one request; never stored in the history.
+    pub images: Vec<String>,
 }
 
 impl ChatMessage {
@@ -105,6 +108,7 @@ impl ChatMessage {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            images: Vec::new(),
         }
     }
 
@@ -114,6 +118,7 @@ impl ChatMessage {
             content: content.into(),
             tool_calls: calls,
             tool_call_id: None,
+            images: Vec::new(),
         }
     }
 
@@ -123,6 +128,7 @@ impl ChatMessage {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_call_id: Some(tool_call_id.into()),
+            images: Vec::new(),
         }
     }
 
@@ -152,6 +158,15 @@ impl ChatMessage {
                     "tool_calls": calls,
                 })
             }
+            Role::User if !self.images.is_empty() => {
+                let mut parts = vec![json!({"type": "text", "text": self.content})];
+                parts.extend(
+                    self.images
+                        .iter()
+                        .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
+                );
+                json!({"role": "user", "content": parts})
+            }
             r => json!({"role": r.as_str(), "content": self.content}),
         }
     }
@@ -162,6 +177,9 @@ impl fmt::Debug for ChatMessage {
         write!(f, "{:?}({} bytes", self.role, self.content.len())?;
         if !self.tool_calls.is_empty() {
             write!(f, ", {} tool calls", self.tool_calls.len())?;
+        }
+        if !self.images.is_empty() {
+            write!(f, ", {} images", self.images.len())?;
         }
         write!(f, ")")
     }
@@ -183,7 +201,29 @@ pub struct Request {
     pub tools: Vec<ToolSpec>,
 }
 
+/// What one picture is counted as in the context budget (a picture of
+/// about 1,000 x 1,000 pixels costs most vision models this much or less).
+pub const IMAGE_TOKENS: u32 = 1_600;
+
 impl Request {
+    /// Send a picture with the newest user message. Reserve
+    /// [`IMAGE_TOKENS`] when building the request.
+    pub fn attach_image(&mut self, data_url: String) -> bool {
+        match self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|m| m.role == Role::User)
+        {
+            Some(m) => {
+                m.images.push(data_url);
+                self.estimated_prompt_tokens += IMAGE_TOKENS;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub(crate) fn to_json(&self) -> Value {
         let messages: Vec<Value> = self.messages.iter().map(ChatMessage::to_json).collect();
         let mut body = json!({
@@ -410,6 +450,34 @@ pub fn build_summary_request(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_picture_rides_on_the_newest_user_message() {
+        let mut r = build_request(
+            &profile(8192, 512),
+            "policy",
+            None,
+            None,
+            &[],
+            &UserText::new("what is this?"),
+        )
+        .unwrap();
+        let before = r.estimated_prompt_tokens;
+        assert!(r.attach_image("data:image/png;base64,AAAA".into()));
+        assert_eq!(r.estimated_prompt_tokens, before + IMAGE_TOKENS);
+        let body = r.to_json();
+        let last = body["messages"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last["role"], "user");
+        assert_eq!(last["content"][0]["type"], "text");
+        assert_eq!(last["content"][0]["text"], "what is this?");
+        assert_eq!(
+            last["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AAAA"
+        );
+        // Other messages keep plain string content.
+        assert!(body["messages"][0]["content"].is_string());
+        assert!(format!("{:?}", r.messages.last().unwrap()).contains("1 images"));
+    }
+
     fn profile(ctx: u32, out: u32) -> ModelProfile {
         ModelProfile {
             id: "t".into(),
@@ -423,6 +491,7 @@ mod tests {
             supports_tools: false,
             supports_streaming: true,
             allow_http: false,
+            supports_images: false,
         }
     }
 

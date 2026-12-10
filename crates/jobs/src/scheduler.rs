@@ -494,9 +494,23 @@ pub fn queue_manual_run(
         .ok_or_else(|| WorkError::User("That job was just started.".into()))
 }
 
-/// Run a built-in job's action now (agenda or report) in the run's
-/// workspace and the job's time zone. Not for other actions.
+/// Run a built-in job's action now (agenda, report or digest) in the run's
+/// workspace and the job's time zone. Not for other actions. A digest made
+/// here has no git commits: the app gathers those and calls
+/// [`run_builtin_with`].
 pub fn run_builtin(store: &Store, run: &ClaimedRun, now: Timestamp) -> RunOutcome {
+    run_builtin_with(store, run, now, &[], false)
+}
+
+/// [`run_builtin`] with today's commits for a digest (`folders_set`: the
+/// app has digest folders).
+pub fn run_builtin_with(
+    store: &Store,
+    run: &ClaimedRun,
+    now: Timestamp,
+    repos: &[littleguy_work::digest::RepoLog],
+    folders_set: bool,
+) -> RunOutcome {
     let JobAction::Builtin(b) = &run.action else {
         return RunOutcome::Failed {
             error: "Not a built-in job.".into(),
@@ -516,11 +530,13 @@ pub fn run_builtin(store: &Store, run: &ClaimedRun, now: Timestamp) -> RunOutcom
         tz: &tz,
         export_dir: None,
     };
-    let cmd = match b {
-        Builtin::Agenda => Command::Agenda,
-        Builtin::Report(range) => Command::Report(range.clone()),
+    let reply = match b {
+        Builtin::Agenda => littleguy_work::execute(store, &ctx, &Command::Agenda),
+        Builtin::Report(range) => {
+            littleguy_work::execute(store, &ctx, &Command::Report(range.clone()))
+        }
+        Builtin::Digest => littleguy_work::digest::save(store, &ctx, repos, folders_set),
     };
-    let reply = littleguy_work::execute(store, &ctx, &cmd);
     if reply.is_error {
         RunOutcome::Failed {
             error: reply.markdown,
