@@ -45,6 +45,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const CLASS: PCWSTR = w!("LittleGuySettings");
@@ -67,6 +68,8 @@ const LINK_W: f32 = 96.0;
 const CARD_PAD: f32 = 12.0;
 const BANNER_MARGIN: f32 = 16.0;
 const LINE_STEP: f32 = 40.0;
+/// Right edge of the body kept for the scroll thumb.
+const THUMB_COL: f32 = 10.0;
 
 const BASE_URL_CUE: &str = "https://your-approved-gateway/v1";
 const MCP_URL_CUE: &str = "https://your-approved-mcp-endpoint";
@@ -892,6 +895,13 @@ pub fn paint_body(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
         set(t.panel);
         rt.FillRectangle(&rect(0.0, 0.0, v.w, bh.max(v.layout.height)), b);
         let dy = -v.scroll;
+        // Text lands on whole pixels, and a hair past them: Direct2D rounds
+        // the baseline, and a line whose baseline falls on half a pixel must
+        // round the same way however far the body has scrolled.
+        let (mut dpi, mut dpi_y) = (96.0, 96.0);
+        rt.GetDpi(&mut dpi, &mut dpi_y);
+        let s = dpi_y / 96.0;
+        let text_y = |y: f32| ((y * s).round() - (v.scroll * s).round() + 0.03) / s;
         let sh = |r: D2D_RECT_F| rect(r.left, r.top + dy, r.right, r.bottom + dy);
         for item in &v.layout.items {
             match item {
@@ -905,7 +915,7 @@ pub fn paint_body(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
                     } else {
                         t.text
                     });
-                    draw_text(rt, layout, b, *x, y + dy);
+                    draw_text(rt, layout, b, *x, text_y(*y));
                 }
                 Item::Field { ctl, rect: r, kind } => {
                     let r = sh(*r);
@@ -954,7 +964,7 @@ pub fn paint_body(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
                         label,
                         b,
                         br.right + 8.0,
-                        (br.top + br.bottom - lm.height) / 2.0,
+                        text_y((boxr.top + boxr.bottom - lm.height) / 2.0),
                     );
                     if v.stand_ins {
                         let on = checked(v.form, *ctl);
@@ -1550,6 +1560,9 @@ struct Settings {
     error: Option<Ctl>,
     thumb_drag: Option<(f32, f32)>,
     wheel_lines: u32,
+    /// Wheel travel not scrolled yet (DIP): less than a pixel, or waiting for
+    /// the wheel messages queued behind it.
+    wheel: f32,
     /// A connection test in flight: (job, profile index).
     testing: Option<(littleguy_agent::JobId, usize)>,
 }
@@ -1779,6 +1792,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
             error: None,
             thumb_drag: None,
             wheel_lines,
+            wheel: 0.0,
             testing: None,
         };
         st.create_fixed()?;
@@ -1853,7 +1867,8 @@ impl Settings {
                 WS_EX_NOPARENTNOTIFY,
                 class,
                 &t,
-                WS_CHILD | WS_TABSTOP | style,
+                // Siblings must not draw into each other while they move.
+                WS_CHILD | WS_TABSTOP | WS_CLIPSIBLINGS | style,
                 0,
                 0,
                 10,
@@ -1950,13 +1965,17 @@ impl Settings {
     }
 
     fn combo(&self) -> Result<HWND> {
-        self.child(
+        let h = self.child(
             self.body,
             w!("COMBOBOX"),
             WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_VSCROLL,
             "",
             0,
-        )
+        )?;
+        unsafe {
+            let _ = SetWindowSubclass(h, Some(combo_proc), 1, 0);
+        }
+        Ok(h)
     }
 
     fn create_fixed(&mut self) -> Result<()> {
@@ -2297,7 +2316,7 @@ impl Settings {
                 r.top,
                 r.right - r.left,
                 (r.bottom - r.top).max(1),
-                SWP_NOZORDER | SWP_NOACTIVATE,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
             );
             let (w, h) = self.size_dip();
             let s = self.scale();
@@ -2314,11 +2333,18 @@ impl Settings {
                 );
             }
         }
-        self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+        self.scroll = self.snap(self.scroll);
     }
 
     fn max_scroll(&self) -> f32 {
         (self.layout.height - self.body_h()).max(0.0)
+    }
+
+    /// A scroll position in range, on a whole pixel: scrolling then moves
+    /// the drawing and the controls by exactly the same amount.
+    fn snap(&self, v: f32) -> f32 {
+        let s = self.scale();
+        (v.clamp(0.0, self.max_scroll()) * s).round() / s
     }
 
     fn rebuild(&mut self) {
@@ -2326,7 +2352,7 @@ impl Settings {
             Ok(l) => self.layout = l,
             Err(e) => tracing::warn!(error = %e, "settings layout failed"),
         }
-        self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+        self.scroll = self.snap(self.scroll);
         self.apply_layout();
     }
 
@@ -2379,7 +2405,9 @@ impl Settings {
                     y,
                     w.max(1),
                     hh.max(1),
-                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    // Not the old pixels: another control may have been
+                    // moved over them already.
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOCOPYBITS,
                 );
             }
             prev = Some(h);
@@ -2412,6 +2440,7 @@ impl Settings {
             }
         }
         self.invalidate_all();
+        self.flush();
     }
 
     fn invalidate_all(&self) {
@@ -2421,11 +2450,80 @@ impl Settings {
         }
     }
 
+    /// Paint everything that is waiting for it now: the drawing first, then
+    /// the controls on it.
+    fn flush(&mut self) {
+        for h in [self.hwnd, self.body] {
+            if unsafe { GetUpdateRect(h, None, false) }.as_bool() {
+                self.paint(h);
+            }
+        }
+        unsafe {
+            let _ = RedrawWindow(Some(self.hwnd), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN);
+        }
+    }
+
+    /// Where the scroll thumb's column starts in the body.
+    fn thumb_left_px(&self) -> i32 {
+        ((W - THUMB_COL) * self.scale()).floor() as i32
+    }
+
+    /// Which separator lines show: content above, content below.
+    fn more_content(&self) -> (bool, bool) {
+        (
+            self.scroll > 0.5,
+            self.scroll + self.body_h() < self.layout.height - 0.5,
+        )
+    }
+
+    /// Scroll to `v`: the body and the controls on it move as one block, and
+    /// only the strip that came into view is drawn, before this returns.
+    /// Moving the controls one by one instead lets the screen show them
+    /// half moved, and lets one copy pixels of another it passes over.
     fn set_scroll(&mut self, v: f32) {
-        let v = v.clamp(0.0, self.max_scroll());
-        if (v - self.scroll).abs() > 0.01 {
+        let v = self.snap(v);
+        let s = self.scale();
+        let px = |v: f32| (v * s).round() as i32;
+        let dy = px(self.scroll) - px(v);
+        if dy == 0 {
+            return;
+        }
+        unsafe {
+            if !IsWindowVisible(self.hwnd).as_bool() || IsIconic(self.hwnd).as_bool() {
+                self.scroll = v;
+                self.apply_layout();
+                return;
+            }
+            // What is still unpainted would be moved along unpainted.
+            self.flush();
+            let before = self.more_content();
             self.scroll = v;
-            self.apply_layout();
+            let mut rc = RECT::default();
+            let _ = GetClientRect(self.body, &mut rc);
+            // The scroll thumb stays out of the move and is drawn anew.
+            let bar = self.thumb_left_px();
+            let content = RECT { right: bar, ..rc };
+            let thumb = RECT { left: bar, ..rc };
+            let _ = HideCaret(None);
+            ScrollWindowEx(
+                self.body,
+                0,
+                dy,
+                None,
+                Some(&content),
+                None,
+                None,
+                SW_SCROLLCHILDREN | SW_INVALIDATE,
+            );
+            if GetUpdateRect(self.body, None, false).as_bool() {
+                self.paint(self.body);
+            }
+            let _ = InvalidateRect(Some(self.body), Some(&thumb), false);
+            if self.more_content() != before {
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
+            }
+            self.flush();
+            let _ = ShowCaret(None);
         }
     }
 
@@ -2500,19 +2598,40 @@ impl Settings {
                     }
                 }
             }
-            let mut rc = RECT::default();
-            let _ = GetClientRect(which, &mut rc);
+            let part = ps.rcPaint;
+            // Scrolling redraws the thumb's column on its own: bind just
+            // that. Otherwise the whole window, or Direct2D may put a line
+            // of text a pixel off from where a full repaint has it.
+            let mut rc = part;
+            if !(is_body && part.left >= self.thumb_left_px()) {
+                let _ = GetClientRect(which, &mut rc);
+            }
             let mut lost = false;
-            if let Some((rt, b)) = &self.dc {
+            if let Some((rt, b)) = self.dc.as_ref().filter(|_| !IsRectEmpty(&part).as_bool()) {
                 rt.SetDpi(self.dpi as f32, self.dpi as f32);
                 if rt.BindDC(ps.hdc, &rc).is_ok() {
                     let v = self.view();
+                    let s = self.scale();
                     rt.BeginDraw();
+                    rt.SetTransform(&windows_numerics::Matrix3x2::translation(
+                        -rc.left as f32 / s,
+                        -rc.top as f32 / s,
+                    ));
+                    rt.PushAxisAlignedClip(
+                        &rect(
+                            part.left as f32 / s,
+                            part.top as f32 / s,
+                            part.right as f32 / s,
+                            part.bottom as f32 / s,
+                        ),
+                        D2D1_ANTIALIAS_MODE_ALIASED,
+                    );
                     if is_body {
                         paint_body(rt, b, &v);
                     } else {
                         paint_outer(rt, b, &v);
                     }
+                    rt.PopAxisAlignedClip();
                     lost = rt
                         .EndDraw(None, None)
                         .is_err_and(|e| e.code() == D2DERR_RECREATE_TARGET);
@@ -2837,7 +2956,20 @@ impl Settings {
                     } else {
                         self.wheel_lines.max(1) as f32
                     };
-                    self.set_scroll(self.scroll - delta * lines * LINE_STEP / 3.0);
+                    self.wheel -= delta * lines * LINE_STEP / 3.0;
+                    // A fine wheel or a touchpad sends these faster than a
+                    // screen can follow: scroll once for all that wait.
+                    let mut m = MSG::default();
+                    let more =
+                        PeekMessageW(&mut m, None, WM_MOUSEWHEEL, WM_MOUSEWHEEL, PM_NOREMOVE)
+                            .as_bool()
+                            && (m.hwnd == self.hwnd || IsChild(self.hwnd, m.hwnd).as_bool());
+                    if !more {
+                        let want = (self.scroll + std::mem::take(&mut self.wheel))
+                            .clamp(0.0, self.max_scroll());
+                        self.set_scroll(want);
+                        self.wheel = want - self.scroll;
+                    }
                     Some((0, Action::None))
                 }
                 WM_MOUSEMOVE => {
@@ -3431,6 +3563,26 @@ fn draw_item(di: &DRAWITEMSTRUCT) {
     });
 }
 
+/// The profile list: the wheel over it scrolls the window, not the choice
+/// (unless it is dropped down).
+unsafe extern "system" fn combo_proc(
+    h: HWND,
+    msg: u32,
+    wp: WPARAM,
+    lp: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    unsafe {
+        if msg == WM_MOUSEWHEEL && SendMessageW(h, CB_GETDROPPEDSTATE, None, None).0 == 0 {
+            if let Ok(parent) = GetParent(h) {
+                return SendMessageW(parent, msg, Some(wp), Some(lp));
+            }
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
 unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         // Stateless messages first: these can arrive while the state is borrowed.
@@ -3469,6 +3621,9 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     return LRESULT(brush.0 as isize);
                 }
             }
+            // Sent while the state is borrowed (a child window's change):
+            // leave the area marked and paint it when the state is free.
+            WM_PAINT if SETTINGS.with(|s| s.try_borrow_mut().is_err()) => return LRESULT(0),
             WM_DRAWITEM => {
                 draw_item(&*(lp.0 as *const DRAWITEMSTRUCT));
                 return LRESULT(1);
@@ -3510,6 +3665,10 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
         }
     }
 }
+
+#[cfg(test)]
+#[path = "settings_paint_test.rs"]
+mod paint_test;
 
 #[cfg(test)]
 mod tests {

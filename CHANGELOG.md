@@ -6,6 +6,10 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Settings scrolls cleanly. The controls used to move one at a time, so on
+  some screens and mice they lagged behind the page and left pieces of each
+  other in the wrong place; now the page moves as one, about three times
+  faster. The wheel over the profile list no longer changes the profile.
 - Five helpers ([docs/helpers.md](docs/helpers.md)):
   - **Chat hotkey**: Ctrl+Alt+Space opens the chat from any app (pressed
     again, it closes it). Change it or turn it off in Settings (Companion).

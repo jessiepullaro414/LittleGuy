@@ -373,7 +373,7 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, scale: f32, path: &str) -> Resul
     c.save(path)
 }
 
-fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
+pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
     let mut cfg = AppConfig::parse(include_str!("../../../../config.example.toml"))
         .expect("example config parses");
     cfg.models[0].base_url = "https://gateway.example.invalid/v1".into();
