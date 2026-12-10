@@ -18,7 +18,7 @@ url = "https://mcp.example.invalid/mcp"     # https only (plain http only to thi
 enabled = true
 workspaces = ["general"]                     # workspace ids that may use it
 credential_ref = "LittleGuy/mcp/tracker"     # optional pasted token, see "Signing in"
-# allow_reads = true                         # see "What runs without asking"
+# allow_reads = false                        # make reads ask too, see "What runs without asking"
 # always_allow = ["add_comment"]
 # deny_tools = ["delete_project"]
 # oauth_client_id = "..."                    # only if the server has no app registration
@@ -84,16 +84,24 @@ sign-in.
 
 ## What runs without asking
 
-**By default, every tool of every server asks first.** When the model wants
-to use one, the chat shows a card with the server, the tool, the exact
+**By default, tools that only read run without asking, and everything else
+asks first.** A tool counts as a read when nothing marks it as a write or a
+delete (no write or delete word in its name, the server doesn't mark it as
+writing) and either its name is a read (get, list, search, find, read,
+fetch, query, show, view, ...) or the server marks it read-only. Untick "Let
+it read without asking" for a server (`allow_reads = false`) to make its
+reads ask too.
+
+When the model wants to use any other tool, the chat shows a card with the server, the tool, the exact
 arguments, a short preview and what approving means, and the reply waits.
 Click **Approve** (or type `/approve`) to run that one call, once, with
 exactly those arguments, or **Deny** (`/deny`); Stop also refuses it. The
 buttons name their card, so a button left on an old card can never answer a
 newer one; once a card is answered or lapses, its buttons go away.
 
-When the call looks like it only reads data, the card also offers **Always
-allow** (`/approve always`): it runs this call and adds the tool to the
+Reads normally run without a card. On a server where you turned that off,
+a card for a call that looks like a read also offers **Always allow**
+(`/approve always`): it runs this call and adds the tool to the
 server's `always_allow` in config.toml, so later calls to that tool run
 without a card. A call looks like a read when the server marks it read-only
 and its name is a read, or when nothing marks it as a write and its name is
@@ -107,7 +115,7 @@ You can loosen this per server:
 
 | Setting | Effect |
 |---|---|
-| `allow_reads = true` ("Let it read without asking") | Tools that look read-only run without a card. A tool looks read-only only if the server marks it read-only (`readOnlyHint`) **and** its name is a read (get, list, search, find, read, fetch, query, show, view, ...), with no write or delete word in it. |
+| `allow_reads = false` (untick "Let it read without asking") | Reads ask too. On by default: tools that look read-only (see above) run without a card. |
 | `always_allow = ["tool", ...]` | These tools run without a card. Ignored for tools that look destructive. |
 | `deny_tools = ["tool", ...]` | These tools are never offered to the model and never run. |
 

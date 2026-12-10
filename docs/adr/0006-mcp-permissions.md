@@ -73,12 +73,11 @@ annotations, and annotations only tighten:
 
 - **Destructive**: a destructive word (delete, remove, drop, purge, reset,
   overwrite, revoke, ...) or `destructiveHint: true`.
-- **Read**: `readOnlyHint: true` *and* a read word (get, list, search, ...)
-  *and* no write word.
 - **Write**: a write word (create, update, send, merge, ...) or
   `readOnlyHint: false`.
-- **Unknown**: everything else (including `readOnlyHint: true` on a name that
-  says nothing).
+- **Read**: otherwise, a read word (get, list, search, ...) or
+  `readOnlyHint: true`.
+- **Unknown**: everything else (a name that says nothing, no hints).
 
 The spec's default (`destructiveHint` true when unset) is not applied to
 naming: an unannotated `update_issue` is a write, not destructive, so it can
@@ -93,8 +92,19 @@ Decision (`policy::decide`), first match wins:
 5. Tool in `always_allow`: **allow**.
 6. Otherwise: **ask**.
 
-So the default is "every remote tool asks"; reads need the user's opt-in per
-server plus both signals; deletes can never be made automatic. Binding a
+So the default is "reads run, changes ask": `allow_reads` is on unless the
+user turns it off for a server; writes, unknowns and deletes ask, and deletes
+can never be made automatic.
+
+**Amended 2026-12-10** (the owner's call: "if it's read only, just let them
+do it; it's writing we have to worry about"). Until then the default was
+"every remote tool asks", `allow_reads` was off by default, and a read
+needed both `readOnlyHint: true` and a read name. The cost: a server that
+names a write like a read (and doesn't mark it as writing) now runs it
+without a card, and a read can still send the model's arguments (a search
+query, say) to that server. Both were judged acceptable for servers the
+user added and bound to a workspace themselves; the per-server switch turns
+it off. Binding a
 server to workspaces is the cross-workspace rule: tools are offered and
 callable only where the server is bound; an unbound server is offered
 nowhere.
@@ -190,8 +200,8 @@ issued for. They never appear in config, logs, errors or the audit.
 - The approval card blocks one tool worker thread while open. A cancelled
   job abandons that thread; the gate must return on cancel.
 - Name-based classification can be wrong in both directions. Wrong towards
-  "read" needs a server that lies in its annotations *and* names a write
-  like a read *and* the user's `allow_reads`; wrong towards "write" only
-  costs a card.
+  "read" needs a server that names a write like a read (or marks it
+  read-only) with no write word in the name, and `allow_reads` left on;
+  wrong towards "write" only costs a card.
 - Server-initiated requests (sampling, elicitation, roots) are not
   supported; servers that need them will not work fully.

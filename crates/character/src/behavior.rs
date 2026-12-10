@@ -16,12 +16,22 @@
 //! not define must be hidden with [`Behavior::set_available`]; they then never
 //! start. A requested Dance falls back to Celebrate when the pack has no
 //! Dance (Dance is optional in the pack format).
+//!
+//! Error is a reaction, not a state: it plays once and clears itself when the
+//! error animation finishes, or after [`ERROR_HOLD_MS`] at the latest.
+//!
+//! Error is a reaction, not a state: it plays once and clears itself when the
+//! error animation finishes, or after [`ERROR_HOLD_MS`] at the latest.
 
 use std::collections::{BTreeSet, VecDeque};
 
 use crate::pack::AnimationName;
 
 const SEEN_CAPACITY: usize = 256;
+/// The longest the Error reaction shows. It normally ends sooner, when the
+/// pack's (non-looping) error animation finishes; this catches packs whose
+/// error animation loops, so the character never stays upset.
+pub const ERROR_HOLD_MS: u64 = 4_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BehaviorConfig {
@@ -115,6 +125,8 @@ pub struct Behavior {
 
     drag: bool,
     error: bool,
+    /// When the current error reaction ends at the latest.
+    error_until_ms: u64,
     notify: bool,
     thinking: bool,
     work: u32,
@@ -144,6 +156,7 @@ impl Behavior {
             available: AnimationName::ALL.into_iter().collect(),
             drag: false,
             error: false,
+            error_until_ms: 0,
             notify: false,
             thinking: false,
             work: 0,
@@ -196,6 +209,9 @@ impl Behavior {
 
     /// Next time `handle(.., Input::Tick)` is needed, if any.
     pub fn wake_at_ms(&self) -> Option<u64> {
+        if self.error {
+            return Some(self.error_until_ms);
+        }
         if self.above_wake() {
             return None;
         }
@@ -254,6 +270,7 @@ impl Behavior {
                     self.force_restart = true;
                 }
                 self.error = true;
+                self.error_until_ms = now_ms.saturating_add(ERROR_HOLD_MS);
             }
             Input::ErrorCleared => self.error = false,
             Input::AnimationFinished => self.on_finished(),
@@ -364,6 +381,7 @@ impl Behavior {
                 }
             }
             AnimationName::Wake if self.waking => self.waking = false,
+            AnimationName::Error if self.error => self.error = false,
             AnimationName::Blink | AnimationName::Shuffle if self.idle_state != IdleState::Idle => {
                 self.idle_state = IdleState::Idle;
             }
@@ -392,6 +410,9 @@ impl Behavior {
     }
 
     fn settle(&mut self, now_ms: u64) {
+        if self.error && now_ms >= self.error_until_ms {
+            self.error = false;
+        }
         let above = self.above_wake();
         if above {
             self.idle_state = IdleState::Idle;
@@ -493,6 +514,34 @@ mod tests {
             .collect();
         b.set_available(&set);
         b
+    }
+
+    #[test]
+    fn an_error_plays_once_then_clears_itself() {
+        let mut b = quiet_idle();
+        assert_eq!(b.handle(10, Input::Error).animation, A::Error);
+        // Its (non-looping) animation finishing ends it.
+        assert_eq!(b.handle(900, Input::AnimationFinished).animation, A::Idle);
+        // A pack whose error animation loops: it ends after the hold anyway,
+        // and the caller is told when to tick.
+        assert_eq!(b.handle(1_000, Input::Error).animation, A::Error);
+        assert_eq!(b.wake_at_ms(), Some(1_000 + ERROR_HOLD_MS));
+        assert_eq!(
+            b.handle(1_000 + ERROR_HOLD_MS - 1, Input::Tick).animation,
+            A::Error
+        );
+        assert_eq!(
+            b.handle(1_000 + ERROR_HOLD_MS, Input::Tick).animation,
+            A::Idle
+        );
+        // An error during a drag ends on its own too, without showing later.
+        b.handle(10_000, Input::DragStarted);
+        b.handle(10_001, Input::Error);
+        b.handle(10_001 + ERROR_HOLD_MS, Input::Tick);
+        assert_eq!(
+            b.handle(10_002 + ERROR_HOLD_MS, Input::DragEnded).animation,
+            A::Idle
+        );
     }
 
     #[test]

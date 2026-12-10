@@ -6,6 +6,13 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Tool calls that only read data now run without asking by default ("Let
+  it read without asking" is on for every server, and a read name or the
+  server's read-only mark is enough); writes, deletes and unclear tools
+  still ask. Untick the setting for a server to make its reads ask too.
+- The character no longer stays "sweating" after something goes wrong: the
+  error reaction plays once and clears (within 4 s at most). Before, it
+  stayed on until restart after any failed command, even a typo.
 - Easier approvals. Approval cards and script replies have buttons
   (Approve, Deny, Approve and run, Run it now) that send the same command
   you could type; a button names its card or the script's fingerprint, so a

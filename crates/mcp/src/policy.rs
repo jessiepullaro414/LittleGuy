@@ -1,17 +1,21 @@
 //! What a remote tool call needs before it runs (plan section 5, ADR 0006).
 //!
-//! Default: **every remote tool asks.** A tool runs without a card only when
+//! Default: **reads run, changes ask.** A tool runs without a card when
 //!
-//! - the user turned on "allow reads without asking" (`allow_reads`) for the
-//!   server, and the tool *looks read-only*: it carries `readOnlyHint: true`
-//!   **and** its name is a read (get, list, search, ...) with no write or
-//!   destructive word in it, and no `destructiveHint: true`; or
+//! - it *looks read-only* and the server's "Let it read without asking"
+//!   (`allow_reads`, on by default) is on. Read-only means: no write or
+//!   destructive word in its name, no `destructiveHint: true`, no
+//!   `readOnlyHint: false`, and either a read name (get, list, search, ...)
+//!   or `readOnlyHint: true`; or
 //! - the user listed it in `always_allow`, and it does not look destructive.
 //!
-//! Annotations are claims made by the server, so they only ever make a
-//! decision stricter: `destructiveHint: true` makes a tool destructive,
-//! `readOnlyHint: false` makes it a write, and `readOnlyHint: true` alone
-//! never lets anything run without asking. Destructive tools (delete,
+//! Everything else asks: anything named like a write (create, update, send,
+//! ...), anything the server marks as writing, and tools that give no clue
+//! either way. Annotations can make a decision stricter (`destructiveHint:
+//! true` makes a tool destructive, `readOnlyHint: false` a write), and
+//! `readOnlyHint: true` never outweighs a write or delete word in the name.
+//! (Changed 2026-12-10 at the owner's request; until then a read needed both
+//! the hint and a read name, and `allow_reads` was off by default.) Destructive tools (delete,
 //! remove, ... in the name, or `destructiveHint: true`) always ask, whatever
 //! the config says. Tools in `deny_tools` are never offered or run. A server
 //! that is off, or not bound to the current workspace, is denied outright.
@@ -23,7 +27,8 @@ use crate::protocol::ToolAnnotations;
 /// What kind of effect a tool appears to have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ToolClass {
-    /// Looks read-only by both its name and its `readOnlyHint`.
+    /// Looks read-only: a read name or `readOnlyHint: true`, and nothing
+    /// that says it writes.
     Read,
     /// Changes something (create, update, send, ...).
     Write,
@@ -182,10 +187,10 @@ pub fn classify(name: &str, a: &ToolAnnotations) -> ToolClass {
     let read = has(READ_WORDS);
     if destructive || a.destructive_hint == Some(true) {
         ToolClass::Destructive
-    } else if read && !write && a.read_only_hint == Some(true) {
-        ToolClass::Read
     } else if write || a.read_only_hint == Some(false) {
         ToolClass::Write
+    } else if read || a.read_only_hint == Some(true) {
+        ToolClass::Read
     } else {
         ToolClass::Unknown
     }
@@ -286,14 +291,14 @@ mod tests {
     }
 
     #[test]
-    fn classification_needs_both_name_and_hint_for_read() {
+    fn classification_of_reads() {
         let ro = ann(Some(true), None);
         assert_eq!(classify("search_issues", &ro), ToolClass::Read);
-        assert_eq!(
-            classify("search_issues", &ann(None, None)),
-            ToolClass::Unknown
-        );
-        assert_eq!(classify("weather", &ro), ToolClass::Unknown, "hint alone");
+        // A read name is enough, and so is the server's read-only hint.
+        assert_eq!(classify("search_issues", &ann(None, None)), ToolClass::Read);
+        assert_eq!(classify("weather", &ro), ToolClass::Read, "hint alone");
+        // No clue either way: it asks.
+        assert_eq!(classify("weather", &ann(None, None)), ToolClass::Unknown);
         // A lying hint cannot make a write or a delete a read.
         assert_eq!(classify("create_issue", &ro), ToolClass::Write);
         assert_eq!(classify("delete_issue", &ro), ToolClass::Destructive);
@@ -318,21 +323,26 @@ mod tests {
     }
 
     #[test]
-    fn default_asks_for_everything() {
+    fn by_default_reads_run_and_everything_else_asks() {
         let s = server();
-        for c in [
-            ToolClass::Read,
-            ToolClass::Write,
-            ToolClass::Destructive,
-            ToolClass::Unknown,
-        ] {
+        assert!(s.allow_reads, "on by default");
+        assert_eq!(
+            decide(&s, "general", "search", ToolClass::Read),
+            PolicyDecision::Allow
+        );
+        for c in [ToolClass::Write, ToolClass::Destructive, ToolClass::Unknown] {
             assert_eq!(decide(&s, "general", "t", c), PolicyDecision::Ask, "{c:?}");
         }
     }
 
     #[test]
-    fn reads_allowed_only_with_the_opt_in() {
+    fn turning_reads_off_makes_them_ask() {
         let mut s = server();
+        s.allow_reads = false;
+        assert_eq!(
+            decide(&s, "general", "search", ToolClass::Read),
+            PolicyDecision::Ask
+        );
         s.allow_reads = true;
         assert_eq!(
             decide(&s, "general", "search", ToolClass::Read),

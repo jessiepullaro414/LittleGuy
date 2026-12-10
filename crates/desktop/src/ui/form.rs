@@ -304,7 +304,8 @@ impl Form {
             workspaces: Vec::new(),
             // A server added from a workspace is most likely for it.
             here: true,
-            allow_reads: false,
+            // Reads run without asking unless the user turns it off.
+            allow_reads: true,
             saved: false,
             signed_in: false,
         });

@@ -80,10 +80,9 @@ the backup in its place, so a restore can itself be undone the same way.
 
 - **Tool servers** ([mcp.md](mcp.md)): add a web server in Settings, tick
   "Enabled" and "Use in the ... workspace", Save, then **Sign in with
-  browser...** if it uses a sign-in. When the model wants to change
-  something, the chat shows what it would send; click **Approve** or
-  **Deny** (or type `/approve` / `/deny`). For a call that only reads data,
-  **Always allow** stops asking for that tool.
+  browser...** if it uses a sign-in. Tools that only read data run without
+  asking. When the model wants to change something, the chat shows what it
+  would send; click **Approve** or **Deny** (or type `/approve` / `/deny`).
 - **Jobs** ([scheduler.md](scheduler.md)): `/jobs` lists them; the model can
   propose one and you confirm it. "Pause scheduled jobs" in the tray stops
   them all.

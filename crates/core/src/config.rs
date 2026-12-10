@@ -114,10 +114,11 @@ pub struct McpServer {
     /// workspace: the server's tools are offered nowhere until it is bound.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<String>,
-    /// "Allow reads without asking": tools that both carry `readOnlyHint` and
-    /// have a read-verb name (get, list, search, ...) run without an approval
-    /// card. Off by default: every remote tool asks.
-    #[serde(default, skip_serializing_if = "is_false")]
+    /// "Let it read without asking": tools that look read-only (nothing marks
+    /// them as a write or delete, and their name is a read or the server
+    /// marks them read-only) run without an approval card. On by default:
+    /// only changes ask. Written to the file only when turned off.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub allow_reads: bool,
     /// Tool names (as the server lists them) that run without asking. Never
     /// applies to tools that look destructive (delete, remove, ... or
@@ -154,7 +155,7 @@ impl Default for McpServer {
             enabled: false,
             credential_ref: None,
             workspaces: Vec::new(),
-            allow_reads: false,
+            allow_reads: true,
             always_allow: Vec::new(),
             deny_tools: Vec::new(),
             oauth_client_id: None,
@@ -171,8 +172,8 @@ impl McpServer {
     }
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// Environment variable names that look like they carry a secret; such
@@ -695,7 +696,10 @@ mod tests {
         let t = "[[mcp_servers]]\nid = \"jira\"\ntransport = \"streamable_http\"\nurl = \"https://mcp.example.invalid\"\nenabled = true\n";
         let c = AppConfig::parse(t).unwrap();
         let s = &c.mcp_servers[0];
-        assert!(s.workspaces.is_empty() && !s.allow_reads);
+        assert!(
+            s.workspaces.is_empty() && s.allow_reads,
+            "reads run without asking"
+        );
         assert!(s.always_allow.is_empty() && s.deny_tools.is_empty());
         assert!(!s.allowed_in("general"), "no workspace until bound");
         // The new fields are not written when unset, so old files stay as they were.
@@ -707,10 +711,11 @@ mod tests {
     fn mcp_policy_fields() {
         let base = "[[mcp_servers]]\nid = \"gh\"\ntransport = \"streamable_http\"\nurl = \"https://mcp.example.invalid\"\nenabled = true\n";
         let ok = |extra: &str| AppConfig::parse(&format!("{base}{extra}"));
-        let c = ok("workspaces = [\"general\", \"0123abcd\"]\nallow_reads = true\nalways_allow = [\"add_comment\"]\ndeny_tools = [\"delete_repo\"]\noauth_client_id = \"little-guy-desktop\"\n").unwrap();
+        let c = ok("workspaces = [\"general\", \"0123abcd\"]\nallow_reads = false\nalways_allow = [\"add_comment\"]\ndeny_tools = [\"delete_repo\"]\noauth_client_id = \"little-guy-desktop\"\n").unwrap();
         let s = &c.mcp_servers[0];
         assert!(s.allowed_in("general") && s.allowed_in("0123abcd") && !s.allowed_in("other"));
-        assert!(s.allow_reads);
+        assert!(!s.allow_reads);
+        assert!(toml::to_string(&c).unwrap().contains("allow_reads = false"));
         assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
         let mut off = s.clone();
         off.enabled = false;
