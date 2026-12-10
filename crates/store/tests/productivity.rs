@@ -41,7 +41,10 @@ fn migrates_v1_database_keeping_data() {
         }
     }
     let s = Store::open(&path).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 2);
+    assert_eq!(
+        s.schema_version().unwrap(),
+        littleguy_store::MIGRATIONS.last().unwrap().version
+    );
     assert_eq!(
         s.get_setting("character").unwrap().as_deref(),
         Some("walrus")
