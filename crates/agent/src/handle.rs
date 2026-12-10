@@ -367,6 +367,15 @@ impl AgentHandle {
         id
     }
 
+    /// The worker's tokio runtime, for other async parts of the app (MCP
+    /// connections) that should share its thread instead of starting their
+    /// own. Tasks spawned on it are dropped when this handle is dropped. Its
+    /// I/O is driven by the worker thread, so never block that thread; from
+    /// any other thread, spawn and wait on a channel.
+    pub fn runtime(&self) -> tokio::runtime::Handle {
+        self.rt.clone().expect("runtime is present until drop")
+    }
+
     /// Cancel a running job. Harmless for an unknown or finished id.
     pub fn cancel(&self, id: JobId) {
         if let Some(t) = self.shared.jobs.lock().unwrap().get(&id) {

@@ -249,8 +249,8 @@ async fn run_one(
         )
         .with_note(format!("The model sent bad arguments to {}", call.name)));
     }
-    let (exec, name) = (exec.clone(), call.name.clone());
-    let handle = tokio::task::spawn_blocking(move || exec.call(&name, &args));
+    let (exec, name, cancel) = (exec.clone(), call.name.clone(), tok.clone());
+    let handle = tokio::task::spawn_blocking(move || exec.call_cancellable(&name, &args, &cancel));
     tokio::select! {
         biased;
         _ = tok.cancelled() => Err(AgentError::Cancelled),

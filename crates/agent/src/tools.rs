@@ -6,6 +6,7 @@
 //! responsive while a tool runs.
 
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use crate::budget::estimate_tokens;
 
@@ -74,6 +75,16 @@ impl ToolResult {
 pub trait ToolExecutor: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
     fn call(&self, name: &str, args: &Value) -> ToolResult;
+
+    /// [`ToolExecutor::call`] with the job's cancellation token, which is
+    /// cancelled when the user presses Stop. The loop calls this one; the
+    /// default ignores the token. Executors that wait (an approval card, a
+    /// remote server) override it and give up when the token fires: the loop
+    /// has already moved on and drops whatever they return.
+    fn call_cancellable(&self, name: &str, args: &Value, cancel: &CancellationToken) -> ToolResult {
+        let _ = cancel;
+        self.call(name, args)
+    }
 }
 
 /// Estimated prompt tokens the tool definitions cost. Callers building a
