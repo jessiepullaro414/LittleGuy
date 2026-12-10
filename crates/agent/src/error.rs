@@ -34,7 +34,7 @@ pub enum AgentError {
     RateLimited { retry_after: Option<Duration> },
     #[error("the conversation is longer than the model's context window")]
     ContextTooLong { excerpt: String },
-    #[error("the model server returned HTTP {status}: {excerpt}")]
+    #[error("{}", http_text(*.status, .excerpt))]
     Http { status: u16, excerpt: String },
     #[error("unexpected reply from the model server: {0}")]
     Protocol(String),
@@ -65,8 +65,39 @@ pub fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
+/// How an [`AgentError::Http`] reads. 502/503/504 mean a gateway or server
+/// that is down or overloaded, which is not the user's doing, so say so.
+fn http_text(status: u16, excerpt: &str) -> String {
+    let detail = if excerpt.is_empty() {
+        String::new()
+    } else {
+        format!(": {excerpt}")
+    };
+    match status {
+        502..=504 => format!(
+            "the model server is busy or down right now (HTTP {status}){detail}. Try again in a bit."
+        ),
+        _ => format!("the model server returned HTTP {status}{detail}"),
+    }
+}
+
+/// The human part of an error body. OpenAI-style servers and gateways send
+/// `{"error":{"message":..}}`; others use `{"error":".."}`, `{"message":..}`
+/// or `{"detail":..}`. Anything else is kept whole.
+fn error_message(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
+    let err = v.get("error");
+    err.and_then(|e| e.get("message"))
+        .and_then(text)
+        .or_else(|| err.and_then(text))
+        .or_else(|| v.get("message").and_then(text))
+        .or_else(|| v.get("detail").and_then(text))
+        .filter(|m| !m.trim().is_empty())
+}
+
 fn excerpt(body: &str, key: Option<&str>) -> String {
-    let mut text = body.to_string();
+    let mut text = error_message(body).unwrap_or_else(|| body.to_string());
     if let Some(k) = key.filter(|k| k.len() >= 4) {
         text = text.replace(k, "[redacted]");
     }
@@ -210,6 +241,44 @@ mod tests {
             }
             e => panic!("{e:?}"),
         }
+    }
+
+    #[test]
+    fn gateway_json_shows_only_its_message() {
+        let body = r#"{"is_gateway_error":false,"status_code":503,"error":{"type":"server_error","code":"503","message":"failed to find endpoint candidates for serving the request"},"extra_fields":{"routing_info":{"provider":"local-model","model":"some-model"}}}"#;
+        let e = classify_status(503, body, None, None);
+        assert_eq!(
+            e.to_string(),
+            "the model server is busy or down right now (HTTP 503): failed to find endpoint candidates for serving the request. Try again in a bit."
+        );
+    }
+
+    #[test]
+    fn other_error_body_shapes() {
+        let msg = |b: &str| match classify_status(400, b, None, None) {
+            AgentError::Http { excerpt, .. } => excerpt,
+            e => panic!("{e:?}"),
+        };
+        assert_eq!(msg(r#"{"error":"bad field"}"#), "bad field");
+        assert_eq!(msg(r#"{"message":"no such model"}"#), "no such model");
+        assert_eq!(msg(r#"{"detail":"Not Found"}"#), "Not Found");
+        // Unknown JSON and plain text are kept as they are.
+        assert_eq!(msg(r#"{"oops":1}"#), r#"{"oops":1}"#);
+        assert_eq!(msg("Bad   Gateway"), "Bad Gateway");
+        assert_eq!(
+            classify_status(500, "", None, None).to_string(),
+            "the model server returned HTTP 500"
+        );
+    }
+
+    #[test]
+    fn key_scrubbed_from_a_json_message() {
+        let body = r#"{"error":{"message":"key sk-secret-123 is not allowed"}}"#;
+        let e = classify_status(400, body, None, Some("sk-secret-123")).to_string();
+        assert!(
+            !e.contains("sk-secret-123") && e.contains("[redacted]"),
+            "{e}"
+        );
     }
 
     #[test]

@@ -6,6 +6,8 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Model server errors show just the server's own message, not the raw JSON
+  body; HTTP 502/503/504 say the server is busy or down and to try again.
 - Ugly Christmas sweater (winter season): a new `body` slot, worn under a
   scarf or bow tie, drawn for each bundled character. Items can list
   `in_front` colours per pack (outline, laptop, tusks) that stay on top.
