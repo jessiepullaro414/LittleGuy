@@ -397,11 +397,35 @@ fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         token_env: None,
         env: Default::default(),
     });
+    // The real packs when run from the repository (packs/), else two names.
+    let mut packs: Vec<_> = littleguy_character::discover(std::path::Path::new("packs"))
+        .into_iter()
+        .filter_map(|(_, p)| p.ok())
+        .collect();
+    packs.sort_by(|a, b| (a.id() != "walrus", a.name()).cmp(&(b.id() != "walrus", b.name())));
+    let (characters, portraits) = if packs.is_empty() {
+        (
+            vec![
+                ("walrus".into(), "Walrus".into()),
+                ("penguin".into(), "Penguin".into()),
+            ],
+            Vec::new(),
+        )
+    } else {
+        (
+            packs
+                .iter()
+                .map(|p| (p.id().to_string(), p.name().to_string()))
+                .collect(),
+            packs
+                .iter()
+                .map(|p| std::sync::Arc::new(super::form::Portrait::of(p)))
+                .collect(),
+        )
+    };
     let companion = CompanionForm {
-        characters: vec![
-            ("walrus".into(), "Walrus".into()),
-            ("penguin".into(), "Penguin".into()),
-        ],
+        characters,
+        portraits,
         character: 0,
         quiet: theme_dark,
         reduced_motion: false,

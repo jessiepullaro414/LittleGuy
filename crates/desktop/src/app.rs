@@ -2522,6 +2522,11 @@ impl App {
         settings::OpenData {
             companion: crate::ui::form::CompanionForm {
                 characters: self.menu_items(),
+                portraits: self
+                    .packs
+                    .iter()
+                    .map(|p| std::sync::Arc::new(crate::ui::form::Portrait::of(p)))
+                    .collect(),
                 character: self.current,
                 quiet: self.quiet,
                 reduced_motion: self.reduced_motion,

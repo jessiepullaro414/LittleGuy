@@ -68,10 +68,69 @@ impl ServerForm {
     }
 }
 
+/// A character's picture for the character selector: its idle animation as
+/// premultiplied BGRA pixels (0xAARRGGBB), plus the line it greets you with.
+#[derive(Clone, PartialEq, Default)]
+pub struct Portrait {
+    pub w: u32,
+    pub h: u32,
+    pub frames: Vec<Vec<u32>>,
+    /// One duration per frame, in milliseconds.
+    pub frame_ms: Vec<u32>,
+    pub greeting: String,
+}
+
+impl std::fmt::Debug for Portrait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Portrait({}x{}, {} frames)",
+            self.w,
+            self.h,
+            self.frames.len()
+        )
+    }
+}
+
+impl Portrait {
+    /// The pack's idle animation (frame 0 alone if it has no idle).
+    pub fn of(pack: &littleguy_character::CharacterPack) -> Portrait {
+        use littleguy_character::AnimationName;
+        let (w, h) = pack.frame_size();
+        let anim = pack.animation(AnimationName::Idle);
+        let frames = anim
+            .frames
+            .iter()
+            .map(|f| {
+                f.rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|&[r, g, b, a]| crate::render::premultiply(r, g, b, a))
+                    .collect()
+            })
+            .collect();
+        Portrait {
+            w,
+            h,
+            frames,
+            frame_ms: anim.frame_ms.clone(),
+            greeting: pack
+                .manifest()
+                .personality
+                .get("greeting")
+                .cloned()
+                .unwrap_or_default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct CompanionForm {
     /// Loaded character packs as (id, display name).
     pub characters: Vec<(String, String)>,
+    /// One per character, same order; may be shorter (no picture).
+    pub portraits: Vec<std::sync::Arc<Portrait>>,
     pub character: usize,
     pub quiet: bool,
     pub reduced_motion: bool,
@@ -587,9 +646,28 @@ mod tests {
 
     const EXAMPLE: &str = include_str!("../../../../config.example.toml");
 
+    #[test]
+    fn a_portrait_is_the_idle_animation() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/walrus");
+        let pack = littleguy_character::CharacterPack::load(&dir).unwrap();
+        let p = Portrait::of(&pack);
+        assert_eq!((p.w, p.h), (32, 32));
+        let idle = pack.animation(littleguy_character::AnimationName::Idle);
+        assert_eq!(p.frames.len(), idle.frames.len());
+        assert_eq!(p.frame_ms, idle.frame_ms);
+        assert!(p.frames.iter().all(|f| f.len() == 32 * 32));
+        // Premultiplied: no pixel is brighter than its alpha.
+        for px in p.frames.iter().flatten() {
+            let a = px >> 24;
+            assert!([16, 8, 0].iter().all(|sh| (px >> sh) & 0xff <= a));
+        }
+        assert_eq!(p.greeting, "Ahoy! Need a flipper?");
+    }
+
     fn companion() -> CompanionForm {
         CompanionForm {
             characters: vec![("walrus".into(), "Walrus".into())],
+            portraits: Vec::new(),
             character: 0,
             quiet: false,
             reduced_motion: false,

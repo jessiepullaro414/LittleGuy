@@ -5,7 +5,10 @@
 //! drawn header with a close button, drawn section headings and labels, and
 //! native controls for input (EDIT, password EDIT, checkbox, combobox) on
 //! drawn rounded field backgrounds. Buttons are owner-drawn native buttons, so
-//! Tab, Space and Enter work. The middle part scrolls; it is a child window
+//! Tab, Space and Enter work. The character is picked from a grid of
+//! owner-drawn portrait tiles, one group in the Tab order: the selected tile
+//! is the tab stop, arrow keys move between tiles and select them (like radio
+//! buttons), and the selected tile plays its idle animation. The middle part scrolls; it is a child window
 //! (`WS_EX_CONTROLPARENT`) so the controls are clipped by it.
 //!
 //! State is a thread-local `RefCell`, borrowed with `try_borrow_mut`. Messages
@@ -17,7 +20,9 @@
 //! control is cleared and the buffer overwritten (`super::take_secret`); it is
 //! wrapped in `Secret` and dropped when Save returns. Nothing here logs a value.
 
-use super::form::{CompanionForm, Field, Form, FormError, KeyState, MField, SField, SecretOp};
+use super::form::{
+    CompanionForm, Field, Form, FormError, KeyState, MField, Portrait, SField, SecretOp,
+};
 use super::gfx::{
     self, col, draw_icon, draw_text, inset, metrics, rect, rrect, Gfx, Theme, ICON_CHECK,
     ICON_CHEVRON_DOWN, ICON_CLOSE, ICON_INFO, ICON_WARNING,
@@ -29,11 +34,13 @@ use littleguy_core::credentials;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use windows::core::{w, Result, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -71,6 +78,15 @@ const REMOVE_CUE: &str = "Will be removed when you save";
 const F_CARD: isize = 1;
 const F_PRIMARY: isize = 2;
 const F_LINK: isize = 4;
+/// A character tile; its index is kept above the flag bits (`<< 8`).
+const F_TILE: isize = 8;
+
+/// Character tiles: columns, height and gap (DIP).
+const TILE_COLS: usize = 4;
+const TILE_H: f32 = 132.0;
+const TILE_GAP: f32 = 10.0;
+/// The selected tile's idle animation timer (on the outer window).
+const ANIM_TIMER: usize = 7;
 
 // ---- controls -------------------------------------------------------------------
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -113,7 +129,8 @@ pub enum Ctl {
     S(usize, SCtl),
     AddServer,
     EditInstructions,
-    Character,
+    /// A character tile, by index into `CompanionForm::characters`.
+    Char(usize),
     Quiet,
     Reduced,
     OnTop,
@@ -144,7 +161,7 @@ pub fn ctl_for_field(f: Field) -> Ctl {
                 SField::Token => SCtl::Token,
             },
         ),
-        Field::Character => Ctl::Character,
+        Field::Character => Ctl::Char(0),
     }
 }
 
@@ -190,6 +207,11 @@ enum Item {
         hit: D2D_RECT_F,
         label: IDWriteTextLayout,
         enabled: bool,
+    },
+    /// An owner-drawn character tile (drawn here only in snapshots).
+    Tile {
+        idx: usize,
+        rect: D2D_RECT_F,
     },
     /// An owner-drawn native button (drawn here only in snapshots).
     Button {
@@ -622,8 +644,40 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     l.row();
 
     // ---- Companion
-    l.section("Companion", None)?;
-    l.labelled("Character", Ctl::Character, 220.0, FieldKind::Combo)?;
+    l.section(
+        "Companion",
+        Some("Pick who keeps you company: click one, or use the arrow keys."),
+    )?;
+    let comp = &f.companion;
+    let tw = (FIELD_R - PAD_X - TILE_GAP * (TILE_COLS - 1) as f32) / TILE_COLS as f32;
+    for i in 0..comp.characters.len() {
+        let (col, row) = ((i % TILE_COLS) as f32, (i / TILE_COLS) as f32);
+        let x = PAD_X + col * (tw + TILE_GAP);
+        let y = l.y + row * (TILE_H + TILE_GAP);
+        let r = rect(x, y, x + tw, y + TILE_H);
+        l.items.push(Item::Tile { idx: i, rect: r });
+        l.ctls.push((Ctl::Char(i), r));
+    }
+    let rows = comp.characters.len().div_ceil(TILE_COLS);
+    l.y += rows as f32 * (TILE_H + TILE_GAP) + 2.0;
+    let greeting = comp
+        .portraits
+        .get(comp.character)
+        .map(|p| p.greeting.as_str())
+        .filter(|g| !g.is_empty());
+    if let (Some(g), Some((_, name))) = (greeting, comp.characters.get(comp.character)) {
+        let h = l.text(
+            &format!("{name}: \u{201C}{g}\u{201D}"),
+            &l.g.label,
+            PAD_X,
+            l.y,
+            FIELD_R - PAD_X,
+            Tone::Muted,
+        )?;
+        l.y += h + 16.0;
+    } else {
+        l.y += 8.0;
+    }
     l.label("Behaviour", CHECK_H)?;
     for (ctl, text, enabled) in [
         (Ctl::Quiet, "Quiet mode", true),
@@ -897,6 +951,25 @@ pub fn paint_body(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
                         }
                     }
                 }
+                Item::Tile { idx, rect: r } => {
+                    if v.stand_ins {
+                        let c = &v.form.companion;
+                        let name = c.characters.get(*idx).map_or("", |c| c.1.as_str());
+                        draw_tile(
+                            rt,
+                            v.g,
+                            b,
+                            t,
+                            sh(*r),
+                            name,
+                            c.portraits.get(*idx).map(|p| &**p),
+                            0,
+                            *idx == c.character,
+                            v.focus == Some(Ctl::Char(*idx)),
+                            false,
+                        );
+                    }
+                }
                 Item::Button {
                     rect: r,
                     label,
@@ -948,13 +1021,6 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
             f.selected
                 .and_then(|i| f.models.get(i))
                 .map_or(String::new(), |m| m.id.clone()),
-            None,
-        ),
-        Ctl::Character => (
-            f.companion
-                .characters
-                .get(f.companion.character)
-                .map_or(String::new(), |c| c.1.clone()),
             None,
         ),
         Ctl::M(i, x) => {
@@ -1116,6 +1182,146 @@ pub fn draw_button(
     }
 }
 
+/// One character tile: the character standing on a little shadow, its name
+/// below. The selected one has an accent border and a check badge. Used by
+/// WM_DRAWITEM and by snapshots.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_tile(
+    rt: &ID2D1RenderTarget,
+    g: &Gfx,
+    b: &ID2D1SolidColorBrush,
+    t: &Theme,
+    r: D2D_RECT_F,
+    name: &str,
+    portrait: Option<&Portrait>,
+    frame: usize,
+    selected: bool,
+    focused: bool,
+    pressed: bool,
+) {
+    const NAME_H: f32 = 30.0;
+    unsafe {
+        let rr = rrect(inset(r, 1.0), 10.0);
+        b.set_color(if pressed {
+            t.hover
+        } else if selected {
+            t.card
+        } else {
+            t.pill
+        });
+        rt.FillRoundedRectangle(&rr, b);
+        if selected {
+            b.set_color(t.accent);
+            rt.DrawRoundedRectangle(&rrect(inset(r, 1.5), 9.5), b, 2.5, None);
+        } else {
+            b.set_color(t.pill_border);
+            rt.DrawRoundedRectangle(&rr, b, 1.0, None);
+        }
+        if focused {
+            b.set_color(t.pill_focus);
+            rt.DrawRoundedRectangle(&rrect(inset(r, 5.0), 7.0), b, 1.5, None);
+        }
+        let area = rect(
+            r.left + 10.0,
+            r.top + 10.0,
+            r.right - 10.0,
+            r.bottom - NAME_H,
+        );
+        if let Some(p) = portrait.filter(|p| p.w > 0 && p.h > 0 && !p.frames.is_empty()) {
+            let px = &p.frames[frame % p.frames.len()];
+            // Whole-number scale, so the pixels stay square and crisp.
+            let k = ((area.right - area.left) / p.w as f32)
+                .min((area.bottom - area.top) / p.h as f32)
+                .floor()
+                .max(1.0);
+            let (dw, dh) = (p.w as f32 * k, p.h as f32 * k);
+            let x0 = ((area.left + area.right - dw) / 2.0).round();
+            let y0 = (area.bottom - dh).round();
+            let cx = x0 + dw / 2.0;
+            b.SetColor(&col(t.text, if t.dark { 0.22 } else { 0.10 }));
+            rt.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: windows_numerics::Vector2 {
+                        x: cx,
+                        y: y0 + dh - k * 0.5,
+                    },
+                    radiusX: dw * 0.3,
+                    radiusY: k * 1.5,
+                },
+                b,
+            );
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0,
+                dpiY: 96.0,
+            };
+            if px.len() == (p.w * p.h) as usize {
+                if let Ok(bmp) = rt.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: p.w,
+                        height: p.h,
+                    },
+                    Some(px.as_ptr() as *const _),
+                    p.w * 4,
+                    &props,
+                ) {
+                    rt.DrawBitmap(
+                        &bmp,
+                        Some(&rect(x0, y0, x0 + dw, y0 + dh)),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        None,
+                    );
+                }
+            }
+        }
+        if selected {
+            let d = 20.0;
+            let br = rect(
+                r.right - 8.0 - d,
+                r.top + 8.0,
+                r.right - 8.0,
+                r.top + 8.0 + d,
+            );
+            b.set_color(t.accent);
+            rt.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: windows_numerics::Vector2 {
+                        x: (br.left + br.right) / 2.0,
+                        y: (br.top + br.bottom) / 2.0,
+                    },
+                    radiusX: d / 2.0,
+                    radiusY: d / 2.0,
+                },
+                b,
+            );
+            b.set_color(t.accent_text);
+            draw_icon(rt, g, b, ICON_CHECK, br, 11.0);
+        }
+        let nr = rect(
+            r.left + 4.0,
+            r.bottom - NAME_H - 2.0,
+            r.right - 4.0,
+            r.bottom - 4.0,
+        );
+        if let Ok(l) = g.dw.CreateTextLayout(
+            &gfx::wide(name),
+            &g.button,
+            (nr.right - nr.left).max(1.0),
+            (nr.bottom - nr.top).max(1.0),
+        ) {
+            let _ = l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = l.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            b.set_color(t.text);
+            draw_text(rt, &l, b, nr.left, nr.top);
+        }
+    }
+}
+
 // ---- the window -----------------------------------------------------------------
 
 /// What the app hands the settings window when it opens.
@@ -1248,7 +1454,6 @@ struct Fixed {
     remove_profile: HWND,
     add_server: HWND,
     instructions: HWND,
-    character: HWND,
     quiet: HWND,
     reduced: HWND,
     on_top: HWND,
@@ -1272,6 +1477,11 @@ thread_local! {
     static STYLE: Cell<Option<Style>> = const { Cell::new(None) };
     static DCRT: RefCell<Option<ID2D1DCRenderTarget>> = const { RefCell::new(None) };
     static HWND_CELL: Cell<isize> = const { Cell::new(0) };
+    /// For the tiles' owner-draw: each character's picture, which one is
+    /// selected, and the selected one's animation frame.
+    static PORTRAITS: RefCell<Vec<Arc<Portrait>>> = const { RefCell::new(Vec::new()) };
+    static SEL: Cell<usize> = const { Cell::new(0) };
+    static FRAME: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The open settings window (for the message loop's IsDialogMessage).
@@ -1296,6 +1506,8 @@ struct Settings {
     models: Vec<ModelCtls>,
     servers: Vec<ServerCtls>,
     fixed: Fixed,
+    /// One owner-drawn button per character.
+    tiles: Vec<HWND>,
     font: HFONT,
     line_px: i32,
     layout: Layout,
@@ -1396,6 +1608,7 @@ pub fn close() {
     if let Some(s) = SETTINGS.with(|s| s.borrow_mut().take()) {
         drop(s);
     }
+    PORTRAITS.with(|p| p.borrow_mut().clear());
     DCRT.with(|d| d.borrow_mut().take());
     if let Some(st) = STYLE.take() {
         unsafe {
@@ -1523,6 +1736,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
             models: Vec::new(),
             servers: Vec::new(),
             fixed: Fixed::default(),
+            tiles: Vec::new(),
             font,
             line_px,
             layout,
@@ -1549,6 +1763,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
         st.fill_profile_combo();
         st.place_body();
         st.apply_layout();
+        st.start_anim();
         let first = st
             .models
             .first()
@@ -1728,7 +1943,6 @@ impl Settings {
             remove_profile: self.button(self.body, "Remove", 0, true)?,
             add_server: self.button(self.body, "Add server", 0, true)?,
             instructions: self.button(self.body, "Edit instructions...", 0, true)?,
-            character: self.combo()?,
             quiet: self.check(quiet, true, false)?,
             reduced: self.check(reduced, true, false)?,
             on_top: self.check(on_top, true, false)?,
@@ -1741,24 +1955,126 @@ impl Settings {
             // Enter in a field sends IDOK, Esc IDCANCEL (IsDialogMessage).
             SetWindowLongPtrW(f.save, GWLP_ID, IDOK.0 as isize);
             SetWindowLongPtrW(f.cancel, GWLP_ID, IDCANCEL.0 as isize);
-            for (_, name) in &self.form.companion.characters {
-                let t = HSTRING::from(name.as_str());
-                SendMessageW(
-                    f.character,
-                    CB_ADDSTRING,
-                    None,
-                    Some(LPARAM(t.as_ptr() as isize)),
-                );
-            }
-            SendMessageW(
-                f.character,
-                CB_SETCURSEL,
-                Some(WPARAM(self.form.companion.character)),
-                None,
-            );
+            // The tiles are one group: arrow keys move inside it and stop
+            // at the checkboxes, which start the next group.
+            add_style(f.quiet, WS_GROUP.0);
         }
         self.fixed = f;
+        let c = &self.form.companion;
+        let mut tiles = Vec::with_capacity(c.characters.len());
+        for (i, (_, name)) in c.characters.iter().enumerate() {
+            let h = self.button(self.body, name, F_TILE | ((i as isize) << 8), true)?;
+            if i == 0 {
+                add_style(h, WS_GROUP.0);
+            }
+            tiles.push(h);
+        }
+        self.tiles = tiles;
+        PORTRAITS.with(|p| *p.borrow_mut() = c.portraits.clone());
+        SEL.set(c.character);
+        FRAME.set(0);
+        self.set_tab_stops();
         Ok(())
+    }
+
+    /// Only the selected tile is a tab stop (radio-button style).
+    fn set_tab_stops(&self) {
+        for (i, h) in self.tiles.iter().enumerate() {
+            unsafe {
+                let st = GetWindowLongPtrW(*h, GWL_STYLE) as u32;
+                let want = if i == self.form.companion.character {
+                    st | WS_TABSTOP.0
+                } else {
+                    st & !WS_TABSTOP.0
+                };
+                if want != st {
+                    SetWindowLongPtrW(*h, GWL_STYLE, want as isize);
+                }
+            }
+        }
+    }
+
+    /// Pick character `i`: redraw the old and new tiles, move the tab stop,
+    /// show its greeting and start its idle animation.
+    fn select_char(&mut self, i: usize) {
+        let old = self.form.companion.character;
+        if i == old || i >= self.tiles.len() {
+            return;
+        }
+        self.form.companion.character = i;
+        SEL.set(i);
+        self.set_tab_stops();
+        for j in [old, i] {
+            if let Some(h) = self.tiles.get(j) {
+                unsafe {
+                    let _ = InvalidateRect(Some(*h), None, false);
+                }
+            }
+        }
+        // The greeting below the grid changes.
+        self.rebuild();
+        self.start_anim();
+    }
+
+    /// (Re)start the selected tile's idle animation from its first frame;
+    /// none with reduced motion on, or for a one-frame idle.
+    fn start_anim(&self) {
+        FRAME.set(0);
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), ANIM_TIMER);
+        }
+        if self.reduced_motion() {
+            self.redraw_selected();
+            return;
+        }
+        if let Some(ms) = self.frame_ms(0) {
+            unsafe {
+                SetTimer(Some(self.hwnd), ANIM_TIMER, ms, None);
+            }
+        }
+        self.redraw_selected();
+    }
+
+    fn reduced_motion(&self) -> bool {
+        unsafe {
+            SendMessageW(self.fixed.reduced, BM_GETCHECK, None, None).0 == BST_CHECKED.0 as isize
+        }
+    }
+
+    /// How long the selected character shows frame `n`, if its idle moves.
+    fn frame_ms(&self, n: usize) -> Option<u32> {
+        PORTRAITS.with(|p| {
+            let p = p.borrow();
+            let p = p.get(self.form.companion.character)?;
+            (p.frames.len() > 1).then(|| p.frame_ms.get(n).copied().unwrap_or(150).max(30))
+        })
+    }
+
+    fn redraw_selected(&self) {
+        if let Some(h) = self.tiles.get(self.form.companion.character) {
+            unsafe {
+                let _ = InvalidateRect(Some(*h), None, false);
+            }
+        }
+    }
+
+    fn next_frame(&self) {
+        let n = PORTRAITS.with(|p| {
+            p.borrow()
+                .get(self.form.companion.character)
+                .map_or(1, |p| p.frames.len().max(1))
+        });
+        let f = (FRAME.get() + 1) % n;
+        FRAME.set(f);
+        match self.frame_ms(f) {
+            Some(ms) if !self.reduced_motion() => unsafe {
+                SetTimer(Some(self.hwnd), ANIM_TIMER, ms, None);
+            },
+            _ => unsafe {
+                let _ = KillTimer(Some(self.hwnd), ANIM_TIMER);
+            },
+        }
+        self.redraw_selected();
     }
 
     fn create_model(&self, i: usize) -> Result<ModelCtls> {
@@ -1839,7 +2155,7 @@ impl Settings {
             Ctl::RemoveProfile => f.remove_profile,
             Ctl::AddServer => f.add_server,
             Ctl::EditInstructions => f.instructions,
-            Ctl::Character => f.character,
+            Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Quiet => f.quiet,
             Ctl::Reduced => f.reduced,
             Ctl::OnTop => f.on_top,
@@ -1859,7 +2175,6 @@ impl Settings {
             (Ctl::RemoveProfile, f.remove_profile),
             (Ctl::AddServer, f.add_server),
             (Ctl::EditInstructions, f.instructions),
-            (Ctl::Character, f.character),
             (Ctl::Quiet, f.quiet),
             (Ctl::Reduced, f.reduced),
             (Ctl::OnTop, f.on_top),
@@ -1869,6 +2184,9 @@ impl Settings {
             if hh == h {
                 return Some(ctl);
             }
+        }
+        if let Some(i) = self.tiles.iter().position(|t| *t == h) {
+            return Some(Ctl::Char(i));
         }
         const M: [MCtl; 14] = [
             MCtl::Id,
@@ -2037,7 +2355,6 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
-                self.fixed.character,
                 self.fixed.quiet,
                 self.fixed.reduced,
                 self.fixed.on_top,
@@ -2101,9 +2418,9 @@ impl Settings {
             .iter()
             .flat_map(|m| m.all())
             .chain(self.servers.iter().flat_map(|s| s.all()))
+            .chain(self.tiles.iter().copied())
             .chain([
                 self.fixed.profile,
-                self.fixed.character,
                 self.fixed.save,
                 self.fixed.cancel,
                 self.fixed.add_profile,
@@ -2222,6 +2539,10 @@ impl Settings {
         let focus_in = matches!(code, EN_SETFOCUS | BN_SETFOCUS) || code == CBN_SETFOCUS;
         let focus_out = matches!(code, EN_KILLFOCUS | BN_KILLFOCUS) || code == CBN_KILLFOCUS;
         if focus_in {
+            // Arrow keys move focus between tiles; focus picks, like a radio.
+            if let Ctl::Char(i) = ctl {
+                self.select_char(i);
+            }
             self.focus = Some(ctl);
             self.reveal(ctl);
             self.invalidate_all();
@@ -2350,6 +2671,8 @@ impl Settings {
                 self.read_controls();
             }
             Ctl::EditInstructions => return Action::EditInstructions,
+            Ctl::Char(i) => self.select_char(i),
+            Ctl::Reduced => self.start_anim(),
             _ => {}
         }
         Action::None
@@ -2384,11 +2707,8 @@ impl Settings {
             s.allow_reads = checked(c.reads);
         }
         let f = &self.fixed;
+        // The character is already in the form: tiles set it when picked.
         let comp = &mut self.form.companion;
-        let i = unsafe { SendMessageW(f.character, CB_GETCURSEL, None, None).0 };
-        if i >= 0 {
-            comp.character = i as usize;
-        }
         comp.quiet = checked(f.quiet);
         comp.reduced_motion = checked(f.reduced);
         comp.always_on_top = checked(f.on_top);
@@ -2538,6 +2858,9 @@ impl Settings {
                                     )),
                                     None,
                                 );
+                                if ctl == Ctl::Reduced {
+                                    self.start_anim();
+                                }
                                 return Some((0, Action::Focus(h)));
                             }
                         }
@@ -2553,6 +2876,10 @@ impl Settings {
                     if self.thumb_drag.take().is_some() {
                         let _ = ReleaseCapture();
                     }
+                    Some((0, Action::None))
+                }
+                WM_TIMER if !is_body && wp.0 == ANIM_TIMER => {
+                    self.next_frame();
                     Some((0, Action::None))
                 }
                 WM_CLOSE => Some((0, Action::Close)),
@@ -2973,6 +3300,13 @@ fn run_secret_ops<H>(
     problems
 }
 
+fn add_style(h: HWND, bits: u32) {
+    unsafe {
+        let st = GetWindowLongPtrW(h, GWL_STYLE);
+        SetWindowLongPtrW(h, GWL_STYLE, st | bits as isize);
+    }
+}
+
 // ---- window procedure -------------------------------------------------------------
 
 /// WM_DRAWITEM for the owner-drawn buttons: stateless, so it works even when
@@ -2993,6 +3327,7 @@ fn draw_item(di: &DRAWITEMSTRUCT) {
     } else {
         st.theme.panel
     };
+    let tile = (flags & F_TILE != 0).then_some((flags >> 8) as usize);
     let label = super::window_text(di.hwndItem);
     let enabled = (di.itemState.0 & ODS_DISABLED.0) == 0;
     let focused = (di.itemState.0 & ODS_FOCUS.0) != 0;
@@ -3022,9 +3357,29 @@ fn draw_item(di: &DRAWITEMSTRUCT) {
             );
             rt.BeginDraw();
             rt.Clear(Some(&col(bg, 1.0)));
-            draw_button(
-                &rt, &g, &b, &st.theme, r, &label, style, enabled, focused, pressed,
-            );
+            match tile {
+                Some(i) => PORTRAITS.with(|p| {
+                    let p = p.borrow();
+                    let sel = i == SEL.get();
+                    let frame = if sel { FRAME.get() } else { 0 };
+                    draw_tile(
+                        &rt,
+                        &g,
+                        &b,
+                        &st.theme,
+                        r,
+                        &label,
+                        p.get(i).map(|p| &**p),
+                        frame,
+                        sel,
+                        focused,
+                        pressed,
+                    );
+                }),
+                None => draw_button(
+                    &rt, &g, &b, &st.theme, r, &label, style, enabled, focused, pressed,
+                ),
+            }
             if rt.EndDraw(None, None).is_err() {
                 *slot = None; // recreated on the next button paint
             }

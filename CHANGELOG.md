@@ -6,6 +6,11 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Settings picks the character from a grid of portrait tiles instead of a
+  drop-down, like a game's character select: the chosen one has a check
+  badge and plays its idle animation (it stays still with reduced motion on), and
+  its greeting shows below. Click a tile, or Tab to the grid and use the
+  arrow keys.
 - Tool calls that only read data now run without asking by default ("Let
   it read without asking" is on for every server, and a read name or the
   server's read-only mark is enough); writes, deletes and unclear tools

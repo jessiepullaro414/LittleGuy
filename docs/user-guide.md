@@ -66,7 +66,8 @@ the backup in its place, so a restore can itself be undone the same way.
   Little Guy"). A finished reply, and each tool note, is announced as it
   arrives, so you hear it without moving focus.
 - **Keyboard**: Enter sends, Shift+Enter makes a new line, Esc closes the
-  bubble, and Tab moves through the settings window. The bubble's own
+  bubble, and Tab moves through the settings window (in the character
+  grid, the arrow keys pick a character). The bubble's own
   buttons (Stop, the gear) are mouse-only for now; Settings is also in the
   tray menu (Win+B, then arrow to the icon and press the menu key).
 - **Reduced motion** (tray menu) keeps the character still apart from small
