@@ -14,7 +14,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
-    SetForegroundWindow, TrackPopupMenu, HICON, HMENU, ICONINFO, MF_CHECKED, MF_GRAYED, MF_POPUP,
+    SetForegroundWindow, TrackPopupMenu, HICON, HMENU, ICONINFO, MF_CHECKED, MF_POPUP,
     MF_SEPARATOR, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON,
 };
 
@@ -28,6 +28,7 @@ pub mod cmd {
     pub const OPEN_DATA: u32 = 104;
     pub const SETTINGS: u32 = 105;
     pub const IMPORT_PACK: u32 = 106;
+    pub const PAUSE_JOBS: u32 = 107;
     pub const EXIT: u32 = 199;
     pub const CHARACTER_BASE: u32 = 1000;
 }
@@ -36,6 +37,7 @@ pub struct MenuState<'a> {
     pub visible: bool,
     pub quiet: bool,
     pub reduced_motion: bool,
+    pub jobs_paused: bool,
     pub characters: &'a [(String, String)],
     pub current: usize,
 }
@@ -203,8 +205,12 @@ impl Tray {
                 add(menu, MF_POPUP, sub.0 as usize, "Play animation");
             }
             add(menu, MF_SEPARATOR, 0, "");
-            add(menu, MF_STRING | MF_GRAYED, 0, "Pause jobs (phase 6)");
-            add(menu, MF_STRING | MF_GRAYED, 0, "Switch workspace (phase 4)");
+            add(
+                menu,
+                check(s.jobs_paused),
+                cmd::PAUSE_JOBS as usize,
+                "Pause scheduled jobs",
+            );
             add(menu, MF_STRING, cmd::SETTINGS as usize, "Settings...");
             add(menu, MF_STRING, cmd::OPEN_DATA as usize, "Open data folder");
             add(menu, MF_SEPARATOR, 0, "");

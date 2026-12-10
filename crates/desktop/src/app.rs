@@ -64,6 +64,10 @@ const TIMER_ANIM: usize = 1;
 const TIMER_FULLSCREEN: usize = 2;
 /// Retry draining agent events when the app was busy at WM_AGENT time.
 const TIMER_AGENT: usize = 3;
+/// Next scheduled job (or the next look at the schedule).
+const TIMER_JOBS: usize = 4;
+/// A script finished on its worker thread.
+const WM_SCRIPT_DONE: u32 = WM_APP + 6;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -143,6 +147,41 @@ struct App {
     compose_buf: Vec<u8>,
     /// Reward lines (XP, level, achievements) not yet shown.
     reward_notes: Vec<String>,
+    /// Scheduled runs in progress (prompts with the model, scripts on threads).
+    active_runs: Vec<ActiveRun>,
+    /// Scripts that finished on a worker thread, for the UI thread to record.
+    script_done: Arc<Mutex<Vec<ScriptDone>>>,
+    /// Tray "Pause jobs": nothing scheduled starts while set.
+    jobs_paused: bool,
+    /// Job and script results for the chat panel, not yet shown.
+    job_notes: Vec<String>,
+}
+
+/// A scheduled run in progress.
+struct ActiveRun {
+    run: littleguy_jobs::ClaimedRun,
+    kind: RunKind,
+}
+
+enum RunKind {
+    /// A prompt job: its model request, the answer so far, and the tool it
+    /// was refused (if any).
+    Prompt {
+        job: JobId,
+        text: String,
+        blocked: Arc<Mutex<Option<String>>>,
+    },
+    Script,
+}
+
+/// A script that ended on its worker thread.
+struct ScriptDone {
+    /// The scheduled run it belongs to; `None` for `/script run`.
+    run: Option<littleguy_jobs::ClaimedRun>,
+    workspace: String,
+    name: String,
+    script_run_id: String,
+    result: Result<littleguy_jobs::ScriptOutput, littleguy_jobs::RunError>,
 }
 
 struct ChatTurn {
@@ -333,6 +372,10 @@ pub fn run() -> Result<(), BoxError> {
         outfit: Outfit::empty(),
         compose_buf: Vec::new(),
         reward_notes: Vec::new(),
+        active_runs: Vec::new(),
+        script_done: Arc::new(Mutex::new(Vec::new())),
+        jobs_paused: false,
+        job_notes: Vec::new(),
     };
     app.load_workspace(&workspace);
     app.set_pack(current, false);
@@ -340,6 +383,12 @@ pub fn run() -> Result<(), BoxError> {
     app.draw();
     app.tray.add();
     app.refresh_season();
+    app.jobs_paused = app
+        .store
+        .as_ref()
+        .and_then(|s| s.get_setting("jobs_paused").ok().flatten())
+        .is_some_and(|v| v == "true");
+    app.start_jobs();
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -990,19 +1039,17 @@ impl App {
 
     /// The policy plus a compact, data-labelled summary of this workspace.
     fn system_prompt(&self, profile: &ModelProfile) -> String {
+        self.system_prompt_for(profile, &self.workspace.0)
+    }
+
+    fn system_prompt_for(&self, profile: &ModelProfile, workspace: &str) -> String {
         let max_chars = (profile.context_tokens as usize * 3 / 8).min(6000);
         let block = self.store.as_ref().map_or(String::new(), |s| {
-            littleguy_work::context_block(
-                s,
-                &self.workspace.0,
-                Timestamp::now(),
-                &self.tz,
-                max_chars,
-            )
-            .unwrap_or_else(|e| {
-                tracing::warn!(error = ?e, "workspace context unavailable");
-                String::new()
-            })
+            littleguy_work::context_block(s, workspace, Timestamp::now(), &self.tz, max_chars)
+                .unwrap_or_else(|e| {
+                    tracing::warn!(error = ?e, "workspace context unavailable");
+                    String::new()
+                })
         });
         if block.is_empty() {
             SYSTEM_POLICY.to_string()
@@ -1031,6 +1078,7 @@ impl App {
         };
         let character = self.packs[self.current].id();
         let reply = littleguy_rewards::run_command_for(store, &ctx, character, text)
+            .or_else(|| littleguy_jobs::run_command(store, &ctx, text))
             .or_else(|| littleguy_work::run_command(store, &ctx, text))?;
         tracing::info!(error = reply.is_error, "command ran");
         self.save_message(MessageRole::User, text, Some(COMMAND_META));
@@ -1204,18 +1252,400 @@ impl App {
                 }
             }
             WorkAction::JournalAdded { .. } | WorkAction::ReportDrafted => {}
+            // The run is already queued; JobsChanged: a schedule changed.
+            WorkAction::RunJob { .. } | WorkAction::JobsChanged => self.pump_jobs(),
+            WorkAction::RunScript { script_id } => {
+                let ws = self.workspace.0.clone();
+                self.start_script(None, &ws, &script_id);
+            }
             WorkAction::SwitchWorkspace { .. } => {
                 // Only `/ws` switches; a tool never does.
             }
             WorkAction::FileWritten { path } => {
                 tracing::info!(path = %path.display(), "file written");
             }
-            #[allow(unreachable_patterns)]
-            other => tracing::info!(?other, "action not handled yet"),
         }
         if let Some(input) = party {
             self.feed(input);
         }
+    }
+
+    /// At start: runs left "running" by a crash are closed, then the due
+    /// ones start.
+    fn start_jobs(&mut self) {
+        if let Some(store) = &self.store {
+            match littleguy_jobs::recover_interrupted(store, Timestamp::now()) {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(count = n, "interrupted job runs closed"),
+                Err(e) => tracing::warn!(error = %e.message(), "job recovery failed"),
+            }
+        }
+        self.pump_jobs();
+    }
+
+    /// Start every due run (up to the scheduler's limit) and arm the timer.
+    fn pump_jobs(&mut self) {
+        if !self.jobs_paused {
+            let due = match &self.store {
+                Some(store) => littleguy_jobs::due(store, Timestamp::now()).unwrap_or_else(|e| {
+                    tracing::warn!(error = %e.message(), "could not read due jobs");
+                    Vec::new()
+                }),
+                None => Vec::new(),
+            };
+            for run in due {
+                self.start_run(run);
+            }
+        }
+        self.arm_job_timer();
+    }
+
+    /// One timer for the next scheduled run; none when paused or nothing is
+    /// scheduled. Capped at an hour so a missed wake-up is found anyway.
+    fn arm_job_timer(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.sprite), TIMER_JOBS);
+        }
+        let Some(store) = &self.store else { return };
+        if self.jobs_paused {
+            return;
+        }
+        let now = Timestamp::now();
+        let wake = match littleguy_jobs::next_wake(store, now) {
+            Ok(Some(t)) => t,
+            Ok(None) => return,
+            Err(e) => {
+                tracing::warn!(error = %e.message(), "could not read the schedule");
+                return;
+            }
+        };
+        let ms = wake.as_millisecond() - now.as_millisecond();
+        // Runs waiting for a free slot start when a running one finishes.
+        if ms <= 0 && !self.active_runs.is_empty() {
+            return;
+        }
+        let ms = ms.clamp(1000, 3_600_000) as u32;
+        unsafe {
+            SetTimer(Some(self.sprite), TIMER_JOBS, ms, None);
+        }
+    }
+
+    fn start_run(&mut self, run: littleguy_jobs::ClaimedRun) {
+        use littleguy_jobs::JobAction;
+        tracing::info!(job = %run.job_name, manual = run.manual, missed = run.missed, "job run starting");
+        match run.action.clone() {
+            JobAction::Builtin(_) => {
+                let Some(store) = &self.store else { return };
+                let outcome = littleguy_jobs::run_builtin(store, &run, Timestamp::now());
+                self.finish_run(run, outcome);
+            }
+            JobAction::Prompt(_) => self.start_prompt_run(run),
+            JobAction::Script(id) => {
+                let ws = run.workspace_id.clone();
+                self.start_script(Some(run), &ws, &id);
+            }
+        }
+    }
+
+    /// A prompt job: ask the model in its own request (no chat history),
+    /// with only the tools the job allows.
+    fn start_prompt_run(&mut self, run: littleguy_jobs::ClaimedRun) {
+        use littleguy_jobs::{RunOutcome, ToolScope};
+        let Some(text) = littleguy_jobs::prompt_for_model(&run) else {
+            return self.finish_run(
+                run,
+                RunOutcome::Failed {
+                    error: "The job has no prompt.".into(),
+                },
+            );
+        };
+        let Some(profile) = self.cfg.chat_profile().cloned() else {
+            return self.finish_run(
+                run,
+                RunOutcome::Blocked {
+                    reason: "No model is set up (Settings, Models).".into(),
+                },
+            );
+        };
+        let key = match load_key(&profile) {
+            Ok(k) => k,
+            Err(error) => return self.finish_run(run, RunOutcome::Failed { error }),
+        };
+        let blocked = Arc::new(Mutex::new(None));
+        let tools: Option<Arc<dyn ToolExecutor>> =
+            if profile.supports_tools && !matches!(run.tool_scope, ToolScope::None) {
+                match LocalTools::open(
+                    &self.paths.database(),
+                    &run.workspace_id,
+                    None,
+                    self.tz.clone(),
+                    Arc::new(Mutex::new(Vec::new())),
+                ) {
+                    Ok(t) => Some(Arc::new(t.scoped(run.tool_scope.clone(), blocked.clone()))),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "local tools unavailable for a job");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+        let instr = match self.instructions.get(&self.paths.root) {
+            Some(Ok(i)) => Some(i.text.clone()),
+            _ => None,
+        };
+        let mut budget = profile.clone();
+        budget.context_tokens = budget.context_tokens.saturating_sub(
+            tools
+                .as_ref()
+                .map_or(0, |t| estimate_tools_tokens(&t.specs())),
+        );
+        let system = self.system_prompt_for(&profile, &run.workspace_id);
+        let request = match build_request(
+            &budget,
+            &system,
+            instr.as_deref(),
+            None,
+            &[],
+            &UserText::new(&text),
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                return self.finish_run(
+                    run,
+                    RunOutcome::Failed {
+                        error: format!("{e}"),
+                    },
+                );
+            }
+        };
+        let mut job = ChatJob::new(profile, key, request);
+        if let Some(t) = tools {
+            job = job.with_tools(t);
+        }
+        let job = self.agent().send_chat(job);
+        self.active_runs.push(ActiveRun {
+            run,
+            kind: RunKind::Prompt {
+                job,
+                text: String::new(),
+                blocked,
+            },
+        });
+    }
+
+    /// Agent events for prompt jobs are handled here; the rest are returned.
+    fn take_job_events(&mut self, events: Vec<AgentEvent>) -> Vec<AgentEvent> {
+        use littleguy_jobs::RunOutcome;
+        let mut rest = Vec::with_capacity(events.len());
+        for ev in events {
+            let id = event_job(&ev);
+            let Some(i) = self
+                .active_runs
+                .iter()
+                .position(|a| matches!(&a.kind, RunKind::Prompt { job, .. } if Some(*job) == id))
+            else {
+                rest.push(ev);
+                continue;
+            };
+            let outcome = match ev {
+                AgentEvent::Delta {
+                    delta: Delta::Text(t),
+                    ..
+                } => {
+                    if let RunKind::Prompt { text, .. } = &mut self.active_runs[i].kind {
+                        text.push_str(&t);
+                    }
+                    None
+                }
+                AgentEvent::Finished { .. } => {
+                    let RunKind::Prompt { text, blocked, .. } = &self.active_runs[i].kind else {
+                        continue;
+                    };
+                    let refused = blocked.lock().ok().and_then(|b| b.clone());
+                    Some(match refused {
+                        Some(reason) => RunOutcome::Blocked { reason },
+                        None if text.trim().is_empty() => RunOutcome::Failed {
+                            error: "The model gave no answer.".into(),
+                        },
+                        None => RunOutcome::Succeeded {
+                            summary: text.trim().to_string(),
+                        },
+                    })
+                }
+                AgentEvent::Failed { error, .. } => Some(RunOutcome::Failed {
+                    error: error.to_string(),
+                }),
+                _ => None,
+            };
+            if let Some(outcome) = outcome {
+                let active = self.active_runs.remove(i);
+                self.finish_run(active.run, outcome);
+            }
+        }
+        rest
+    }
+
+    /// Run an approved script on a worker thread. `run` is the scheduled run
+    /// it belongs to, or `None` for `/script run`.
+    fn start_script(&mut self, run: Option<littleguy_jobs::ClaimedRun>, ws: &str, script_id: &str) {
+        use littleguy_jobs::{ApprovedScript, RunConfig, RunOutcome};
+        let Some(store) = &self.store else { return };
+        let now_ms = Timestamp::now().as_millisecond();
+        let run_id = run.as_ref().map(|r| r.run_id.clone());
+        let script = match ApprovedScript::load(store, ws, script_id) {
+            Ok(s) => s,
+            Err(e) => {
+                if let Err(e) =
+                    littleguy_jobs::record_refusal(store, ws, script_id, run_id.as_deref(), now_ms)
+                {
+                    tracing::warn!(error = %e, "could not record a refused script");
+                }
+                let reason = e.message();
+                match run {
+                    Some(r) => self.finish_run(r, RunOutcome::Blocked { reason }),
+                    None => self.job_note(
+                        ws,
+                        &format!("**Script not run.** {}", littleguy_work::fmt::md(&reason)),
+                    ),
+                }
+                return;
+            }
+        };
+        let script_run_id =
+            match littleguy_jobs::begin_script_run(store, &script, run_id.as_deref(), now_ms) {
+                Ok(id) => id,
+                Err(e) => {
+                    let error = format!("Could not record the script run: {e}");
+                    match run {
+                        Some(r) => self.finish_run(r, RunOutcome::Failed { error }),
+                        None => self.job_note(ws, &error),
+                    }
+                    return;
+                }
+            };
+        // No approved folders: the runner refuses, and says so.
+        let dirs = self.cfg.scripts.approved_dirs.clone();
+        let mut cfg = RunConfig::new(dirs.first().cloned().unwrap_or_default(), dirs);
+        cfg.python = self.cfg.scripts.python.clone();
+        let cancel = littleguy_jobs::CancelToken::new();
+        if let Some(r) = &run {
+            self.active_runs.push(ActiveRun {
+                run: r.clone(),
+                kind: RunKind::Script,
+            });
+        }
+        tracing::info!(script = script.name(), "script starting");
+        let done = self.script_done.clone();
+        let hwnd = self.sprite.0 as isize;
+        let workspace = ws.to_string();
+        let name = script.name().to_string();
+        std::thread::spawn(move || {
+            let result = littleguy_jobs::run_script(&script, &cfg, &cancel);
+            if let Ok(mut d) = done.lock() {
+                d.push(ScriptDone {
+                    run,
+                    workspace,
+                    name,
+                    script_run_id,
+                    result,
+                });
+            }
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(hwnd as *mut _)),
+                    WM_SCRIPT_DONE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    }
+
+    /// Record scripts that finished on their threads.
+    fn on_script_done(&mut self) {
+        use littleguy_jobs::RunOutcome;
+        let done = std::mem::take(&mut *self.script_done.lock().unwrap_or_else(|e| e.into_inner()));
+        for d in done {
+            let Some(store) = &self.store else { return };
+            let outcome = littleguy_jobs::record_script_result(
+                store,
+                &d.workspace,
+                &d.script_run_id,
+                &d.result,
+                Timestamp::now().as_millisecond(),
+            )
+            .unwrap_or_else(|e| RunOutcome::Failed {
+                error: format!("Could not record the result: {e}"),
+            });
+            tracing::info!(script = %d.name, ?outcome, "script finished");
+            match d.run {
+                Some(run) => {
+                    self.active_runs.retain(|a| a.run.run_id != run.run_id);
+                    self.finish_run(run, outcome);
+                }
+                None => {
+                    let text = format!(
+                        "**Script {}**\n\n{}",
+                        littleguy_work::fmt::md(&d.name),
+                        outcome.text()
+                    );
+                    self.job_note(&d.workspace, &text);
+                }
+            }
+        }
+    }
+
+    /// Record a finished run, tell the user as the job asks, and start
+    /// whatever was waiting for a free slot.
+    fn finish_run(&mut self, run: littleguy_jobs::ClaimedRun, outcome: littleguy_jobs::RunOutcome) {
+        use littleguy_jobs::RunOutcome;
+        let Some(store) = &self.store else { return };
+        match littleguy_jobs::finish(store, &run, &outcome, Timestamp::now()) {
+            Ok(f) => {
+                tracing::info!(job = %run.job_name, failures = f.failure_count, "job run finished")
+            }
+            Err(e) => tracing::warn!(error = %e.message(), "could not record a job run"),
+        }
+        if let Some(n) = littleguy_jobs::notification(&run, &outcome, self.quiet) {
+            self.tray.notify(&n.title, &n.body);
+        }
+        // The chat gets what the job's notify rule wants heard (quiet or not).
+        if littleguy_jobs::notification(&run, &outcome, false).is_some() {
+            let status = match &outcome {
+                RunOutcome::Succeeded { .. } => "",
+                RunOutcome::Failed { .. } => " (failed)",
+                RunOutcome::Blocked { .. } => " (waiting for you)",
+                RunOutcome::Cancelled => " (cancelled)",
+            };
+            let text = format!(
+                "**Job {}{status}**\n\n{}",
+                littleguy_work::fmt::md(&run.job_name),
+                outcome.text()
+            );
+            self.job_note(&run.workspace_id, &text);
+        }
+        self.pump_jobs();
+    }
+
+    /// Save a job or script result in the open workspace's chat.
+    fn job_note(&mut self, workspace: &str, text: &str) {
+        if workspace != self.workspace.0 {
+            return;
+        }
+        self.save_message(MessageRole::Note, text, None);
+        self.job_notes.push(text.to_string());
+    }
+
+    /// Notes for the panel; when it's closed they are already saved, and it
+    /// reloads the conversation when it opens.
+    fn take_job_notes(&mut self) -> Vec<String> {
+        let notes = std::mem::take(&mut self.job_notes);
+        if !notes.is_empty() && !chat::is_open() {
+            self.transcript_stale = true;
+            return Vec::new();
+        }
+        notes
     }
 
     /// XP, levels and achievements for `a`; the lines go to `reward_notes`,
@@ -1439,6 +1869,7 @@ impl App {
                 events.push(ev);
             }
         }
+        let events = self.take_job_events(events);
         let mut ops = Vec::new();
         let chat_job = self.chat_turn.as_ref().map(|t| t.job);
         for ev in events {
@@ -1589,6 +2020,7 @@ impl App {
         if let Some(notes) = self.take_reward_notes() {
             ops.push(UiOp::Note(notes));
         }
+        ops.extend(self.take_job_notes().into_iter().map(UiOp::Note));
         ops
     }
 
@@ -1713,6 +2145,15 @@ impl App {
             }
             tray::cmd::SETTINGS => return Some(ChatAction::Settings),
             tray::cmd::IMPORT_PACK => return Some(ChatAction::Import),
+            tray::cmd::PAUSE_JOBS => {
+                self.jobs_paused = !self.jobs_paused;
+                self.save_setting(
+                    "jobs_paused",
+                    if self.jobs_paused { "true" } else { "false" },
+                );
+                tracing::info!(paused = self.jobs_paused, "jobs paused");
+                self.pump_jobs();
+            }
             tray::cmd::QUIET => self.set_quiet(!self.quiet),
             tray::cmd::REDUCED_MOTION => self.set_reduced_motion(!self.reduced_motion),
             tray::cmd::OPEN_DATA => unsafe {
@@ -1877,6 +2318,17 @@ fn pump_agent(hwnd: HWND) {
     }
 }
 
+/// Run `f` on the app (a scheduler step), then show any results in the chat.
+fn jobs_tick(f: impl FnOnce(&mut App)) {
+    let notes = with_app(|a| {
+        f(a);
+        a.take_job_notes()
+    });
+    for n in notes.unwrap_or_default() {
+        chat::push_note(&n);
+    }
+}
+
 /// The chat's gear and the tray's "Settings..." item.
 pub fn open_settings() {
     if settings::hwnd().is_some() {
@@ -1917,11 +2369,12 @@ fn exit_app() {
 }
 
 fn tray_menu(hwnd: HWND) {
-    let Some((visible, quiet, reduced, chars, current)) = with_app(|a| {
+    let Some((visible, quiet, reduced, paused, chars, current)) = with_app(|a| {
         (
             !a.hidden_by_user,
             a.quiet,
             a.reduced_motion,
+            a.jobs_paused,
             a.menu_items(),
             a.current,
         )
@@ -1932,6 +2385,7 @@ fn tray_menu(hwnd: HWND) {
         visible,
         quiet,
         reduced_motion: reduced,
+        jobs_paused: paused,
         characters: &chars,
         current,
     };
@@ -2022,6 +2476,27 @@ unsafe extern "system" fn sprite_proc(
                 pump_agent(hwnd);
                 After::Nothing
             }
+            WM_TIMER if wparam.0 == TIMER_JOBS => {
+                let _ = KillTimer(Some(hwnd), TIMER_JOBS);
+                jobs_tick(App::pump_jobs);
+                After::Nothing
+            }
+            WM_SCRIPT_DONE => {
+                jobs_tick(App::on_script_done);
+                After::Nothing
+            }
+            // Back from sleep, or the clock or time zone changed: look again.
+            WM_POWERBROADCAST
+                if wparam.0 == PBT_APMRESUMEAUTOMATIC as usize
+                    || wparam.0 == PBT_APMRESUMESUSPEND as usize =>
+            {
+                jobs_tick(App::pump_jobs);
+                After::Nothing
+            }
+            WM_TIMECHANGE => {
+                jobs_tick(App::pump_jobs);
+                After::Nothing
+            }
             WM_SHOW_EXISTING => {
                 with_app(|a| {
                     a.hidden_by_user = false;
@@ -2084,6 +2559,20 @@ unsafe extern "system" fn on_foreground(
             );
         }
     }
+}
+
+/// The job an agent event belongs to.
+fn event_job(ev: &AgentEvent) -> Option<JobId> {
+    Some(match ev {
+        AgentEvent::Delta { job, .. }
+        | AgentEvent::ToolStarted { job, .. }
+        | AgentEvent::ToolFinished { job, .. }
+        | AgentEvent::Transcript { job, .. }
+        | AgentEvent::Finished { job }
+        | AgentEvent::Failed { job, .. }
+        | AgentEvent::ConnectionTested { job, .. }
+        | AgentEvent::Summary { job, .. } => *job,
+    })
 }
 
 /// Yes/No question; true for Yes.

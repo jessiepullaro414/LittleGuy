@@ -1573,6 +1573,7 @@ dependencies = [
  "littleguy-agent",
  "littleguy-character",
  "littleguy-core",
+ "littleguy-jobs",
  "littleguy-rewards",
  "littleguy-store",
  "littleguy-work",

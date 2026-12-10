@@ -275,19 +275,34 @@ pub fn output_summary(o: &ScriptOutput) -> String {
         }
     };
     if !o.stdout.trim().is_empty() {
-        let _ = write!(s, "\n\nOutput:\n{}", tail(&o.stdout, 1200));
+        let _ = write!(s, "\n\nOutput:\n{}", fenced(&tail(&o.stdout, 1200)));
         if o.stdout_truncated {
             s.push_str("\n(output was cut at the size limit)");
         }
     }
     if !o.stderr.trim().is_empty() && !o.blocked_by_policy {
-        let _ = write!(s, "\n\nErrors:\n{}", tail(&o.stderr, 500));
+        let _ = write!(s, "\n\nErrors:\n{}", fenced(&tail(&o.stderr, 500)));
     }
     s
 }
 
+/// `text` as a Markdown code block, so line breaks survive and nothing in it
+/// is read as formatting. The fence is longer than any run of backticks in it.
+fn fenced(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}\n{text}\n{fence}")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn output_is_fenced_past_its_own_backticks() {
+        assert_eq!(super::fenced("a\r\nb"), "```\na\nb\n```");
+        assert_eq!(super::fenced("x ```` y"), "`````\nx ```` y\n`````");
+    }
+
     use super::*;
     use littleguy_store::GENERAL_WORKSPACE as WS;
 

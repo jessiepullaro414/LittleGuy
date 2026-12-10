@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 littleguy-character = { version = "0.1.0", path = "../character" }
 littleguy-rewards = { version = "0.1.0", path = "../rewards" }
+littleguy-jobs = { version = "0.1.0", path = "../jobs" }
 littleguy-agent = { version = "0.1.0", path = "../agent" }
 littleguy-core = { version = "0.1.0", path = "../core" }
 littleguy-store = { version = "0.1.0", path = "../store" }

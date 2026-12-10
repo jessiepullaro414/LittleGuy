@@ -155,6 +155,13 @@ const HELP: &str = "\
 - `/new` starts a fresh chat (the old one stays saved).
 - `/undo` reverses the model's last change here.
 
+**Jobs and scripts**
+- `/job add every weekday at 8:30 : /agenda` · `/jobs` · `/job 2` · `/job run 2` · `/job pause 2`
+- `/script add powershell <name>` (body on the next lines) · `/scripts` · `/script approve 1` · `/script run 1`
+
+**Wardrobe**
+- `/xp` · `/achievements` · `/wardrobe` · `/wear party hat` · `/unwear head`
+
 Due dates: today, tomorrow, fri, next mon, in 3 days, dec 12, 2026-12-12, eod; add `at 3pm` or `15:00`.";
 
 /// Parse `input`. `None` means it is not a command (no leading `/` followed
