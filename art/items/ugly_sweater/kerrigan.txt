@@ -1,0 +1,9 @@
+# Ugly Christmas sweater on kerrigan: idle frame 0 rows 19-26, columns 4-27.
+..GgGgGgGgGgGgGgGgGgGg..
+.rRRGRRRGRRRGRRRGRRRGRr.
+rGRGRGRGRGRGRGRGRGRGRGRG
+rRGRRRGRRRGRRRGRRRGRRRGr
+rRRRWRRRRRRRWRRRRRRRWRRr
+rRRW.WRr.rRWWWr.rRr.WWRr
+rRRr.rRr.rRRWRr.rRr.WRRr
+GgGg.gGg.gGgGgG.GgG.GgGg

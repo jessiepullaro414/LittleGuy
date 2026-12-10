@@ -1,0 +1,8 @@
+# Ugly Christmas sweater on franklin: idle frame 0 rows 21-27, columns 1-26.
+gGgGgGgGgGgGgGgGgGgGg.gGgG
+.GRRRGRRRGRRRGRRRGRr.GRRRG
+..GRGRGRGRGRGRGRGRGRG.GRGr
+..rGRRRGRRRGRRRGRRRG.rRGRr
+.rRWRRRWRRRWRRRWRRRW.rRWRr
+.rRW.rRWRr.WRRr.rRr.rRRWRr
+.GgG.GgGgG.GgGg.gGgG.GgGgG

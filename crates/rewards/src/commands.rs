@@ -191,6 +191,7 @@ fn slot_label(slot: Slot) -> &'static str {
         Slot::Face => "Face",
         Slot::Waist => "Neck",
         Slot::Feet => "Feet",
+        Slot::Body => "Body",
     }
 }
 

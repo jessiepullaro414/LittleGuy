@@ -71,6 +71,7 @@ event id that is stable per level, so the behaviour engine never repeats it.
 | Cozy scarf | neck (`waist`) | Five in a row |
 | Coffee mug | feet (prop) | level 5 |
 | Winter hat (Santa style) | head | winter season |
+| Ugly Christmas sweater | body | winter season |
 | Witch hat | head | Halloween season |
 | Flower crown | head | spring season |
 | Hanukkah scarf (blue and white) | neck (`waist`) | Hanukkah season |
@@ -87,7 +88,7 @@ hemisphere):
 
 | Season | Window | Items |
 |---|---|---|
-| Winter | 1 December to 6 January | Winter hat |
+| Winter | 1 December to 6 January | Winter hat, ugly Christmas sweater |
 | Halloween | October | Witch hat |
 | Spring | March to May | Flower crown |
 | Hanukkah | 1 December to 2 January | Hanukkah scarf, dreidel |
@@ -115,7 +116,8 @@ Handled by `littleguy_rewards::run_command` (call it before
 - `/wardrobe`: what the current character wears, owned items by slot, in-season
   items, and what is still to find with how.
 - `/wear <item>`: by id or name, any case (`/wear santa hat`, `/wear Winter hat`).
-- `/unwear <slot|item>`: `head`, `face`, `neck` (or `waist`), `feet`, or the item.
+- `/unwear <slot|item>`: `head`, `face`, `neck` (or `waist`), `body` (or
+  `sweater`), `feet`, or the item.
 - `/achievements`: earned and still to earn.
 
 `/wear` and `/unwear` return `Action::WardrobeChanged { character_id }`.
@@ -129,8 +131,11 @@ pixel placed on the anchor) and optional per-pack fits: a nudge, or a whole
 drawing for packs whose eyes or heads differ.
 
 `littleguy_character::Outfit` draws the worn items over each frame at that
-frame's anchors (they move in sleep, dance and drag), in the order neck,
-face, head, feet. `compose_into` writes into a caller-kept buffer the size of
+frame's anchors (they move in sleep, dance and drag), in the order body,
+neck, face, head, feet. A per-pack fit can list `in_front` colours: pixels of
+the frame in those colours stay on top of the item, so the sweater keeps
+each pack's outline (arms read over the knit), the laptop in the work pose
+and the walrus's tusks in front. `compose_into` writes into a caller-kept buffer the size of
 the frame, clipping anything outside it; after the first frame it allocates
 nothing. `Outfit::margins(pack)` reports how far the items reach outside the
 frame over every animation (only hats, upwards, at most 6 px with the bundled

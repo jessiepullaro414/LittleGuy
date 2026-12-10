@@ -132,6 +132,12 @@ pub const CATALOG: &[ItemDef] = &[
         unlock: Unlock::Season(Season::Winter),
     },
     ItemDef {
+        id: "ugly_sweater",
+        name: "Ugly Christmas sweater",
+        slot: Slot::Body,
+        unlock: Unlock::Season(Season::Winter),
+    },
+    ItemDef {
         id: "witch_hat",
         name: "Witch hat",
         slot: Slot::Head,
@@ -185,6 +191,7 @@ pub fn find_slot(query: &str) -> Option<Slot> {
         "face" | "glasses" | "eyes" => Some(Slot::Face),
         "waist" | "neck" | "scarf" | "tie" => Some(Slot::Waist),
         "feet" | "prop" | "shoes" => Some(Slot::Feet),
+        "body" | "sweater" | "jumper" | "top" => Some(Slot::Body),
         _ => None,
     }
 }

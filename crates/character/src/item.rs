@@ -55,10 +55,12 @@ pub enum Slot {
     Waist,
     /// Shoes or a small prop held at the feet.
     Feet,
+    /// Sweaters: drawn on the body, under neckwear.
+    Body,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 4] = [Slot::Head, Slot::Face, Slot::Waist, Slot::Feet];
+    pub const ALL: [Slot; 5] = [Slot::Head, Slot::Face, Slot::Waist, Slot::Body, Slot::Feet];
 
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -66,6 +68,7 @@ impl Slot {
             Slot::Face => "face",
             Slot::Waist => "waist",
             Slot::Feet => "feet",
+            Slot::Body => "body",
         }
     }
 
@@ -76,17 +79,21 @@ impl Slot {
             Slot::Face => AnchorName::Face,
             Slot::Waist => AnchorName::Waist,
             Slot::Feet => AnchorName::Feet,
+            // Packs rarely have a `body` anchor; the waist sits on the body.
+            Slot::Body => AnchorName::Waist,
         }
     }
 
-    /// Draw order, lowest first: neckwear, then glasses, then hats (a brim
-    /// may cover a frame's top), then a prop at the feet in front of all.
+    /// Draw order, lowest first: a sweater, neckwear over it, then glasses,
+    /// then hats (a brim may cover a frame's top), then a prop at the feet
+    /// in front of all.
     pub fn z(&self) -> u8 {
         match self {
-            Slot::Waist => 0,
-            Slot::Face => 1,
-            Slot::Head => 2,
-            Slot::Feet => 3,
+            Slot::Body => 0,
+            Slot::Waist => 1,
+            Slot::Face => 2,
+            Slot::Head => 3,
+            Slot::Feet => 4,
         }
     }
 }
@@ -128,6 +135,9 @@ pub struct Fit {
     pub offset: (i32, i32),
     /// A drawing for this pack only (wider or narrower), if any.
     pub art: Option<ItemArt>,
+    /// Colours of the pack's frames that stay in front of the item (an
+    /// outline, a laptop, tusks), as RGB.
+    pub in_front: Vec<[u8; 3]>,
 }
 
 /// A loaded, validated wardrobe item.
@@ -184,6 +194,20 @@ struct RawFit {
     image: Option<String>,
     #[serde(default)]
     pivot: Option<[i32; 2]>,
+    #[serde(default)]
+    in_front: Vec<String>,
+}
+
+const MAX_IN_FRONT: usize = 16;
+
+/// `#rrggbb` to RGB.
+fn hex_rgb(s: &str) -> Option<[u8; 3]> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([v(0)?, v(2)?, v(4)?])
 }
 
 /// `[a-z0-9_-]`, 1..=32 characters: the rule for pack and item ids.
@@ -278,7 +302,7 @@ impl Item {
         let slot: Slot = raw
             .slot
             .parse()
-            .map_err(|_| field("slot", "must be head, face, waist or feet"))?;
+            .map_err(|_| field("slot", "must be head, face, waist, body or feet"))?;
         let anchor = match &raw.anchor {
             None => slot.default_anchor(),
             Some(a) => a
@@ -310,11 +334,24 @@ impl Item {
                 (None, Some(_)) => return Err(field(key, "`pivot` needs an `image`")),
                 (None, None) => None,
             };
+            if rf.in_front.len() > MAX_IN_FRONT {
+                return Err(field(
+                    format!("{key}.in_front"),
+                    format!("at most {MAX_IN_FRONT} colours"),
+                ));
+            }
+            let in_front = rf
+                .in_front
+                .iter()
+                .map(|c| hex_rgb(c))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| field(format!("{key}.in_front"), "colours are #rrggbb"))?;
             fits.insert(
                 pack.clone(),
                 Fit {
                     offset: (offset[0], offset[1]),
                     art,
+                    in_front,
                 },
             );
         }
@@ -334,6 +371,11 @@ impl Item {
             Some(fit) => (fit.art.as_ref().unwrap_or(&self.art), fit.offset),
             None => (&self.art, (0, 0)),
         }
+    }
+
+    /// The pack's colours that stay in front of this item on `pack_id`.
+    pub fn in_front_for(&self, pack_id: &str) -> &[[u8; 3]] {
+        self.fits.get(pack_id).map_or(&[], |f| &f.in_front)
     }
 }
 

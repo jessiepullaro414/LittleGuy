@@ -9,7 +9,7 @@
 //! ```toml
 //! id = "party_hat"          # must equal the folder name
 //! name = "Party hat"
-//! slot = "head"             # head | face | waist | feet
+//! slot = "head"             # head | face | waist | body | feet
 //! anchor = "face"           # optional; default: the slot's own anchor
 //! pivot = [4, 7]            # pixel of item.txt placed on the anchor
 //!
@@ -17,6 +17,8 @@
 //! offset = [0, 1]           # nudge, in pack pixels
 //! art = "kerrigan.txt"      # optional own drawing for this pack ...
 //! pivot = [5, 7]            # ... with its own pivot (required with art)
+//! in_front = ["#1c1f25"]    # optional: the pack's colours (#rrggbb) drawn
+//!                           # in front of the item (outline, laptop, tusks)
 //! ```
 //!
 //! `items/<id>/item.txt` (and any per-pack drawing) - the pixel rows, every
@@ -37,10 +39,11 @@ use std::path::Path;
 
 use crate::{parse_palette, quote, read, write, Result};
 
-const SLOTS: [(&str, &str); 4] = [
+const SLOTS: [(&str, &str); 5] = [
     ("head", "head"),
     ("face", "face"),
     ("waist", "waist"),
+    ("body", "waist"),
     ("feet", "feet"),
 ];
 const ANCHORS: [&str; 6] = ["head", "face", "neck", "waist", "body", "feet"];
@@ -68,6 +71,8 @@ struct PackFit {
     art: Option<String>,
     #[serde(default)]
     pivot: Option<[i32; 2]>,
+    #[serde(default)]
+    in_front: Vec<String>,
 }
 
 type Palette = HashMap<char, Option<[u8; 4]>>;
@@ -161,6 +166,18 @@ fn build_item(dir: &Path, out_root: &Path, palette: &Palette) -> Result<()> {
             }
             (None, None) => {}
             _ => return Err(at(&format!("packs.{pack}: `art` and `pivot` go together"))),
+        }
+        if !fit.in_front.is_empty() {
+            for c in &fit.in_front {
+                let ok = c.len() == 7
+                    && c.starts_with('#')
+                    && c[1..].bytes().all(|b| b.is_ascii_hexdigit());
+                if !ok {
+                    return Err(at(&format!("packs.{pack}.in_front: `{c}` is not #rrggbb")));
+                }
+            }
+            let list: Vec<String> = fit.in_front.iter().map(|c| format!("\"{c}\"")).collect();
+            let _ = writeln!(toml, "in_front = [{}]", list.join(", "));
         }
     }
     write(&out.join("item.toml"), toml.as_bytes())?;

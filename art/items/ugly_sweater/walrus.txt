@@ -1,0 +1,9 @@
+# Ugly Christmas sweater on walrus: idle frame 0 rows 22-29, columns 4-27.
+GgGgGg..GgG..gGg..GgGgGg
+GRRRGr..GRRRGRRr..rRGRRr
+rGRGRG..rGRGRGRG..rGRGRG
+rRGRRRG.rRGRRRGr.rGRRRGr
+rRRRWRRRRRRRWRRRRRRRWRRr
+rRRWWWRRRRRWWWRRRRRWWWRr
+rRRRWRRRRRRRWRRRRRRRWRRr
+.gGgGgGgGgGgGgGgGgGgGgG.

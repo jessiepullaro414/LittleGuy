@@ -36,6 +36,8 @@ struct Layer {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+    /// Frame colours that stay in front of this layer.
+    in_front: Vec<[u8; 3]>,
 }
 
 /// The items one character wears, resolved for one pack and sorted in draw
@@ -65,6 +67,7 @@ impl Outfit {
                 width: art.width,
                 height: art.height,
                 rgba: art.rgba.clone(),
+                in_front: item.in_front_for(pack_id).to_vec(),
             };
             match layers.iter_mut().find(|l| l.slot == item.slot) {
                 Some(l) => *l = layer,
@@ -149,13 +152,46 @@ impl Outfit {
             };
             let x0 = ax as i64 + l.dx as i64 + pad.left as i64;
             let y0 = ay as i64 + l.dy as i64 + pad.top as i64;
-            draw(out, cw, ch, l, x0, y0);
+            let base = Base {
+                rgba: &frame.rgba,
+                width: fw,
+                height: fh,
+                left: pad.left as i64,
+                top: pad.top as i64,
+            };
+            draw(out, cw, ch, l, x0, y0, &base);
         }
     }
 }
 
 /// Straight-alpha "over" of the layer at `x0, y0`, clipped to the canvas.
-fn draw(out: &mut [u8], cw: usize, ch: usize, l: &Layer, x0: i64, y0: i64) {
+/// The bare frame and where it sits on the canvas, for `in_front` colours.
+struct Base<'a> {
+    rgba: &'a [u8],
+    width: usize,
+    height: usize,
+    left: i64,
+    top: i64,
+}
+
+impl Base<'_> {
+    /// True if the frame's own pixel at canvas (x, y) is one of `colours`.
+    fn keeps(&self, x: i64, y: i64, colours: &[[u8; 3]]) -> bool {
+        let (fx, fy) = (x - self.left, y - self.top);
+        if colours.is_empty() || fx < 0 || fy < 0 {
+            return false;
+        }
+        let (fx, fy) = (fx as usize, fy as usize);
+        if fx >= self.width || fy >= self.height {
+            return false;
+        }
+        let i = (fy * self.width + fx) * 4;
+        let p = &self.rgba[i..i + 4];
+        p[3] != 0 && colours.iter().any(|c| c[..] == p[..3])
+    }
+}
+
+fn draw(out: &mut [u8], cw: usize, ch: usize, l: &Layer, x0: i64, y0: i64, base: &Base<'_>) {
     let (lw, lh) = (l.width as i64, l.height as i64);
     let ys = (-y0).max(0);
     let ye = lh.min(ch as i64 - y0);
@@ -166,7 +202,7 @@ fn draw(out: &mut [u8], cw: usize, ch: usize, l: &Layer, x0: i64, y0: i64) {
         for sx in xs..xe {
             let s = ((sy * lw + sx) * 4) as usize;
             let sa = l.rgba[s + 3];
-            if sa == 0 {
+            if sa == 0 || base.keeps(x0 + sx, y0 + sy, &l.in_front) {
                 continue;
             }
             let d = (dy * cw + (x0 + sx) as usize) * 4;
@@ -271,6 +307,7 @@ mod tests {
                     rgba: G.to_vec(),
                     pivot: (0, 0),
                 }),
+                in_front: Vec::new(),
             },
         );
         Outfit::new("dog", &[&hat]).compose_into(&a, 0, &mut out);
@@ -316,6 +353,51 @@ mod tests {
         o.compose_into(&a, 0, &mut out);
         assert_eq!(px(&out, 4, 0, 0), G);
         assert_eq!(o.layers.len(), 1);
+    }
+
+    #[test]
+    fn a_sweater_goes_under_neckwear() {
+        let a = anim(4, 4, &[(0, 0)]);
+        let sweater = item("sweater", Slot::Body, 1, 1, B, (0, 0));
+        let scarf = item("scarf", Slot::Waist, 1, 1, G, (0, 0));
+        let mut out = Vec::new();
+        Outfit::new("p", &[&scarf, &sweater]).compose_into(&a, 0, &mut out);
+        assert_eq!(px(&out, 4, 0, 0), G);
+    }
+
+    #[test]
+    fn in_front_colours_of_the_frame_stay_on_top() {
+        // A frame with one outline pixel (1,0) and one laptop pixel (2,0).
+        let mut a = anim(4, 1, &[(0, 0)]);
+        let f = &mut a.frames[0].rgba;
+        f[4..8].copy_from_slice(&[1, 1, 1, 255]);
+        f[8..12].copy_from_slice(&[2, 2, 2, 255]);
+        let mut sweater = item("sweater", Slot::Body, 4, 1, R, (0, 0));
+        sweater.fits.insert(
+            "p".into(),
+            Fit {
+                in_front: vec![[1, 1, 1], [2, 2, 2]],
+                ..Fit::default()
+            },
+        );
+        let mut out = Vec::new();
+        Outfit::new("p", &[&sweater]).compose_into(&a, 0, &mut out);
+        assert_eq!(px(&out, 4, 0, 0), R);
+        assert_eq!(px(&out, 4, 1, 0), [1, 1, 1, 255]);
+        assert_eq!(px(&out, 4, 2, 0), [2, 2, 2, 255]);
+        assert_eq!(px(&out, 4, 3, 0), R);
+        // Other packs get no exceptions; padding keeps the frame's own pixels.
+        Outfit::new("q", &[&sweater]).compose_into(&a, 0, &mut out);
+        assert_eq!(px(&out, 4, 1, 0), R);
+        let pad = Margins {
+            left: 1,
+            top: 1,
+            right: 0,
+            bottom: 0,
+        };
+        Outfit::new("p", &[&sweater]).compose_padded_into(&a, 0, pad, &mut out);
+        assert_eq!(px(&out, 5, 2, 1), [1, 1, 1, 255]);
+        assert_eq!(px(&out, 5, 1, 1), R);
     }
 
     #[test]

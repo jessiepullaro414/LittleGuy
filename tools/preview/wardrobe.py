@@ -5,7 +5,7 @@ usage: python wardrobe.py OUT.png SCALE ITEMS_DIR PACK_DIR [PACK_DIR...]
 One row per item (plus a final "outfit" row wearing one item per slot), one
 column per pack and frame. Compositing mirrors littleguy_character::Outfit:
 top-left = frame anchor + per-pack offset - pivot, clipped to the frame,
-drawn in slot order waist, face, head, feet.
+drawn in slot order body, waist, face, head, feet.
 """
 import sys, tomllib
 from pathlib import Path
@@ -15,7 +15,7 @@ out, scale = sys.argv[1], int(sys.argv[2])
 items_dir, packs = Path(sys.argv[3]), [Path(p) for p in sys.argv[4:]]
 # (animation, frame) samples: rest, breathing, sleep, celebrate jump, dance, drag.
 SAMPLES = [("idle", 0), ("idle", 1), ("sleep", 0), ("celebrate", 2), ("dance", 0), ("work", 0), ("drag", 0)]
-Z = {"waist": 0, "face": 1, "head": 2, "feet": 3}
+Z = {"body": 0, "waist": 1, "face": 2, "head": 3, "feet": 4}
 BG, GAP, LABEL = (47, 50, 58), 4, 120
 
 
@@ -35,7 +35,8 @@ def load_item(d):
             "art": (Image.open(d / m["image"]).convert("RGBA"), tuple(m["pivot"])), "packs": {}}
     for pid, fit in m.get("packs", {}).items():
         art = (Image.open(d / fit["image"]).convert("RGBA"), tuple(fit["pivot"])) if "image" in fit else None
-        item["packs"][pid] = (tuple(fit.get("offset", [0, 0])), art)
+        keep = {tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in fit.get("in_front", [])}
+        item["packs"][pid] = (tuple(fit.get("offset", [0, 0])), art, keep)
     return item
 
 
@@ -57,12 +58,17 @@ def compose(frame, anchors, pack_id, items):
     for it in sorted(items, key=lambda i: Z[i["slot"]]):
         if it["anchor"] not in anchors:
             continue
-        (ox, oy), art = it["packs"].get(pack_id, ((0, 0), None))
+        (ox, oy), art, keep = it["packs"].get(pack_id, ((0, 0), None, set()))
         art = art or it["art"]
         pic, (px, py) = art
         ax, ay = anchors[it["anchor"]]
         layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         layer.paste(pic, (ax + ox - px, ay + oy - py))  # paste clips to the canvas
+        for y in range(img.size[1]):  # the frame's in_front colours stay on top
+            for x in range(img.size[0]):
+                p = frame.getpixel((x, y))
+                if p[3] and p[:3] in keep:
+                    layer.putpixel((x, y), (0, 0, 0, 0))
         img = Image.alpha_composite(img, layer)
     return img
 
@@ -70,7 +76,7 @@ def compose(frame, anchors, pack_id, items):
 items = [load_item(d) for d in sorted(items_dir.iterdir()) if (d / "item.toml").is_file()]
 pk = [load_pack(p) for p in packs]
 outfit = []
-for slot in ["head", "face", "waist", "feet"]:
+for slot in ["head", "face", "waist", "body", "feet"]:
     first = next((i for i in items if i["slot"] == slot), None)
     if first:
         outfit.append(first)

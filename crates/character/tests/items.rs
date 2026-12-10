@@ -93,8 +93,28 @@ fn anchor_can_differ_from_the_slot() {
 }
 
 #[test]
+fn body_items_sit_on_the_waist_and_keep_in_front_colours() {
+    let t = TOML.replace("slot = \"head\"", "slot = \"body\"").replace(
+        "[packs.cat]\n",
+        "[packs.cat]\nin_front = [\"#1C1F25\", \"#8a93a6\"]\n",
+    );
+    let item = load(&t).unwrap();
+    assert_eq!((item.slot, item.anchor), (Slot::Body, AnchorName::Waist));
+    assert_eq!(
+        item.in_front_for("cat"),
+        &[[0x1c, 0x1f, 0x25], [0x8a, 0x93, 0xa6]]
+    );
+    assert!(item.in_front_for("dog").is_empty());
+    assert!(item.in_front_for("walrus").is_empty());
+}
+
+#[test]
 fn rejects_bad_items() {
     let cases: Vec<(String, &str)> = vec![
+        (
+            TOML.replace("[packs.cat]\n", "[packs.cat]\nin_front = [\"red\"]\n"),
+            "in_front colour",
+        ),
         (TOML.replace("slot = \"head\"", "slot = \"tail\""), "slot"),
         (TOML.replace("format = 1", "format = 2"), "format"),
         (TOML.replace("id = \"hat\"", "id = \"Hat!\""), "id"),

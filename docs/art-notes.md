@@ -275,6 +275,11 @@ anchors, which all sit half a pixel right of each body's mirror axis.
   dances; its pivot sits 6 px below the face (`pivot = [x, -4]` for the bow
   tie's knot) and each pack nudges it to its own chin. Props (mug, dreidel)
   stand on the `feet` anchor, held in front of the body.
+- **Body items** (the ugly Christmas sweater, slot `body`) sit on the `waist`
+  anchor, which stays still while the head breathes. Each bundled pack has its
+  own drawing traced from its idle frame 0 body (outline left transparent),
+  plus `in_front` colours: the pack's outline, laptop greys and laptop heart
+  (and the walrus's tusks) are drawn over the knit in every frame.
 - **Per-pack fits** (found by looking at the sheet, two passes):
   - glasses: the walrus and penguin eyes are 10 px apart, the cats' 12 px with
     5-row eyes (`wide.txt`), Kerrigan's 7 px (`narrow.txt`, silver, since dark

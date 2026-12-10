@@ -6,6 +6,9 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Ugly Christmas sweater (winter season): a new `body` slot, worn under a
+  scarf or bow tie, drawn for each bundled character. Items can list
+  `in_front` colours per pack (outline, laptop, tusks) that stay on top.
 - Phase 5 in the app: MCP servers bound to the open workspace add their tools
   to the chat (connected in the background at start and on `/ws`). A tool
   call that needs approval shows a card in the chat (server, tool, preview,
