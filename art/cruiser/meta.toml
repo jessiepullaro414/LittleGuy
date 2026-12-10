@@ -1,0 +1,16 @@
+# Cruiser - a boxy 1990s turbo-diesel 4x4 wagon on big all-terrain tyres with
+# a roof rack, seen front-on; original to this project (no maker's badge or
+# lettering). Pack metadata; packgen copies it into character.toml.
+id = "cruiser"
+name = "Cruiser"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Engine's warm and the tyres are aired up. Where are we headed?"
+done = "Made it! Not a scratch on the paint."
+treat = "Fresh diesel? Listen to that turbo whistle!"

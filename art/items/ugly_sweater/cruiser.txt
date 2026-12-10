@@ -1,0 +1,10 @@
+# Ugly Christmas sweater on cruiser: a knit cover pulled over the bonnet
+# (idle frame 0 rows 15-16, columns 2-29) with its corners hanging down
+# the sides of the face (rows 17-21).
+.GgGgGgGgGgGgGgGgGgGgGgGgGg.
+.RRWRRRGRRRWRRRRWRRRGRRRWRR.
+.R........................R.
+.r........................r.
+.R........................R.
+.r........................r.
+.G........................G.

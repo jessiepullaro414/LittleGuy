@@ -24,3 +24,6 @@ offset = [0, 1]
 
 [packs.kirby]
 offset = [0, 2]   # down onto the collar, under the tongue
+
+[packs.cruiser]
+offset = [0, -2]   # on the middle of the bumper

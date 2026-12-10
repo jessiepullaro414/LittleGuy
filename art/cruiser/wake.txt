@@ -1,0 +1,205 @@
+# wake: parked with the sunshade up, the eyes crack open on dim lenses, then
+# the engine catches - high beams on, a jolt up on the springs, a puff of
+# diesel smoke - then it settles with its eyes open (one-shot)
+@frame_ms 220
+@loop false
+
+# 0 - still parked
+@frame
+................................
+................................
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBCCcCCcCCcCCcCCcCCcBK.KKKK
+KCHK.KBCCcCCcCCcCCcCCcCCcBK.KHCK
+KCcK.KBCCcCCcCCcCCcCCcCCcBK.KcCK
+KccKKKBCCcCCcCCcCCcCCcCCcBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBCBBBBCBCCCCCCCCCCBCBBBBCBK..
+KKKBCKKKKCBGGGGGGGGGGBCKKKKCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 300
+@anchor head 16 7
+@anchor face 16 22
+@anchor waist 16 26
+@anchor feet 16 30
+
+# 1 - eyes crack open, lenses dim
+@frame
+................................
+................................
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBCCcCCcCCcCCcCCcCCcBK.KKKK
+KCHK.KBCCcCCcCCcCCcCCcCCcBK.KHCK
+KCcK.KBCCcCCcCCcCCcCCcCCcBK.KcCK
+KccKKKBCCcCCcCCcCCcCCcCCcBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBClKKlCBCCCCCCCCCCBClKKlCBK..
+KKKBClKKlCBGGGGGGGGGGBClKKlCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 300
+@anchor head 16 7
+@anchor face 16 22
+@anchor waist 16 26
+@anchor feet 16 30
+
+# 2 - engine on! high beams, a jolt, smoke
+@frame
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....XDD..
+....X.....X....XX....X.....DdDD.
+...XXXXXXXXXXXXXXXXXXXXXXXXXDDdD
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+.YKBBBBBBBBBBBBBBBBBBBBBBBBBBKY.
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+Y.KBCHEEECBGGGGGGGGGGBCEEEHCBK.Y
+..KBCEKKECBCCCCCCCCCCBCEKKECBK..
+KKKBCEKKECBGGGGGGGGGGBCEKKECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtK..............KtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 260
+@anchor head 16 4
+@anchor face 16 19
+@anchor waist 16 23
+@anchor feet 16 30
+
+# 3 - the smoke drifts off
+@frame
+............................DD..
+...........................DdDD.
+....XxxxxxxxxxxxxxxxxxxxxxxXDDdD
+....X.....X....XX....X.....X.DD.
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 200
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+# 4 - settled, eyes open
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+

@@ -6,7 +6,8 @@ edit run `cargo run -p packgen -- art packs`. To redraw a preview sheet (needs P
 the top of `tools/packgen/src/main.rs`. `docs/art-preview.png` shows every frame
 of the walrus and penguin packs at 6x; `docs/art-preview-franklin.png` and
 `docs/art-preview-fiona.png` show the two cats, `docs/art-preview-kerrigan.png` and
-`docs/art-preview-kirby.png` the dogs, and `docs/art-preview-rob.png` Rob the robot.
+`docs/art-preview-kirby.png` the dogs, `docs/art-preview-rob.png` Rob the robot,
+and `docs/art-preview-cruiser.png` Cruiser the 4x4.
 
 All art is original to this project (CC0-1.0), not based on any game or mascot.
 
@@ -351,6 +352,62 @@ waist 16,27, feet 16,30.
 - `drag`: picked up - wide eyes, an "o" mouth, both arms up, the feet
   dangling and swinging.
 
+## Cruiser (all 12 animations)
+
+Pack id `cruiser`, display name "Cruiser": a boxy 1990s turbo-diesel 4x4
+wagon on big all-terrain tyres with a roof-rack basket, seen front-on (original art: no maker's badge, name or lettering on the
+grille). Palette in `art/cruiser/palette.txt`, one named line per
+colour. The headlights are its eyes and the paint is its eyelids.
+
+- Roof-rack basket (`X`, sheen `x`) rows 2-5, x 3-28, with three uprights
+  each side; hats ride in it like cargo.
+- Cab x 5-26: roof row 7, tinted windscreen (`W`, one diagonal sheen `w`)
+  rows 9-12 with the wipers parked on row 13 (`c`), chrome mirrors (`C`/`c`)
+  as ears at x 0-3 and 28-31, rows 9-13.
+- Bonnet rows 14-16, slate paint (`B`, highlight `h`, shade `b`).
+- Face rows 17-23: chrome-bezelled headlights x 4-9 and 22-27 with 4x3
+  lenses (`L`) at x 5-8 and 23-26, rows 18-20, and 2x2 pupils (`K`); a
+  chrome-barred grille (`C`/`G`) x 11-20 between them; amber indicators
+  (`A`, lit `I`) under the headlights on row 22; black flares (`F`) at the
+  sides.
+- Chrome bumper rows 24-25 x 3-28; below it the tyres x 1-8 and 23-30, rows
+  26-31, in a checker of tread blocks (`T`/`t`), and the axle and diff
+  (`U`) between them, with daylight under it (it's lifted).
+
+Expressions are the eyes: the eyelids come down from the top (blink, focus,
+sleep), the lenses light up (`E`) on high beam with little rays (`Y`),
+glowing `^ ^` arcs when happy, X's on an error, dim lenses waking up. Body
+moves keep the tyres on the ground: the body (rows 0-26) settles, squats or
+lifts on its springs, and the tyre tops show when it lifts. Structure: half
+rows mirrored about x 15.5, then the windscreen sheen; `art/cruiser/*.txt`
+are written out in full by a one-off script, then kept as plain art.
+Anchors: head 16,5 (the rack's floor, so hats sit in the basket), face
+16,20 (the eyes' lowest row), waist 16,24 (bumper), feet 16,30.
+
+- `idle`: the body settles a pixel on its springs (frame 1), a glint slides
+  across the windscreen (frame 3).
+- `blink`: the eyelids come half down, shut, half.
+- `shuffle`: each front tyre lifts a pixel in turn, the axle flexing.
+- `sleep`: parked - a folding silver sunshade in the windscreen, eyes shut,
+  the body sunk 2 px on its springs, z's at the top.
+- `wake`: from the sleep pose the eyes crack open on dim lenses, then the
+  engine catches: high beams, a jolt up, a puff of diesel smoke (`D`/`d`),
+  then it settles.
+- `think`: eyes up and to the left, the left indicator blinking, thought
+  dots at the top left.
+- `work`: eyes down on the job, the wipers sweeping (rest, half, up, half),
+  the body humming on its springs.
+- `celebrate`: squat, a jump with all four wheels off the ground, `^ ^`
+  eyes, hazards and high beams, sparkles, land.
+- `dance`: rock crawling - one tyre up 3 px on an imaginary rock with the
+  body leaning away, a bounce, the other tyre, a bounce; the indicator on
+  the lifted side blinks.
+- `notify`: high beams flashing, wide eyes, a "!" bobbing at the top right.
+- `error`: overheating - X eyes, hazards flashing, steam (`S`/`s`) escaping
+  from under the bonnet and rising in a cloud.
+- `drag`: picked up - wide eyes, the body 2 px up with the wheels hanging
+  on their springs (full droop) and swinging.
+
 ## Anchors
 
 head = where a hat brim centre sits, face = between the eyes at nose height,
@@ -391,13 +448,17 @@ anchors, which all sit half a pixel right of each body's mirror axis.
 - **Per-pack fits** (found by looking at the sheet, two passes):
   - glasses: the walrus and penguin eyes are 10 px apart, the cats' 12 px with
     5-row eyes (`wide.txt`), Kerrigan's 7 px (`narrow.txt`, silver, since dark
-    frames vanish on his black coat);
+    frames vanish on his black coat), Cruiser's headlights 18 px (browline
+    frames around the bezels, `cruiser.txt`);
   - neckwear: knot or band at the walrus +3 (between the tusks), penguin -2
     (under the beak), Franklin +1, Fiona -1/-2, Kerrigan +1, Kirby +2 (bow
     tie) and +1 (scarves, on the collar, under the tongue) relative to the
-    6 px default (Rob uses the default: the knot lands on the neck); the walrus
+    6 px default (Rob uses the default: the knot lands on the neck; Cruiser's
+    bow tie sits -2 and its scarves -3, on the bumper); the walrus
     gets its own scarf drawings with gaps where the tusks are, so the tusks
     stay in front of the scarf;
+  - sweater: Cruiser wears it as a knit cover pulled over its bonnet, the
+    corners hanging down the sides of its face;
   - hats: Kerrigan +2 (his head reaches row 3, so a hat on his anchor sat in
     the air and lost its top), the beanie +1 on the walrus, the party hat +1
     on the cats (pompom inside the frame), and a shorter witch hat with the tip

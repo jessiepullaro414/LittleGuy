@@ -7,6 +7,10 @@ anchor = "face"
 image = "item.png"
 pivot = [8, 3]
 
+[packs.cruiser]
+image = "cruiser.png"
+pivot = [14, 3]
+
 [packs.fiona]
 image = "fiona.png"
 pivot = [9, 5]

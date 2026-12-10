@@ -1,0 +1,162 @@
+# dance: rock crawling to the beat - left tyre up with the body leaning right,
+# a bounce, right tyre up leaning left, a bounce, indicators blinking on
+# the beat, happy eyes the whole time (loops)
+@frame_ms 220
+@loop true
+
+# 0 - left tyre up, leaning right
+@frame
+................................
+................................
+.....XxxxxxxxxxxxxxxxxxxxxxxX...
+.....X.....X....XX....X.....X...
+.....X.....X....XX....X.....X...
+....XXXXXXXXXXXXXXXXXXXXXXXXXX..
+......KKKKKKKKKKKKKKKKKKKKKK....
+......KBhhhhhhhhhhhhhhhhhhBK....
+......KBKKKKKKKKKKKKKKKKKKBK....
+.KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKK
+.KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHC
+.KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcC
+.KccKKKBWWWWwwWWWWWWWWWWWWBKKKcc
+.KKKK.KBWccccccWWWWccccccWBK.KKK
+....KKKKKKKKKKKKKKKKKKKKKKKKKK..
+...KBhhhhhhhhhhhhhhhhhhhhhhhhBK.
+...KBBBBBBBBBBBBBBBBBBBBBBBBBBK.
+...KBCCCCCCBCCCCCCCCCCBCCCCCCBK.
+...KBCBBBBCBGGGGGGGGGGBCBBBBCBK.
+...KBCBEEBCBCCCCCCCCCCBCBEEBCBK.
+.KKKBCEBBECBGGGGGGGGGGBCEBBECBKK
+.KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFF
+.KFFBBIIIIBBBBBBBBBBBBBBAAAABBFF
+.KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFF
+..KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK
+..KKccccccccccccccccccccccccccKK
+.KtTtTtTK.KKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtK....UUUUUU....KTtTtTtK.
+..KKKKKK.UUUUUUUUUUUUUUKtTtTtTK.
+.............UUUUUU....KTtTtTtK.
+.......................KtTtTtTK.
+........................KKKKKK..
+@anchor head 17 5
+@anchor face 17 20
+@anchor waist 17 24
+@anchor feet 17 30
+
+# 1 - bounce
+@frame
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBK..
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtK..............KtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 4
+@anchor face 16 19
+@anchor waist 16 23
+@anchor feet 16 30
+
+# 2 - right tyre up, leaning left
+@frame
+................................
+................................
+...XxxxxxxxxxxxxxxxxxxxxxxX.....
+...X.....X....XX....X.....X.....
+...X.....X....XX....X.....X.....
+..XXXXXXXXXXXXXXXXXXXXXXXXXX....
+....KKKKKKKKKKKKKKKKKKKKKK......
+....KBhhhhhhhhhhhhhhhhhhBK......
+....KBKKKKKKKKKKKKKKKKKKBK......
+KKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK.
+CHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK.
+CcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK.
+ccKKKBWWWWwwWWWWWWWWWWWWBKKKccK.
+KKK.KBWccccccWWWWccccccWBK.KKKK.
+..KKKKKKKKKKKKKKKKKKKKKKKKKK....
+.KBhhhhhhhhhhhhhhhhhhhhhhhhBK...
+.KBBBBBBBBBBBBBBBBBBBBBBBBBBK...
+.KBCCCCCCBCCCCCCCCCCBCCCCCCBK...
+.KBCBBBBCBGGGGGGGGGGBCBBBBCBK...
+.KBCBEEBCBCCCCCCCCCCBCBEEBCBK...
+KKBCEBBECBGGGGGGGGGGBCEBBECBKKK.
+FFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK.
+FFBBAAAABBBBBBBBBBBBBBIIIIBBFFK.
+FFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK.
+KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK..
+KKccccccccccccccccccccccccccKK..
+.KTtTtTtKKKKKKKKKKKKKK.KTtTtTtK.
+.KtTtTtTK....UUUUUU....KtTtTtTK.
+.KTtTtTtKUUUUUUUUUUUUUU.KKKKKK..
+.KtTtTtTK....UUUUUU.............
+.KTtTtTtK.......................
+..KKKKKK........................
+@anchor head 15 5
+@anchor face 15 20
+@anchor waist 15 24
+@anchor feet 15 30
+
+# 3 - bounce
+@frame
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBK..
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtK..............KtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 4
+@anchor face 16 19
+@anchor waist 16 23
+@anchor feet 16 30
+

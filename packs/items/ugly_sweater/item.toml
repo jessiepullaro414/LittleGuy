@@ -7,6 +7,11 @@ anchor = "waist"
 image = "item.png"
 pivot = [8, 5]
 
+[packs.cruiser]
+image = "cruiser.png"
+pivot = [14, 9]
+in_front = ["#15181f"]
+
 [packs.fiona]
 image = "fiona.png"
 pivot = [11, 7]

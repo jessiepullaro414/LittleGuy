@@ -1,0 +1,160 @@
+# think: eyes up and to the left, the left indicator blinking while it works
+# it out, thought dots at the top left (loops)
+@frame_ms 380
+@loop true
+
+# 0 - eyes up, indicator on
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCKKLLCBGGGGGGGGGGBCKKLLCBK..
+..KBCKKLLCBCCCCCCCCCCBCKKLLCBK..
+KKKBCLLLLCBGGGGGGGGGGBCLLLLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBIIIIBBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+..KHKKKKKKKKKKKKKKKKKKKKKKK.....
+...K.KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCKKLLCBGGGGGGGGGGBCKKLLCBK..
+..KBCKKLLCBCCCCCCCCCCBCKKLLCBK..
+KKKBCLLLLCBGGGGGGGGGGBCLLLLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+@frame
+.KK.............................
+KHHK............................
+KHHKXxxxxxxxxxxxxxxxxxxxxxxX....
+.KK.X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+..KHKKKKKKKKKKKKKKKKKKKKKKK.....
+...K.KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCKKLLCBGGGGGGGGGGBCKKLLCBK..
+..KBCKKLLCBCCCCCCCCCCBCKKLLCBK..
+KKKBCLLLLCBGGGGGGGGGGBCLLLLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBIIIIBBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 700
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCKKLLCBGGGGGGGGGGBCKKLLCBK..
+..KBCKKLLCBCCCCCCCCCCBCKKLLCBK..
+KKKBCLLLLCBGGGGGGGGGGBCLLLLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 300
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+

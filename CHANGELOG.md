@@ -27,6 +27,16 @@ installer.
   every time. `/script approve <n> run` approves and runs in one step, and
   scripts start in Little Guy's own `scripts` folder when no approved
   folders are set.
+- Cruiser pack (`cruiser`, all 12 animations): a boxy 1990s turbo-diesel
+  4x4 on big all-terrain tyres with a roof-rack basket, front-on. The
+  headlights are its eyes (paint-coloured eyelids blink, high beams flash
+  on a notification, `^ ^` glows when happy), a sunshade goes up when it
+  sleeps, the engine starts with a puff of diesel smoke when it wakes, the
+  wipers sweep while it works, it overheats in a cloud of steam on an error,
+  rock-crawls with a tyre in the air when it dances and droops its wheels
+  when picked up. Hats ride in the roof rack; it has its own glasses
+  (around the headlights) and sweater (a knit bonnet cover). Original art,
+  no maker's badge; preview in `docs/art-preview-cruiser.png`.
 - Rob pack (`rob`, all 12 animations): a friendly little robot with a big
   steel head, a dark visor with LED eyes and an LED smile that change shape
   with the mood (`^ ^` happy, red X's on an error), an antenna bulb that

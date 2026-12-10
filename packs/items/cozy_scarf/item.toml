@@ -7,6 +7,9 @@ anchor = "face"
 image = "item.png"
 pivot = [8, -5]
 
+[packs.cruiser]
+offset = [0, -3]
+
 [packs.fiona]
 offset = [0, -2]
 

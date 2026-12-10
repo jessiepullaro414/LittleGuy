@@ -44,3 +44,8 @@ in_front = ["#1b1517", "#ea7389", "#8a93a6", "#c3cad6"]
 art = "rob.txt"
 pivot = [14, 4]
 in_front = ["#1a1d26", "#8a93a6", "#c3cad6", "#ea7389"]
+
+[packs.cruiser]
+art = "cruiser.txt"
+pivot = [14, 9]   # the waist anchor (16,24) from the art's top-left (2,15)
+in_front = ["#15181f"]

@@ -1,0 +1,163 @@
+# celebrate: squat on the springs, jump clear of the ground (wheels and all),
+# happy eyes, hazards and high beams flashing, sparkles, land (one-shot)
+@frame_ms 140
+@loop false
+
+# 0 - squat
+@frame
+................................
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBK..
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 6
+@anchor face 16 21
+@anchor waist 16 25
+@anchor feet 16 30
+
+# 1 - jump
+@frame
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+.YKBBBBBBBBBBBBBBBBBBBBBBBBBBKY.
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+Y.KBCBBBBCBGGGGGGGGGGBCBBBBCBK.Y
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBK..
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBIIIIBBBBBBBBBBBBBBIIIIBBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+................................
+@anchor head 16 4
+@anchor face 16 19
+@anchor waist 16 23
+@anchor feet 16 29
+
+# 2 - top, sparkles
+@frame
+....XxxxxxxxxxxxxxxxxxxxxxxX..Y.
+.Y..X.....X....XX....X.....X.YHY
+YHY.X.....X....XX....X.....X..Y.
+.Y.XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+.YKBBBBBBBBBBBBBBBBBBBBBBBBBBKY.
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBKY.
+Y.KBCBBBBCBGGGGGGGGGGBCBBBBCBYHY
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBKY.
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBIIIIBBBBBBBBBBBBBBIIIIBBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+................................
+................................
+@ms 220
+@anchor head 16 3
+@anchor face 16 18
+@anchor waist 16 22
+@anchor feet 16 28
+
+# 3 - land, hazards still on
+@frame
+................................
+..............................Y.
+.Y..XxxxxxxxxxxxxxxxxxxxxxxX.YHY
+YHY.X.....X....XX....X.....X..Y.
+.Y..X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCBBBBCBGGGGGGGGGGBCBBBBCBK..
+..KBCBEEBCBCCCCCCCCCCBCBEEBCBK..
+KKKBCEBBECBGGGGGGGGGGBCEBBECBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBIIIIBBBBBBBBBBBBBBIIIIBBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@ms 400
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+

@@ -2,7 +2,8 @@
 # journal decision. Eye spacing differs per character: the walrus and penguin
 # use item.txt (eyes 10 px apart), the cats a wider pair with taller lenses
 # (12 px apart, 5 rows), and Kerrigan a narrow silver pair (7 px apart; dark
-# frames vanish on his black coat).
+# frames vanish on his black coat). Cruiser's headlights are 18 px apart:
+# browline frames around them (`cruiser.txt`).
 id = "round_glasses"
 name = "Round glasses"
 slot = "face"
@@ -19,3 +20,7 @@ pivot = [9, 5]
 [packs.kerrigan]
 art = "narrow.txt"
 pivot = [6, 3]
+
+[packs.cruiser]
+art = "cruiser.txt"
+pivot = [14, 3]   # the face anchor (16,20) from the art's top-left (2,17)

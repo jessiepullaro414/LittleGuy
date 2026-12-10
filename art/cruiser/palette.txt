@@ -1,0 +1,32 @@
+# Cruiser palette (a boxy 1990s turbo-diesel 4x4 wagon, front-on; original
+# art for this project, no maker's badge or lettering): one entry per line,
+# `<char> <#RRGGBB> <name>` or `<char> transparent`.
+# Every colour of Cruiser lives here: change a line, rerun packgen.
+. transparent
+K #15181f outline, pupils
+B #4a586d slate paint, eyelids
+b #343e50 paint shade
+h #6f8098 paint highlight
+W #1c2633 tinted windscreen
+w #4b6178 windscreen sheen
+C #c7ccd4 chrome (bumper, bezels, grille bars, mirrors)
+c #868d99 chrome shade
+H #f4f6f8 glints, sparkle centres
+L #f1e6b6 headlight lens
+l #9c916a dim lens
+E #fffbe0 lit headlight
+Y #ffd447 light rays, sparkles, "!"
+A #e8901f amber indicator
+I #ffd36a lit indicator
+G #1d222b grille slots
+F #22262e black flares, wipers
+T #24262c tyre
+t #3e424b tyre tread blocks
+U #191b20 underbody, axle
+X #121418 roof rack
+x #3a414c rack sheen
+S #eef1f5 steam
+s #b9c1cc steam shade
+D #8c9099 diesel smoke
+d #6b6f78 smoke shade
+Z #5aa9e6 z's

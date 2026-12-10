@@ -1,0 +1,163 @@
+# idle: Cruiser sits on its springs, the body settling a pixel (the tyres stay
+# put) while a glint slides across the windscreen. Frame 0 is THE base pose
+# every other animation is drawn from (coordinates in docs/art-notes.md,
+# "Cruiser"). Every frame is written out in full.
+@frame_ms 450
+@loop true
+
+# 0 - THE base pose: parked, headlight eyes open
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+# 1 - the body settles a pixel on its springs
+@frame
+................................
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 6
+@anchor face 16 21
+@anchor waist 16 25
+@anchor feet 16 30
+
+# 2
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWwwWWWWwWWWWWWWWWWBK.KKKK
+KCHK.KBWWwwWWWWwWWWWWWWWWBK.KHCK
+KCcK.KBWWWwwWWWWWWWWWWWWWBK.KcCK
+KccKKKBWWWWwwWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
+# 3 - a glint slides across the windscreen
+@frame
+................................
+................................
+....XxxxxxxxxxxxxxxxxxxxxxxX....
+....X.....X....XX....X.....X....
+....X.....X....XX....X.....X....
+...XXXXXXXXXXXXXXXXXXXXXXXXXX...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+.....KBhhhhhhhhhhhhhhhhhhBK.....
+.....KBKKKKKKKKKKKKKKKKKKBK.....
+KKKK.KBWWWWWWWWWwwWWWWWWWBK.KKKK
+KCHK.KBWWWWWWWWWWwwWWWWWWBK.KHCK
+KCcK.KBWWWWWWWWWWWwwWWWWWBK.KcCK
+KccKKKBWWWWWWWWWWWWWWWWWWBKKKccK
+KKKK.KBWccccccWWWWccccccWBK.KKKK
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+..KBhhhhhhhhhhhhhhhhhhhhhhhhBK..
+..KBBBBBBBBBBBBBBBBBBBBBBBBBBK..
+..KBCCCCCCBCCCCCCCCCCBCCCCCCBK..
+..KBCHLLLCBGGGGGGGGGGBCLLLHCBK..
+..KBCLKKLCBCCCCCCCCCCBCLKKLCBK..
+KKKBCLKKLCBGGGGGGGGGGBCLKKLCBKKK
+KFFBCCCCCCBCCCCCCCCCCBCCCCCCBFFK
+KFFBBAAAABBBBBBBBBBBBBBAAAABBFFK
+KFFbbbbbbbbbbbbbbbbbbbbbbbbbbFFK
+.KKHCCCCCCCCCCCCCCCCCCCCCCCCHKK.
+.KKccccccccccccccccccccccccccKK.
+.KTtTtTtKKKKKKKKKKKKKKKKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtKUUUUUUUUUUUUUUKtTtTtTK.
+.KtTtTtTK....UUUUUU....KTtTtTtK.
+.KTtTtTtK..............KtTtTtTK.
+..KKKKKK................KKKKKK..
+@anchor head 16 5
+@anchor face 16 20
+@anchor waist 16 24
+@anchor feet 16 30
+
