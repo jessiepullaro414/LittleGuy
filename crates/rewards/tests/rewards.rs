@@ -508,10 +508,13 @@ fn every_catalog_item_has_matching_art() {
 }
 
 #[test]
-fn the_five_packs_still_load_and_wear_every_item_on_every_frame() {
+fn the_six_packs_still_load_and_wear_every_item_on_every_frame() {
     let packs = bundled_packs();
     let ids: Vec<&str> = packs.iter().map(|p| p.id()).collect();
-    assert_eq!(ids, ["fiona", "franklin", "kerrigan", "penguin", "walrus"]);
+    assert_eq!(
+        ids,
+        ["fiona", "franklin", "kerrigan", "kirby", "penguin", "walrus"]
+    );
     let items = bundled_items();
     let mut buf = Vec::new();
     for pack in &packs {

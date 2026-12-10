@@ -1,0 +1,9 @@
+# Ugly Christmas sweater on kirby: idle frame 0 rows 20-27, columns 3-28.
+...GgGgGgGg....GgGgGgGg...
+..rRRGRRRGRr..rRRGRRRGRr..
+.rGRGRGRGRGRGRGRGRGRGRGRG.
+.rRGRRRGRRRGRRRGRRRGRRRGr.
+.rRr.WRRRRRRRWRRr.rRr.rRr.
+.rRr.WWr.rRRWWWRr.rRW.WRr.
+rRRr.WRr.rRRRWRRr.rRr.rRRr
+gGgG.GgG.GgGgGgGg.gGg.gGgG

@@ -6,6 +6,11 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Kirby pack (`kirby`, all 12 animations): a tricolour Pembroke Welsh corgi
+  with big upright ears, a white blaze, the open grin with the tongue out, a
+  teal collar with a daisy tag and a black saddle, drawn from a photo of the
+  owner's dog, original art; preview in `docs/art-preview-kirby.png`. Every
+  wardrobe item fits him (neckwear on his collar, his own sweater drawing).
 - Model server errors show just the server's own message, not the raw JSON
   body; HTTP 502/503/504 say the server is busy or down and to try again.
 - Ugly Christmas sweater (winter season): a new `body` slot, worn under a

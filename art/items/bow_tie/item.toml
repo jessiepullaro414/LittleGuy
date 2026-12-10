@@ -21,3 +21,6 @@ offset = [0, -1]
 
 [packs.kerrigan]
 offset = [0, 1]
+
+[packs.kirby]
+offset = [0, 2]   # down onto the collar, under the tongue

@@ -144,7 +144,8 @@ canvas grown by those margins so tall hats are never cut.
 
 Preview of every item on every pack: `docs/art-preview-wardrobe.png`
 (`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items
-packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan`).
+packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan
+packs/kirby`).
 
 ## Pack import
 

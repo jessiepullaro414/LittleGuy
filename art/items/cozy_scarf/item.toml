@@ -17,3 +17,6 @@ offset = [0, -2]
 
 [packs.fiona]
 offset = [0, -2]
+
+[packs.kirby]
+offset = [0, 1]   # on the collar

@@ -5,7 +5,8 @@ edit run `cargo run -p packgen -- art packs`. To redraw a preview sheet (needs P
 `python tools/preview/preview.py docs/art-preview-franklin.png 6 packs/franklin`. The text format is documented at
 the top of `tools/packgen/src/main.rs`. `docs/art-preview.png` shows every frame
 of the walrus and penguin packs at 6x; `docs/art-preview-franklin.png` and
-`docs/art-preview-fiona.png` show the two cats, `docs/art-preview-kerrigan.png` the dog.
+`docs/art-preview-fiona.png` show the two cats, `docs/art-preview-kerrigan.png` and
+`docs/art-preview-kirby.png` the dogs.
 
 All art is original to this project (CC0-1.0), not based on any game or mascot.
 
@@ -243,6 +244,60 @@ higher).
   resigned half-lidded eyes, an "o" mouth, front paws and hind legs dangling
   and swinging, tail hanging.
 
+## Kirby (all 12 animations)
+
+Pack id `kirby`, display name "Kirby": the owner's dog, a tricolour Pembroke
+Welsh corgi. Matched to the owner's photo (viewed only, not copied into the
+project). Palette in `art/kirby/palette.txt`, one named line per colour.
+
+Matched to the photo:
+
+- Big upright pointed ears with dark tips (`b`) and pink insides (`p`), apex at
+  x 6 and 25, row 1, the outer rims shaded `r`.
+- Red-tan head (`R`) with a white blaze (`W`) from row 10 between the eyes,
+  widening into a white muzzle and chin.
+- Round dark eyes (3x2, `K` with an `H` highlight) at x 9-11 and 20-22,
+  rows 12-13. Black nose x 14-17, rows 14-15, shine `n` at 15,14.
+- The big open grin from the photo: mouth corners at x 11 and 20 on row 16,
+  the mouth inside `M`, and the pink tongue (`P`) hanging to row 21, over the
+  collar.
+- Teal collar (`c`) on row 20 with a grey ring and a white daisy tag with a
+  yellow centre (`Y`) and a metal rim (`v`) left of centre, rows 21-24.
+- White ruff, chest and short front legs (x 8-10 and 21-23, rows 24-30), a
+  pale shade `w` on the belly between them and on the toes.
+- Black saddle (`B`, sheen `b`) on the viewer-right side from the shoulder to
+  the haunch, a tan haunch on the left, white hind feet.
+- No tail (a Pembroke's bob does not show from the front).
+
+Structure: half rows mirrored about x 15.5, then the saddle, collar, tag, eyes,
+nose and mouth painted on (`art/kirby/*.txt` are written out in full by a
+one-off script, then kept as plain art). Anchors: head 16,8 (between the ears,
+so hats sit on the head with the ears standing either side), face 16,13,
+waist 16,25, feet 16,30.
+
+- `idle`: sits grinning, breathes (frame 1), pants (frame 3: the tongue drops
+  a pixel).
+- `blink`: lids half down, shut, half.
+- `shuffle`: each front leg and paw lifts 2 px in turn.
+- `sleep`: lying like a loaf, head 7 rows lower resting on the white front
+  paws, ears relaxed out sideways, eyes shut, z's at the right; the waist
+  anchor moves 3 down so the sweater lies over the paws.
+- `wake`: from the sleep pose, eyes half open, up 2 px with the ears pricked
+  a pixel taller, wide eyes and an "o" mouth, then mouth shut, then the grin.
+- `think`: head tilted, one ear swivelled out, eyes rolled up, thought dots
+  at the top left.
+- `work`: tiny laptop (heart sticker) in front, eyes down, paws typing.
+- `celebrate`: crouch, a 1-2 px bounce with happy closed eyes, ears pricked,
+  sparkles, land.
+- `dance`: the corgi hop - lean left with the left paw up, hop, lean right
+  with the right paw up, hop.
+- `notify`: ears pricked, eyes wide, brows up, a bobbing "!" between the ears,
+  panting.
+- `error`: airplane ears (flattened out sideways), worried brows, a frown and
+  a sweat drop at the right ear.
+- `drag`: carried by the scruff, 2 px up, airplane ears, half-lidded eyes, an
+  "o" mouth, the short legs dangling and swinging.
+
 ## Anchors
 
 head = where a hat brim centre sits, face = between the eyes at nose height,
@@ -260,7 +315,7 @@ format is documented at the top of `tools/packgen/src/items.rs`: `item.toml`
 `item.txt` (pixel rows). Preview of every item on every pack, on frames that
 move the anchors (idle and its breath, sleep, the celebrate jump, dance, work,
 drag) plus one outfit row: `docs/art-preview-wardrobe.png`, drawn by
-`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan`.
+`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan packs/kirby`.
 
 Same 8-bit style as the packs: dark `K` outline, two tones per colour, no
 anti-aliasing. Items are small (3 to 10 rows, at most 20 px wide) so they sit
@@ -285,7 +340,8 @@ anchors, which all sit half a pixel right of each body's mirror axis.
     5-row eyes (`wide.txt`), Kerrigan's 7 px (`narrow.txt`, silver, since dark
     frames vanish on his black coat);
   - neckwear: knot or band at the walrus +3 (between the tusks), penguin -2
-    (under the beak), Franklin +1, Fiona -1/-2, Kerrigan +1 relative to the
+    (under the beak), Franklin +1, Fiona -1/-2, Kerrigan +1, Kirby +2 (bow
+    tie) and +1 (scarves, on his collar, under the tongue) relative to the
     6 px default; the walrus gets its own scarf drawings with gaps where the
     tusks are, so the tusks stay in front of the scarf;
   - hats: Kerrigan +2 (his head reaches row 3, so a hat on his anchor sat in

@@ -1,0 +1,23 @@
+# Kirby palette (tricolour Pembroke Welsh corgi): one entry per line,
+# `<char> <#RRGGBB> <name>` or `<char> transparent`. Matched to the owner's dog.
+# Every colour of the dog lives here: change a line, rerun packgen.
+. transparent
+K #1b1517 outline, nose, pupils, mouth line
+B #26222b black saddle
+b #423d4a black saddle sheen, mask
+R #c4722f red-tan coat (head, ears, haunches)
+r #96521f tan shade (ear rims, cheek edges)
+W #f8f5ef white blaze, ruff, chest, legs
+w #d9d3c8 white shade (belly, toes)
+p #eba5a5 inside of the ears
+P #ea7389 tongue, heart
+M #7a2e3c inside of the mouth
+E #3f2414 dark brown eyes
+H #ffffff eye highlight, sparkle centres, thought dots
+n #5a5560 nose shine
+c #5cc4b4 teal collar
+v #8b8f96 collar ring, daisy tag rim
+Y #ffd447 daisy tag centre, sparks, "!"
+A #5aa9e6 z's, sweat
+L #8a93a6 laptop
+l #c3cad6 laptop light edge

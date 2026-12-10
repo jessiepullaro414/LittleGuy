@@ -34,3 +34,8 @@ in_front = ["#2b211d", "#f29a9a", "#8a93a6", "#c3cad6"]
 art = "kerrigan.txt"
 pivot = [12, 5]
 in_front = ["#121115", "#e98a8a", "#8a93a6", "#c3cad6"]
+
+[packs.kirby]
+art = "kirby.txt"
+pivot = [13, 5]
+in_front = ["#1b1517", "#ea7389", "#8a93a6", "#c3cad6"]
