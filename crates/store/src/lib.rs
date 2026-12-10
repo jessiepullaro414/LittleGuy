@@ -37,11 +37,18 @@ mod time;
 
 pub use error::{Result, StoreError};
 pub use migrate::{Migration, MIGRATIONS};
+// Phases 5-7 each export their own types from their module.
+#[allow(unused_imports)] // until the phase fills it
+pub use jobs::*;
+#[allow(unused_imports)] // until the phase fills it
+pub use mcp::*;
 pub use model::{
     Conversation, Due, Evidence, JournalEntry, JournalKind, Memory, MemorySource, Message,
     MessageRole, NewTask, Priority, SearchHit, SearchKind, Task, TaskDep, TaskFilter, TaskPatch,
     TaskStatus, TimeEntry, ToolCallRecord, TriageTarget,
 };
+#[allow(unused_imports)] // until the phase fills it
+pub use rewards::*;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
