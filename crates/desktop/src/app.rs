@@ -1127,7 +1127,13 @@ impl App {
             self.feed(Input::Error);
         }
         let mut switched = false;
+        let mut thanks = None;
         for a in reply.actions {
+            if let WorkAction::Treat { character_id, .. } = &a {
+                if character_id == self.pack().id() {
+                    thanks = self.pack().manifest().personality.get("treat").cloned();
+                }
+            }
             if let WorkAction::SwitchWorkspace { id, .. } = &a {
                 self.save_setting("workspace", id);
                 self.load_workspace(id);
@@ -1138,6 +1144,15 @@ impl App {
             }
         }
         let mut markdown = reply.markdown;
+        if let Some(line) = thanks {
+            // The pack's own words come first, as the character speaking.
+            markdown = format!(
+                "{}
+
+{markdown}",
+                littleguy_work::fmt::md(&line)
+            );
+        }
         if let Some(notes) = self.take_reward_notes() {
             markdown = format!("{markdown}\n\n{notes}");
         }
@@ -1281,6 +1296,18 @@ impl App {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 task_id.hash(&mut h);
+                self.feed(party.unwrap_or(Input::Celebrate {
+                    event_id: h.finish(),
+                }));
+                return;
+            }
+            WorkAction::Treat {
+                character_id,
+                count,
+            } => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                ("treat", &character_id, count).hash(&mut h);
                 self.feed(party.unwrap_or(Input::Celebrate {
                     event_id: h.finish(),
                 }));

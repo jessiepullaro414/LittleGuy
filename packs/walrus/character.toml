@@ -16,6 +16,7 @@ y = 31
 [personality]
 done = "Tusks up - that one's finished."
 greeting = "Ahoy! Need a flipper?"
+treat = "A herring? For me? You're the finest shipmate a walrus ever had."
 
 [animations.idle]
 sheet = "idle.png"

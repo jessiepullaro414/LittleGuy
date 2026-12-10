@@ -1,5 +1,5 @@
 //! Slash commands: `/xp` (or `/level`), `/wardrobe`, `/wear <item>`,
-//! `/unwear <slot|item>`, `/achievements`.
+//! `/unwear <slot|item>`, `/achievements`, `/treat [what]`.
 
 use std::fmt::Write as _;
 
@@ -51,7 +51,7 @@ fn command_name(text: &str) -> Option<&str> {
     let name = rest.split(char::is_whitespace).next()?;
     matches!(
         name,
-        "xp" | "level" | "wardrobe" | "wear" | "unwear" | "achievements"
+        "xp" | "level" | "wardrobe" | "wear" | "unwear" | "achievements" | "treat"
     )
     .then_some(name)
 }
@@ -70,6 +70,7 @@ pub fn run_command_for(
         "wardrobe" => wardrobe(store, ctx, character_id),
         "wear" => wear(store, ctx, character_id, arg),
         "unwear" => unwear(store, character_id, arg),
+        "treat" => treat(store, character_id, arg),
         _ => achievements(store),
     };
     Some(r.unwrap_or_else(|e: RewardsError| err(e.message())))
@@ -244,6 +245,80 @@ fn unwear(store: &Store, character_id: &str, arg: &str) -> Result<Reply> {
             "{} isn't wearing anything there.",
             display_name(character_id)
         ))),
+    }
+}
+
+/// The setting that counts the treats a character has had.
+pub fn treats_setting(character_id: &str) -> String {
+    format!("treats.{character_id}")
+}
+
+/// Longest treat name kept in the reply, in characters.
+const MAX_TREAT_CHARS: usize = 40;
+
+/// `/treat [what]`: a reward for a job well done. Counts the treats per
+/// character and asks the app for a celebration. Deliberately no XP: XP
+/// follows the work itself, and a treat is free to give.
+fn treat(store: &Store, character_id: &str, what: &str) -> Result<Reply> {
+    let key = treats_setting(character_id);
+    let count = store
+        .get_setting(&key)?
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0)
+        .saturating_add(1);
+    store.set_setting(&key, &count.to_string())?;
+    let snack = treat_name(what);
+    let verb = ["gobbles up", "happily munches", "crunches", "savours"][(count % 4) as usize];
+    let total = match count {
+        1 => "The first treat!".to_string(),
+        n => format!("That's treat number {n}."),
+    };
+    let mut reply = ok(format!(
+        "*{} {verb} {snack}.* {total}",
+        display_name(character_id)
+    ));
+    reply.actions.push(Action::Treat {
+        character_id: character_id.to_string(),
+        count,
+    });
+    Ok(reply)
+}
+
+/// "biscuit" -> "the biscuit", "a biscuit" stays; escaped and shortened.
+fn treat_name(what: &str) -> String {
+    let what: String = what
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_TREAT_CHARS)
+        .collect();
+    if what.is_empty() {
+        return "the treat".into();
+    }
+    let first = what
+        .split(' ')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let determiner = matches!(
+        first.as_str(),
+        "a" | "an"
+            | "the"
+            | "some"
+            | "this"
+            | "that"
+            | "my"
+            | "your"
+            | "another"
+            | "one"
+            | "two"
+            | "three"
+    );
+    if determiner {
+        md(&what)
+    } else {
+        format!("the {}", md(&what))
     }
 }
 

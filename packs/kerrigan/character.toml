@@ -16,6 +16,7 @@ y = 31
 [personality]
 done = "All done. Is there a biscuit in this for me?"
 greeting = "Hrmph. Oh, it's you. Good. Hello."
+treat = "A biscuit. At last. My work is appreciated."
 
 [animations.idle]
 sheet = "idle.png"

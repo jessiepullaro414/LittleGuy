@@ -32,6 +32,7 @@ y = 31
 
 [personality]              # optional, flavour text only (never instructions to a model)
 greeting = "Ahoy."         # <= 200 chars each, at most 8 keys
+treat = "A herring? For me?"  # said in the chat when given a `/treat`
 
 [animations.idle]          # REQUIRED
 sheet = "idle.png"         # horizontal strip: frames left to right, no gaps

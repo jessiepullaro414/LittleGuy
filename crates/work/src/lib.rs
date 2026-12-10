@@ -104,6 +104,14 @@ pub enum Action {
         /// Script id.
         script_id: String,
     },
+    /// The user gave the character a treat (`/treat`): celebrate, and say
+    /// the character's own thanks if its pack has a `treat` line.
+    Treat {
+        /// Character pack id.
+        character_id: String,
+        /// How many treats it has had now (1 for the first).
+        count: u64,
+    },
     /// Jobs were added, changed, approved, paused or deleted: ask
     /// `littleguy_jobs::next_wake` again and reset the timer.
     JobsChanged,

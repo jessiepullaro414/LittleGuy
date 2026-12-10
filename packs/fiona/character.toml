@@ -16,6 +16,7 @@ y = 31
 [personality]
 done = "There. Neat and tidy, as it should be."
 greeting = "Oh, hello. Do sit down."
+treat = "How thoughtful. I'll eat it slowly and properly."
 
 [animations.idle]
 sheet = "idle.png"

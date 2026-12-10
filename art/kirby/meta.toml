@@ -11,3 +11,4 @@ ground = { x = 16, y = 31 }
 [personality]
 greeting = "Hi! Hi hi hi! You're back!"
 done = "Done! Was that good? I think that was good."
+treat = "TREAT! Best day ever! You're my favourite person!"

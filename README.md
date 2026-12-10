@@ -71,7 +71,8 @@ release install puts `packs/` next to `little-guy.exe`.
   from folders you list. See [docs/scheduler.md](docs/scheduler.md) and
   [docs/scripts.md](docs/scripts.md).
 - **Rewards**: finishing tasks and writing the journal earn XP; `/xp`,
-  `/achievements`, `/wardrobe` and `/wear party hat`. See
+  `/achievements`, `/wardrobe` and `/wear party hat`, and `/treat` when it
+  did a good job. See
   [docs/gamification.md](docs/gamification.md).
 - **Instructions**: put standing instructions in `AGENTS.md` in the data folder
   (Settings, "Edit instructions..." creates one and opens it in Notepad). See

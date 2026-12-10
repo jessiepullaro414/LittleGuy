@@ -16,6 +16,7 @@ y = 31
 [personality]
 done = "Done! Was that good? I think that was good."
 greeting = "Hi! Hi hi hi! You're back!"
+treat = "TREAT! Best day ever! You're my favourite person!"
 
 [animations.idle]
 sheet = "idle.png"

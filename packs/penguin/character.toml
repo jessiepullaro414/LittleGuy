@@ -15,6 +15,7 @@ y = 31
 
 [personality]
 greeting = "Hello! Shall we waddle through it?"
+treat = "A fish! I'll waddle twice as fast now."
 
 [animations.idle]
 sheet = "idle.png"

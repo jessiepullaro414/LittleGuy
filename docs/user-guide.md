@@ -89,6 +89,8 @@ the backup in its place, so a restore can itself be undone the same way.
   `[scripts] approved_dirs` in `config.toml`, and only after you approve
   that exact file.
 - **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe`, `/wear`.
+- **Treats**: `/treat` (or `/treat a biscuit`) when Little Guy did a good job:
+  it celebrates and thanks you in its own words.
   Tray > Character > Import character (.zip)... adds a character pack.
 
 ## Privacy, in one paragraph

@@ -16,6 +16,7 @@ y = 31
 [personality]
 done = "Done. I'd like a chin scratch now."
 greeting = "Mrrp? I was just resting my eyes."
+treat = "Mrrp. Acceptable. You may continue to serve me."
 
 [animations.idle]
 sheet = "idle.png"

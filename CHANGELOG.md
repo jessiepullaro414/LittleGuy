@@ -6,6 +6,9 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- `/treat` (or `/treat a biscuit`): give the character a treat for a job well
+  done. It celebrates, thanks you in its own words (a new `treat` personality
+  line in every bundled pack) and counts its treats. No XP.
 - Kirby pack (`kirby`, all 12 animations): a tricolour Pembroke Welsh corgi
   with big upright ears, a white blaze, the open grin with the tongue out, a
   teal collar with a daisy tag and a black saddle, drawn from a photo of the

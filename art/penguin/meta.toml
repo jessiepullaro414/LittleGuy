@@ -11,3 +11,4 @@ ground = { x = 16, y = 31 }
 
 [personality]
 greeting = "Hello! Shall we waddle through it?"
+treat = "A fish! I'll waddle twice as fast now."

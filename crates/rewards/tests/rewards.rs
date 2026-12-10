@@ -570,3 +570,59 @@ fn outfit_comes_from_what_the_character_wears() {
     // Worn items with no loaded art are skipped.
     assert!(outfit(&s, "walrus", &[]).unwrap().is_empty());
 }
+
+#[test]
+fn treats_are_counted_per_character_and_celebrated_without_xp() {
+    let s = Store::open_in_memory().unwrap();
+    let now = at(date(2026, 12, 10));
+    let before = littleguy_rewards::progress(&s).unwrap().xp;
+    let r = mine(&s, now, "/treat");
+    assert!(!r.is_error, "{}", r.markdown);
+    assert!(
+        r.markdown.starts_with("*Walrus ") && r.markdown.contains("the treat.*"),
+        "{}",
+        r.markdown
+    );
+    assert!(r.markdown.contains("The first treat!"), "{}", r.markdown);
+    assert_eq!(
+        r.actions,
+        [Action::Treat {
+            character_id: "walrus".into(),
+            count: 1
+        }]
+    );
+    let r = mine(&s, now, "/treat biscuit");
+    assert!(r.markdown.contains(" the biscuit.*"), "{}", r.markdown);
+    assert!(r.markdown.contains("treat number 2"), "{}", r.markdown);
+    let r = mine(&s, now, "/treat   a   warm *herring*");
+    assert!(
+        r.markdown.contains(r" a warm \*herring\*.*"),
+        "{}",
+        r.markdown
+    );
+    // Each character keeps its own count.
+    let tz = TimeZone::UTC;
+    let k = run_command_for(&s, &ctx(&tz, now), "kirby", "/treat").unwrap();
+    assert!(k.markdown.starts_with("*Kirby "), "{}", k.markdown);
+    assert!(k.markdown.contains("The first treat!"), "{}", k.markdown);
+    // Treats are free to give, so they earn no XP.
+    for a in &k.actions {
+        assert!(award_action(&s, WS, a, now, &tz).unwrap().is_empty());
+    }
+    assert_eq!(littleguy_rewards::progress(&s).unwrap().xp, before);
+    // A long treat name is cut short.
+    let r = mine(&s, now, &format!("/treat {}", "x".repeat(200)));
+    assert!(r.markdown.chars().count() < 120, "{}", r.markdown);
+}
+
+#[test]
+fn every_bundled_pack_says_thanks_for_a_treat() {
+    for pack in bundled_packs() {
+        let line = pack.manifest().personality.get("treat");
+        assert!(
+            line.is_some_and(|l| !l.trim().is_empty()),
+            "{} has no treat line",
+            pack.id()
+        );
+    }
+}

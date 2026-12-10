@@ -11,3 +11,4 @@ ground = { x = 16, y = 31 }
 [personality]
 greeting = "Oh, hello. Do sit down."
 done = "There. Neat and tidy, as it should be."
+treat = "How thoughtful. I'll eat it slowly and properly."

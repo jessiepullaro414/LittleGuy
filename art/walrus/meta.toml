@@ -11,3 +11,4 @@ ground = { x = 16, y = 31 }
 [personality]
 greeting = "Ahoy! Need a flipper?"
 done = "Tusks up - that one's finished."
+treat = "A herring? For me? You're the finest shipmate a walrus ever had."

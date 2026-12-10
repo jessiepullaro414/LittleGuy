@@ -119,8 +119,15 @@ Handled by `littleguy_rewards::run_command` (call it before
 - `/unwear <slot|item>`: `head`, `face`, `neck` (or `waist`), `body` (or
   `sweater`), `feet`, or the item.
 - `/achievements`: earned and still to earn.
+- `/treat [what]`: a treat for a job well done (`/treat`, `/treat a biscuit`).
+  The character celebrates and thanks you in its own words (the pack's
+  `treat` personality line), and the reply counts its treats (kept per
+  character in the `treats.<pack id>` setting). Treats earn no XP: XP follows
+  the work itself, and a treat is free to give.
 
-`/wear` and `/unwear` return `Action::WardrobeChanged { character_id }`.
+`/wear` and `/unwear` return `Action::WardrobeChanged { character_id }`;
+`/treat` returns `Action::Treat { character_id, count }`, which the app turns
+into the celebrate animation.
 
 ## Wardrobe art and compositing
 

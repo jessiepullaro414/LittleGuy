@@ -11,3 +11,4 @@ ground = { x = 16, y = 31 }
 [personality]
 greeting = "Mrrp? I was just resting my eyes."
 done = "Done. I'd like a chin scratch now."
+treat = "Mrrp. Acceptable. You may continue to serve me."
