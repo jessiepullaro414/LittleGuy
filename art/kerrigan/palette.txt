@@ -1,0 +1,21 @@
+# Kerrigan palette (black senior mixed-breed dog with tan points): one entry per line,
+# `<char> <#RRGGBB> <name>` or `<char> transparent`. Matched to the owner's dog.
+# Every colour of the dog lives here: change a line, rerun packgen.
+. transparent
+K #121115 outline, nose, nails, pupils, mouth
+B #2a292f black coat
+b #44434d black coat sheen (ear flaps, highlights)
+T #b5733f tan points (eyebrow dots, legs)
+t #8a5631 tan shade
+R #6f4631 rust tint (cheeks, chest sides)
+G #a8a49d grizzled gray muzzle
+g #75726d grizzle shade, muzzle freckles on gray
+C #e2dacb pale cream bib, chest patch, paws, forehead spot
+E #7b4a26 warm brown eyes
+H #ffffff eye highlight, nose shine, thought dots
+n #4d4b55 nose shine
+P #e98a8a tongue, heart
+Y #ffd447 sparks, "!"
+A #5aa9e6 z's, sweat
+L #8a93a6 laptop
+l #c3cad6 laptop light edge

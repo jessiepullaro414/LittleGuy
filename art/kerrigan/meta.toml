@@ -1,0 +1,13 @@
+# Kerrigan - the owner's dog, a black senior mixed breed with tan points. Pack metadata; packgen copies it into character.toml.
+id = "kerrigan"
+name = "Kerrigan"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Hrmph. Oh, it's you. Good. Hello."
+done = "All done. Is there a biscuit in this for me?"

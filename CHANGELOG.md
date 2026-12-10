@@ -79,3 +79,6 @@ Phase 1 foundation, the first phase 2 deliverable, and the start of phase 3.
 - Fiona pack (`fiona`, all 12 animations): a long-haired calico (white front,
   black patch over one eye, orange and black back, big plumy tail) drawn from a
   photo of the owner's cat, original art; preview in `docs/art-preview-fiona.png`.
+- Kerrigan pack (`kerrigan`, all 12 animations): a senior dog, black with tan
+  points, a grizzled freckled muzzle and floppy ears, drawn from a photo of the
+  owner's dog, original art; preview in `docs/art-preview-kerrigan.png`.

@@ -5,7 +5,7 @@ edit run `cargo run -p packgen -- art packs`. To redraw a preview sheet (needs P
 `python tools/preview/preview.py docs/art-preview-franklin.png 6 packs/franklin`. The text format is documented at
 the top of `tools/packgen/src/main.rs`. `docs/art-preview.png` shows every frame
 of the walrus and penguin packs at 6x; `docs/art-preview-franklin.png` and
-`docs/art-preview-fiona.png` show the two cats.
+`docs/art-preview-fiona.png` show the two cats, `docs/art-preview-kerrigan.png` the dog.
 
 All art is original to this project (CC0-1.0), not based on any game or mascot.
 
@@ -172,6 +172,76 @@ Poses in `idle.txt`: `notail`, frame 0 (with tail), `tip_up` and `tip_curl`
 - `drag` shifts up 1, dangles both paws (rows 28-31, swinging), hangs the tail
   straight down on the left with the dark tip at the bottom, wide eyes and an
   "o" mouth.
+
+## Kerrigan (all 12 animations)
+
+Pack id `kerrigan`, display name "Kerrigan": the owner's dog, a sturdy senior
+mixed breed, black with tan points and a grizzled, freckled muzzle. Matched to
+the owner's photo (viewed only, not copied into the project). Palette in
+`art/kerrigan/palette.txt`, one named line per colour.
+
+Matched to the photo:
+
+- Black coat (`B`, sheen `b` on the ear flaps so they separate from the head),
+  outline `K` a shade darker than the coat.
+- Soft folded ears hanging at the sides of the head, not pointed: flaps at
+  x 4-8 and 23-27, rows 5-10.
+- Tan eyebrow dots (`T`) at x 11-12 and 19-20, row 8; a small pale spot (`C`) on
+  the forehead a little left of centre at 13,5.
+- Warm brown eyes (`E`), 3x3 at x 11-13 and 18-20, rows 10-12, with a heavy
+  lid line on row 10 for the calm, half-lidded old-dog look; highlight
+  top-left in both.
+- Grizzled gray muzzle (`G`): a bridge between the eyes from row 11 (x 15-16)
+  widening to x 8-23 by row 17. Big black nose x 14-17 on rows 13 and 15,
+  x 13-18 on row 14, shine `n` at 14,14. Mouth: philtrum x 15-16 on row 16,
+  corners x 13-14 and 17-18 on row 17.
+- Muzzle freckles, black pixels on the gray, mostly on the bridge and the
+  viewer-left side: 14,12; 12,13; 11,15; 10,16; and one on the right at 19,15.
+- Rust tint (`R`) on the cheeks (x 7-9 and 22-24, rows 12-16) and on the chest
+  sides (x 7-8 and 23-24, rows 20-22).
+- Pale cream bib and chest patch (`C`): rows 18-25, a wide ruff under the chin
+  narrowing to a point between the front legs.
+- Tan front legs (x 9-11 and 20-22, rows 23-27) and tan hind feet (x 3-6 and
+  25-28, rows 27-28); grizzled pale paws on rows 28-29, with black nails as
+  separators between the toes on row 29.
+- Tail (not visible in the photo): a medium black tail with a grizzled `g`
+  tip, rising from behind the right hip (x 28-31, rows 15-27).
+
+Structure: the body is drawn symmetric about x 15.5 (columns 2-29), then the
+freckles, forehead spot and tail break the symmetry. The silhouette is wide and
+low with a broad square head, floppy ears and a big snout, so it reads as a
+dog next to the cats. Every frame in the `.txt` files is written out in full
+(no patches), so the markings sit on the same pixels in all frames except
+where a pose moves the whole head.
+
+Anchors: head 16,4, face 16,12, waist 16,24, feet 16,30 (ground 16,31 like the
+other packs). Frames that move the head carry their own anchors (sleep and
+dance: head 7 and 4 rows lower; drag and the celebrate bounce: the whole dog
+higher).
+
+- `idle`: sits, breathes (frame 1), and wags: the tail goes up, out and in.
+- `blink`: lids half down, closed (pale gray line), half again.
+- `shuffle`: each front leg and paw lifts 2 px in turn.
+- `sleep`: lying down like the photo, head resting on the front paws (head 7
+  rows lower), body a low hump behind it, tan hind legs tucked at the sides,
+  eyes shut, z's at the right.
+- `wake`: from the sleep pose, eyes half open, then up 2 px with both ears flung
+  out sideways (rusty insides showing) and an "o" mouth, then the ears flop
+  back down.
+- `think`: head tilted (the viewer-left half of the head drops 1 px), one ear
+  up, eyes rolled up, thought dots at the top left.
+- `work`: tiny laptop (heart sticker) in front, eyes down, paws typing on top.
+- `celebrate`: crouch, a 1-2 px bounce with happy closed eyes (pale arcs), tongue
+  out, tail wagging and sparkles, land.
+- `dance`: play bow, with the head and chest 4 rows lower, the forelegs flat
+  with the elbows out and the tail wagging left and right above the head. Then
+  a pop up with a paw raised.
+- `notify`: one ear up, eyes wide, brows up, a bobbing "!", tail wagging.
+- `error`: ears pinned back as thin, low flaps, worried brows (inner end
+  raised), a frown, the tail tucked low, and a sweat drop at the right ear.
+- `drag`: carried by the scruff (a small pinch at the head top), 2 px up,
+  resigned half-lidded eyes, an "o" mouth, front paws and hind legs dangling
+  and swinging, tail hanging.
 
 ## Anchors
 
