@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/character",
+    "crates/store",
+    "crates/agent",
+    "crates/desktop",
+    "tools/packgen",
+    "prototypes/chat-win32",
+    "prototypes/chat-egui",
+]
+default-members = ["crates/core", "crates/character", "crates/store", "crates/agent", "crates/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+opt-level = "s"

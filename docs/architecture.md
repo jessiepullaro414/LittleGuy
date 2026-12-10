@@ -1,0 +1,108 @@
+# Architecture
+
+Status: phase 1-2. Updated 2026-12-09.
+
+```
+desktop (exe, UI thread)
+  |- character  (packs, player, behaviour: pure, no clock, no I/O except pack loading)
+  |- store      (SQLite)
+  '- core       (config, events, paths, logging, redaction)
+```
+
+Planned, per docs/plan.md: `agent` (model client, tool loop), `tools` (MCP, local
+execution), `policy` (authorisation), `scheduler` (persistent jobs). They will run
+on a tokio runtime on worker threads and talk to the UI thread through bounded
+channels, waking it with `PostMessageW(WM_APP + n)`; cancellation tokens flow
+from the UI to every request.
+
+## UI thread and timing
+
+The sprite is a `WS_EX_LAYERED` popup updated with `UpdateLayeredWindow` from a
+32-bit premultiplied DIB. Fully transparent pixels are not part of the window, so
+clicks fall through them. Pixel art is scaled by a whole number chosen from the
+monitor DPI (about 3x at 100 %), so it stays crisp.
+
+There is no frame loop. After every change the app asks two pure components
+when they next need attention: the animation player (`next_change_ms`, `None`
+for a still frame) and the behaviour engine (`wake_at_ms`, the next idle
+variation or the sleep deadline). One `SetTimer` is set for the earliest; when
+hidden, no timer runs at all. Full-screen detection is driven by a
+`EVENT_SYSTEM_FOREGROUND` WinEvent hook plus one re-check 1.5 s later, not by polling.
+
+App state is a thread-local `RefCell`. Window procedures use `try_borrow_mut`;
+a message that arrives re-entrantly while state is borrowed goes to
+`DefWindowProcW`. Modal loops (the tray menu) run with nothing borrowed.
+
+## Behaviour engine
+
+Layers, highest first: drag > error > notify > celebrate/dance (one-shot) >
+think > work > wake (one-shot) > idle family (idle, blink, shuffle, sleep).
+Time and randomness are injected (ms since start, seeded SplitMix64), so every
+rule is unit-tested deterministically. No model calls drive animation.
+
+## Persistence
+
+`%LOCALAPPDATA%\LittleGuy\littleguy.db`. Migrations are embedded SQL files,
+tracked by `PRAGMA user_version`, one transaction each; a database newer than the
+binary is refused untouched. Settings changed from the tray (character, quiet,
+reduced motion) live in the `settings` table, which stays their source of truth.
+`config.toml` is rewritten only when the user presses Save in the settings
+window (atomically, after `AppConfig::validate`); character, quiet mode and
+reduced motion in the file are left as they were and go to the `settings`
+table through the same code paths as the tray.
+
+## Chat bubble and settings window (`crates/desktop/src/ui`)
+
+Both are drawn with Direct2D (software) and DirectWrite on the UI thread; the
+factories are created on first use (`ui::gfx::shared`), so a session that never
+opens either pays nothing. Each window paints through a DC render target bound
+to the paint DC (`BindDC` on `rcPaint`), which keeps no window-sized buffer
+between paints: measured, two retained HWND targets left about 8 MB of private
+memory behind after the settings window closed, and the chat's left about 3 MB.
+
+- **Chat bubble** (`ui::chat`, painting in `ui::bubble`, Markdown in `ui::md`):
+  a borderless DWM-rounded popup plus a small layered, click-through tail window
+  (`ui::tail`, premultiplied BGRA, mirrored for the top edge or a left lean).
+  `geometry::anchor_bubble` (pure, unit-tested) places it above the sprite with
+  the tail on the bottom edge when there is room, otherwise below with the tail
+  on top; the tail tip points at the sprite's centre, clamped clear of the
+  rounded corners, and the bubble shrinks (to a minimum) when neither side has
+  room. It is re-anchored after a drag, a DPI or work-area change. Input is a
+  native multi-line EDIT (Enter sends, Shift+Enter is a newline). Messages are
+  parsed with pulldown-cmark into a small block model: no HTML is ever rendered,
+  images are shown as their alt text, and a link opens only after a
+  confirmation, and only for http/https. The transcript is in memory only.
+  The theme follows `AppsUseLightTheme`, read each time the bubble opens.
+  No timers run; the streaming append API (`begin_reply`/`append_reply`) is in
+  place for phase 3 but not called yet.
+- **Settings** (`ui::settings`, form model in `ui::form`): opened from the
+  bubble's gear or the tray's "Settings...", one instance. Native EDIT,
+  password EDIT, checkbox and combobox controls sit on drawn rounded fields in
+  a scrolling child window; buttons are owner-drawn native buttons, so Tab,
+  Enter (Save) and Esc (Cancel) work through `IsDialogMessageW`. `ui::form` is
+  pure: it turns `AppConfig` into form values and back, maps
+  `AppConfig::validate` messages to the field to highlight, and plans the
+  Credential Manager work (`SecretOp`) that Save carries out.
+- `little-guy.exe --snapshot <out.png> [--scale <n>]` renders both with their
+  real paint code into offscreen WIC bitmaps (native controls drawn as
+  stand-ins), writes PNGs and exits, without touching the data folder.
+
+## Model chat (`crates/agent`, wired in `crates/desktop/src/app.rs`)
+
+The agent crate owns a tokio runtime on its own worker thread (`AgentHandle`);
+the UI thread never blocks on the network. Sending a message builds the
+request on the UI thread (`build_request`: policy + `AGENTS.md` in one system
+message, as many recent turns as fit, the new message), loads the key from
+Credential Manager into a `Secret`, and queues a `ChatJob`. The worker posts
+`WM_AGENT` to the sprite window only when its event queue goes from empty to
+non-empty; the app drains the whole queue with `try_recv` and turns events
+into panel updates (`UiOp`), applied after the app's borrow is released. If
+the app is mid-borrow at that moment, a 30 ms one-shot timer retries, since no
+new wake would come for a queue that is already non-empty.
+
+Reasoning deltas keep the character in its think state and are not shown;
+the first answer text ends it. Stop cancels the job's token (the socket is
+closed). The conversation is kept in memory for the session; persistence
+comes with workspaces (phase 4). Settings' "Test connection" uses the same
+handle and reports back through `settings::on_test_result`. See ADR 0004 and
+[instructions.md](instructions.md).

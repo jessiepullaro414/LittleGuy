@@ -1,0 +1,100 @@
+# drag: lifted up - flippers up, wide eyes, "o" mouth, feet dangling and swinging (loops)
+@frame_ms 200
+@loop true
+
+@pose held idle:0
+@patch 0 23
+...K
+...K
+...K
+...K
+...K
+@patch 28 23
+K...
+K...
+K...
+K...
+K...
+@patch 0 15
+.KK..
+KDDK.
+KDDK.
+KDDK.
+.KDDK
+..KDK
+...KB
+@patch 27 15
+..KK.
+.KDDK
+.KDDK
+.KDDK
+KDDK.
+KDK..
+BK...
+@patch 9 11
+BKKB
+KWKK
+KKKK
+BKKB
+@patch 19 11
+BKKB
+KWKK
+KKKK
+BKKB
+@patch 14 21
+BKKB
+KPPK
+_KK_
+@shift 0 -2
+# bottom: round belly bottom, feet hang down
+@patch 0 27
+...KKBBBBBBBBBBBBBBBBBBBBBBKK...
+....KKKKKKKKKKKKKKKKKKKKKKKK....
+................................
+................................
+................................
+@patch 8 28
+KDDDK
+KDDDK
+KDDDDK
+.KKKK
+
+@patch 19 28
+KDDDK
+KDDDK
+KDDDDK
+.KKKK
+# feet hang below the body now
+@anchor feet 16 30
+
+# 0
+@frame held
+
+# 1 - feet swing right
+@frame held
+@patch 8 28
+_KDDDK
+_KDDDK
+__KDDDK
+__.KKKK
+@patch 19 28
+_KDDDK
+_KDDDK
+__KDDDK
+__.KKKK
+
+# 2
+@frame held
+
+# 3 - feet swing left
+@frame held
+@patch 7 28
+KDDDK.
+KDDDK.
+KDDDK..
+KKKK...
+@patch 18 28
+KDDDK.
+KDDDK.
+KDDDK..
+KKKK...

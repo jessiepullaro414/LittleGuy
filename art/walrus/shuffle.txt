@@ -1,0 +1,25 @@
+# shuffle: a small step, left foot then right foot (one-shot; the window moves meanwhile)
+@frame_ms 140
+@loop false
+
+# 0 - left foot up, body rises into the step
+@frame idle:0
+@rows 0 26 -1
+@patch 2 29
+KDDDDK
+KKKKKK
+......
+
+# 1 - left foot down
+@frame idle:0
+
+# 2 - right foot up
+@frame idle:0
+@rows 0 26 -1
+@patch 24 29
+KDDDDK
+KKKKKK
+......
+
+# 3 - right foot down
+@frame idle:0

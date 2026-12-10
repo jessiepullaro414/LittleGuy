@@ -1,0 +1,13 @@
+# Maine Coon - a silver tabby Maine Coon cat, matched to the owner's cat. Pack metadata; packgen copies it into character.toml.
+id = "maine-coon"
+name = "Maine Coon"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Mrrp? I was just resting my eyes."
+done = "Done. I'd like a chin scratch now."

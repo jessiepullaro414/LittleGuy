@@ -1,0 +1,100 @@
+# error: ears flatten back, the tail puffs up and stands straight up, worried brows, a frown, a sweat drop
+# runs down (one-shot, holds the last frame)
+@frame_ms 160
+@loop false
+
+@pose uhoh idle:notail
+# ears back: lynx tufts and wisps gone, ears flat out to the sides
+@patch 0 0
+..........
+..........
+..........
+K.........
+.KK.......
+.KIKK.....
+..KIIBKK..
+..KBIIBBKK
+.KBBBBBBBB
+@patch 18 0
+..........
+..........
+..........
+.........K
+.......KK.
+.....KKIK.
+..KKBIIK..
+KKBBIIBK..
+BBBBBBBBK.
+# worried brows
+@patch 6 8
+__KK
+KK__
+@patch 18 8
+KK__
+__KK
+# frown
+@patch 11 16
+MMKKMM
+MKMMKM
+KMMMMK
+# puffed-up tail held straight up like a bottle brush: spiky tip above the
+# ear, behind the head on rows 7-17, in front of the haunch below
+@patch 22 1
+____K_K_K
+___KKSKSKK
+___KSSSSSK
+__KBSSSSBK
+___KBLLBK.
+__KBBLBBBK
+____BLLBBK
+_____LLBBK
+_____SSSDK
+______SSSK
+______LBBK
+______LBBK
+______BBDK
+______SSDK
+______SSSK
+______LBBK
+______LBBK
+_KKBBLLBBK
+KBBBBLLBBK
+_KBDSSSSDK
+KBSSSSSSSK
+_KBBBLLBBK
+KBBBBLLBBK
+_KBBLLBBDK
+KBDSSSSDKK
+_KSSSSSSK
+KBBBLLBBK
+_KBBLLBK
+__KBBBK
+__KKKKK
+@rows 0 25 1
+
+@frame uhoh
+
+@frame uhoh
+@patch 4 1
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@patch 4 3
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@ms 700
+@patch 4 5
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_

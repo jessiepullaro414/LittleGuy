@@ -1,0 +1,21 @@
+# Maine Coon palette: one entry per line, `<char> <#RRGGBB>` or `<char> transparent`.
+# Matched to the owner's silver tabby. Every colour of the cat lives here:
+# change a line, rerun packgen.
+.  transparent
+K  #1c1f25   outline, pupils, mouth, lynx tufts on the ear tips
+S  #2c3038   tabby stripes (black): forehead M, mascara lines, leg bracelets, tail rings
+D  #8e95a0   coat shade: whisker-pad dots, crease between the front legs
+B  #b7bdc6   coat: pale cool silver
+L  #d3d8de   coat light: fur highlights
+C  #e9ecf0   chest ruff / bib and fluffy cheeks
+M  #fbfcfd   muzzle, chin and paws (white)
+W  #ffffff   eye highlight, thought dots, sparkle centres
+F  #c9cfd7   ear furnishings: the long pale wisps fanning sideways out of the ears
+N  #e3a58e   nose (peachy pink)
+I  #eac4c7   inner ear (pale pink)
+E  #b9c45a   eyes: green-gold ring around big dark pupils
+P  #f0a093   toe beans on raised paws, tongue, laptop heart
+Y  #ffd447   sparks, exclamation
+A  #5aa9e6   z's, sweat drop
+G  #8a93a6   laptop
+g  #c3cad6   laptop light edge

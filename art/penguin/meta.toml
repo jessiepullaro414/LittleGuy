@@ -1,0 +1,13 @@
+# Penguin - second character; deliberately partial (idle, blink, think, celebrate)
+# so the "missing animation falls back to idle" path gets exercised.
+id = "penguin"
+name = "Penguin"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Hello! Shall we waddle through it?"

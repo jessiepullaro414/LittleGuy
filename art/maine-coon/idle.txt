@@ -1,0 +1,116 @@
+# idle: slow breathing and a slow tail swish. Frame 0 is THE base pose every other
+# animation starts from (coordinates in docs/art-notes.md, "Maine Coon").
+@frame_ms 450
+@loop true
+
+# base body without the tail (hand drawn); sleep, error and drag start from it
+# and draw their own tail
+@pose notail
+...K....................K.......
+...K....................K.......
+...KK..................KK.......
+F..KIK................KIK..F....
+.F.KIBK..............KBIK.F.....
+F.FKIIBK............KBIIKF.F....
+.FFKIIIBK..........KBIIIKFF.....
+FFKBIIIBBKKKKKKKKKKBBIIIBKFF....
+.KBBBIBBBBSBBSSBBSBBBBIBBBK.....
+.KBBBBBBBBSBBSSBBSBBBBBBBBK.....
+KBLBBBBKKBBSBBBBSBBKKBBBBLBK....
+KBBBBBEWKEBBBBBBBBEWKEBBBBBK....
+KBBBBBEKKEBBBBBBBBEKKEBBBBBK....
+KBBBBBEKKEBBBBBBBBEKKEBBBBBK....
+KBBBBSBEEBBBMMMMBBBEEBSBBBBK....
+KBBBSBBBBBBMMNNMMBBBBBBSBBBK....
+KBBSBBBBBDMKMKKMKMDBBBBBSBBK....
+KCBBBBBBMDMMKMMKMMDMBBBBBBCK....
+CKCBBBBBBBMMMMMMMMBBBBBBBCKC....
+KCCKBBBBBBMMMMMMMMBBBBBBKCCK....
+.KCCCBBBBCMMMMMMMMCBBBBCCCK.....
+KCCLCCCCCCCCCCCCCCCCCCCCLCCK....
+.KCCCLCCCCCLCCCCLCCCCCLCCCK.....
+..KCCCLCCCCCLCCLCCCCCLCCCK......
+..KBCCCCCCCCCCCCCCCCCCCCBK......
+.KBBBCCCCLCCCCCCCCLCCCCBBBK.....
+.KBSBKBBBBBKCCCCKBBBBBKBSBK.....
+.KBBSKSSSBBKCDDCKBBSSSKSBBK.....
+.KBBBKBBBSSKCDDCKSSBBBKBBBK.....
+.KBSKMMMMMMMKDDKMMMMMMMKSBK.....
+..KKMMKMMKMMMKKMMMKMMKMMKK......
+...KKKKKKKKKKKKKKKKKKKKKK.......
+@anchor head 14 7
+@anchor face 14 14
+@anchor waist 14 26
+@anchor feet 14 30
+
+# 0 - base pose: the body plus the big ringed tail, curling up behind the right
+# cheek (rows 7-17) and wrapping round the front of the right haunch (rows 18-31)
+@frame notail
+@patch 19 7
+_________KK
+________KSSK
+________KSSSK
+_________SSDK
+_________BBLK
+_________BLBK
+_________BLLK
+_________SSBK
+_________SSSK
+_________BLBK
+_________LLBK
+____KKBBBLLBK
+___KBBDSSSBBK
+____KBBBDSSSK
+___KBBBBBLLBK
+__KBBBBBLLBBK
+___KBBBBLLBK.
+__KBDSSSBBBBK
+__KBBBDSSSBK.
+_KBBBBBBLLBK
+__KBBBBLLBK
+_KBDSSSBBBK
+_KBBBDSSSK
+__KBBBBBK
+___KKKKK
+
+# tail swish: the tip rises one pixel, then flicks out to the right
+@pose tail_up 0
+@patch 27 6
+_KK_
+KSSK
+KSSSK
+KSSSK
+@pose tail_lean 0
+@patch 27 7
+_..KK
+_KKSK
+_KSSK
+
+# a front leg lifted away (for raised-paw poses): chest fur where it stood
+@pose noleg_l 0
+@patch 5 26
+KCCCCLCCC
+KCLCCCCCC
+KBCCCCCLC
+KBBLCCCCC
+KBBCCCCCK
+KKKKKKKKK
+@pose noleg_r 0
+@patch 14 26
+CCCLCC
+CCCCCCL
+CLCCCC
+CCCCCL
+KCCCCCK
+KKKKKKKK
+
+# 1 - breathe in, tail tip up
+@frame tail_up
+@rows 0 25 -1
+
+# 2 - rest, tail tip flicks out
+@frame tail_lean
+
+# 3 - breathe out, tail back upright
+@frame 0
+@rows 0 25 1

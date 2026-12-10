@@ -1,0 +1,37 @@
+# wake: sleepy eyes, half open, wide awake with a little stretch, back to normal (one-shot)
+@frame_ms 220
+@loop false
+
+@frame sleep:asleep
+@ms 300
+
+@frame idle:0
+@patch 9 12
+BBBB
+KKKK
+BKKB
+@patch 19 12
+BBBB
+KKKK
+BKKB
+
+# wide awake, stretched up
+@frame idle:0
+@ms 420
+@patch 9 11
+BKKB
+KWKK
+KKKK
+BKKB
+@patch 19 11
+BKKB
+KWKK
+KKKK
+BKKB
+@patch 14 21
+BKKB
+KPPK
+_KK_
+@rows 0 26 -1
+
+@frame idle:0

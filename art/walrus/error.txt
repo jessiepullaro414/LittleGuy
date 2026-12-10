@@ -1,0 +1,42 @@
+# error: worried brows, wobbly mouth, a sweat drop runs down (one-shot, holds the last frame)
+@frame_ms 160
+@loop false
+
+@pose uhoh idle:0
+@patch 9 9
+___KK
+_KK__
+@patch 18 9
+KK___
+__KK_
+@patch 14 21
+BKKB
+KBBK
+@rows 0 26 1
+
+@frame uhoh
+
+@frame uhoh
+@patch 26 6
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@patch 26 8
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@ms 700
+@patch 26 10
+__A__
+_AAA_
+AWAAA
+AAAAA
+_AAA_

@@ -1,0 +1,85 @@
+# work: typing on a tiny laptop, eyes on the screen (loops)
+@frame_ms 160
+@loop true
+
+@pose desk idle:0
+# side flippers off
+@patch 0 23
+...K
+...K
+...K
+...K
+...K
+@patch 28 23
+K...
+K...
+K...
+K...
+K...
+# eyes down at the screen
+@patch 9 12
+BBBB
+BWKB
+BKKB
+@patch 19 12
+BBBB
+BWKB
+BKKB
+# focused little mouth
+@patch 14 21
+BBBB
+BKKB
+# laptop lid, seen from behind (heart sticker), standing on the floor
+@patch 10 24
+KKKKKKKKKKKK
+KggggggggggK
+KGGPPGGPPGGK
+KGGPPPPPPGGK
+KGGGPPPPGGGK
+KGGGGPPGGGGK
+KGGGGGGGGGGK
+KKKKKKKKKKKK
+
+# 0 - left flipper down on the keys, right flipper up
+@frame desk
+@patch 3 22
+.KKKKK...
+KBBBBBKK.
+KDBBBBBBK
+.KKKKKKK.
+@patch 22 19
+.KKKK..
+KBBBBK.
+KBBBBBK
+.KBBBDK
+..KKKK.
+
+# 1 - both down
+@frame desk
+@patch 3 22
+.KKKKK...
+KBBBBBKK.
+KDBBBBBBK
+.KKKKKKK.
+@patch 20 22
+...KKKKK.
+.KKBBBBBK
+KBBBBBBDK
+.KKKKKKK.
+
+# 2 - right down, left up
+@frame desk
+@patch 20 22
+...KKKKK.
+.KKBBBBBK
+KBBBBBBDK
+.KKKKKKK.
+@patch 3 19
+..KKKK.
+.KBBBBK
+KBBBBBK
+KDBBBK.
+.KKKK..
+
+# 3 - both down
+@frame 1

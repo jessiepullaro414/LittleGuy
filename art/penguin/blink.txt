@@ -1,0 +1,33 @@
+# blink (one-shot)
+@frame_ms 70
+@loop false
+
+# 0 - half closed
+@frame idle:0
+@patch 9 12
+WWWW
+KKKK
+KKKK
+WKKW
+@patch 19 12
+WWWW
+KKKK
+KKKK
+WKKW
+
+# 1 - closed
+@frame idle:0
+@ms 110
+@patch 9 12
+WWWW
+WWWW
+KKKK
+WWWW
+@patch 19 12
+WWWW
+WWWW
+KKKK
+WWWW
+
+# 2 - half open
+@frame 0

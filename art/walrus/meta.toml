@@ -1,0 +1,13 @@
+# Walrus - the default Little Guy. Pack metadata; packgen copies it into character.toml.
+id = "walrus"
+name = "Walrus"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Ahoy! Need a flipper?"
+done = "Tusks up - that one's finished."

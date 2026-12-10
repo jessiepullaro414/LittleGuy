@@ -1,0 +1,99 @@
+# celebrate: crouch, hop with flippers up and sparkles, land (one-shot)
+@frame_ms 140
+@loop false
+
+@pose cheer idle:0
+# side flippers off ...
+@patch 3 18
+..K
+..K
+..K
+..K
+..K
+..K
+..K
+@patch 26 18
+K..
+K..
+K..
+K..
+K..
+K..
+K..
+# ... and raised
+@patch 2 10
+.K...
+KNK..
+KNNK.
+KNNK.
+.KNNK
+.KNNK
+..KNK
+...KK
+@patch 25 10
+...K.
+..KNK
+.KNNK
+.KNNK
+KNNK.
+KNNK.
+KNK..
+KK...
+# happy eyes, open beak
+@patch 9 12
+WWWW
+WKKW
+KWWK
+WWWW
+@patch 19 12
+WWWW
+WKKW
+KWWK
+WWWW
+@patch 14 15
+OOOO
+oPPo
+WooW
+
+# 0 - crouch
+@frame idle:0
+@rows 0 26 1
+@patch 9 13
+WWWW
+WKKW
+KWWK
+WWWW
+@patch 19 13
+WWWW
+WKKW
+KWWK
+WWWW
+
+# 1 - hop
+@frame cheer
+@shift 0 -3
+
+# 2 - top of the hop, sparkles
+@frame cheer
+@ms 220
+@shift 0 -4
+@patch 1 3
+_Y_
+YWY
+_Y_
+@patch 28 1
+_Y_
+YWY
+_Y_
+@patch 5 0
+Y
+
+# 3 - land, still cheering
+@frame cheer
+@ms 400
+@patch 1 7
+_Y_
+YWY
+_Y_
+@patch 29 6
+Y

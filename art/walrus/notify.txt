@@ -1,0 +1,70 @@
+# notify: waves a flipper with a "!" over its head (loops)
+@frame_ms 220
+@loop true
+
+@pose hey idle:0
+@patch 28 23
+K...
+K...
+K...
+K...
+K...
+@patch 14 21
+KKKK
+KPPK
+@patch 4 0
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK
+KKKK
+
+# 0 - flipper up
+@frame hey
+@patch 27 15
+..KK.
+.KDDK
+.KDDK
+.KDDK
+KDDK.
+KDK..
+BK...
+
+# 1 - flipper straight up, over the cheek edge
+@frame hey
+@patch 26 13
+_KK_
+KDDK
+KDDK
+KDDK
+KDDK
+KDDK
+KDDK
+_KDK
+_BKK
+
+# 2 - flipper up, "!" bobs
+@frame 0
+@patch 4 0
+....
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK
+KKKK
+
+# 3 - tipped in, "!" bobs
+@frame 1
+@patch 4 0
+....
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK
+KKKK

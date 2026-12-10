@@ -1,0 +1,47 @@
+# dance: one flipper up, sway and bob, then the other side (loops)
+@frame_ms 230
+@loop true
+
+@pose groove idle:0
+# left side flipper off and raised; right one stays down
+@patch 0 23
+...K
+...K
+...K
+...K
+...K
+@patch 0 15
+.KK..
+KDDK.
+KDDK.
+KDDK.
+.KDDK
+..KDK
+...KB
+@patch 9 12
+BKKB
+KBBK
+BBBB
+@patch 19 12
+BKKB
+KBBK
+BBBB
+@patch 14 21
+KKKK
+KPPK
+
+@frame groove
+@shift -1 0
+
+@frame groove
+@shift -1 0
+@rows 0 26 1
+
+@frame groove
+@flip
+@shift 1 0
+
+@frame groove
+@flip
+@shift 1 0
+@rows 0 26 1

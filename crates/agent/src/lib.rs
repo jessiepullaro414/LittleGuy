@@ -1,0 +1,38 @@
+//! Little Guy model layer: an OpenAI-compatible chat client with streaming,
+//! cancellation, typed errors, context budgeting, a connection test, and a
+//! blocking-friendly facade ([`AgentHandle`]) for the Win32 UI thread.
+//!
+//! No UI and no tool execution here (tools arrive in phase 5). Never retries
+//! automatically and never falls back to another provider.
+
+mod budget;
+mod client;
+mod error;
+mod handle;
+mod policy;
+mod sse;
+
+pub use budget::{
+    build_request, estimate_tokens, ChatMessage, Request, Role, Turn, TurnId, PER_MESSAGE_OVERHEAD,
+    REPLY_PRIMING,
+};
+pub use client::{Client, ClientOptions, ConnectionReport, Sink};
+pub use error::{classify_status, AgentError, BudgetError, TimeoutKind};
+pub use handle::{AgentEvent, AgentHandle, ChatJob, JobId, MAX_CONCURRENT_JOBS, QUEUE_CAP};
+pub use policy::{compose_system, SYSTEM_POLICY};
+pub use sse::{Delta, SseParser, StreamDecoder, Usage};
+pub use tokio_util::sync::CancellationToken;
+
+use littleguy_core::config::ModelProfile;
+use littleguy_core::Secret;
+
+/// Test a profile: model list, then a tiny fixed completion. See [`ConnectionReport`].
+pub async fn test_connection(
+    profile: &ModelProfile,
+    key: Option<Secret>,
+) -> Result<ConnectionReport, AgentError> {
+    let client = Client::new(profile, key)?;
+    client
+        .test_connection(profile, &CancellationToken::new())
+        .await
+}

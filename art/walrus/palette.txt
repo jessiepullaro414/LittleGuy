@@ -1,0 +1,14 @@
+# Walrus palette: one entry per line, `<char> <#RRGGBB>` or `<char> transparent`.
+.  transparent
+K  #2a1912   outline, eyes, nose
+D  #7a4a2e   shadow brown, whisker dots, flipper
+B  #a0663f   body brown
+L  #c98e5e   belly / head highlight tan
+C  #f4dfb8   cream muzzle
+W  #fffaf0   tusks, eye highlight
+w  #d9cdb8   tusk shade
+P  #ee8f80   cheeks, tongue
+Y  #ffd447   sparks, exclamation
+A  #5aa9e6   z's, sweat drop
+G  #8a93a6   laptop
+g  #c3cad6   laptop light edge

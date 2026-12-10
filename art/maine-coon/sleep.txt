@@ -1,0 +1,88 @@
+# sleep: curled up as a loaf - head sunk into the ruff, paws tucked, tail wrapped
+# round the front, eyes shut, z's drifting up (loops)
+@frame_ms 650
+@loop true
+
+@pose asleep idle:notail
+# eyes shut (a little downward curve)
+@patch 6 10
+BBBB
+BBBB
+BBBB
+KBBK
+BKKB
+@patch 18 10
+BBBB
+BBBB
+BBBB
+KBBK
+BKKB
+# head sinks 3 px into the shoulders
+@rows 0 25 3
+# the shift repeats row 0 (the tuft tips) into rows 0-2: clear them
+@patch 0 0
+................................
+................................
+................................
+# the bushy ringed tail comes round from behind on the right and wraps across
+# the front under the tucked paws, dark tip curling up on the left
+@patch 0 20
+_________________________KKK
+________________________KBBLK
+_______________________KBBLLBK
+_______________________KDSSSBK
+______________________KBBBDSSK
+_____KKKKK____KKKKK___KBBBBLLK
+.KK_KMMMMMK__KMMMMMK__KBBBBLLBK
+KSSKKMKMKMKKKKMKMKMKKKBBBBBLLBK
+KSSKBBLLBBBDSSBBBLLBBDSSBBBLBBK
+KSSBBBBBBBSSBBBBBBBSSBBBBBBBBK.
+.KSBBBLLBBBBDSBBBLLBBBBDSBBBBK..
+..KKKKKKKKKKKKKKKKKKKKKKKKKKKK..
+@anchor waist 14 27
+
+# 0
+@frame asleep
+@patch 25 6
+AAAA
+__A_
+_A__
+AAAA
+
+# 1 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 26 5
+AAAA
+__A_
+_A__
+AAAA
+
+# 2
+@frame asleep
+@patch 26 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 25 6
+AAAA
+__A_
+_A__
+AAAA
+
+# 3 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 27 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 26 5
+AAAA
+__A_
+_A__
+AAAA

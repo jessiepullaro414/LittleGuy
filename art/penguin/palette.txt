@@ -1,0 +1,11 @@
+# Penguin palette: `<char> <#RRGGBB>` or `<char> transparent`.
+.  transparent
+K  #1b1d2a   outline, eyes
+N  #2f3447   back and head (blue-black)
+n  #4d5672   head sheen
+W  #ffffff   face, belly, eye highlight, thought dots
+w  #d5dbe8   belly shade
+O  #f59a2c   beak, feet
+o  #c8681a   beak shade
+P  #f2939a   cheeks, inside the beak
+Y  #ffd447   sparkles

@@ -1,0 +1,13 @@
+/target
+*.db
+*.db-wal
+*.db-shm
+/local/
+# local runs and secrets never belong here
+*.log
+logs/
+.env
+.env.*
+/config.toml
+/AGENTS.md
+/x-*.png

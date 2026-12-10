@@ -1,0 +1,57 @@
+# think: eyes up, "..." appears over the head (loops)
+@frame_ms 380
+@loop true
+
+@pose ponder idle:0
+@patch 9 11
+WKKW
+KWKK
+KKKK
+WKKW
+WWWW
+@patch 19 11
+WKKW
+KWKK
+KKKK
+WKKW
+WWWW
+
+@frame ponder
+@patch 8 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@patch 8 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 14 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 600
+@patch 8 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 14 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 20 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 300

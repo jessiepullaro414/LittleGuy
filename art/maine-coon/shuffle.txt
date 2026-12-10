@@ -1,0 +1,28 @@
+# shuffle: a small step, left paw then right paw (one-shot; the window moves meanwhile)
+@frame_ms 140
+@loop false
+
+# 0 - left paw lifted, body rises into the step
+@frame idle:0
+@rows 0 28 -1
+@patch 3 28
+_KMMMMMMMK
+KMMKMMKMMM
+KKKKKKKKKK
+_.........
+
+# 1 - left paw down
+@frame idle:0
+
+# 2 - right paw lifted
+@frame idle:0
+@rows 0 28 -1
+# (the paw's outer half stays behind the tail)
+@patch 15 28
+KMMMM
+MMMKM
+KKKKKK
+.......
+
+# 3 - right paw down
+@frame idle:0

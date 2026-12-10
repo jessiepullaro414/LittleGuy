@@ -1,0 +1,534 @@
+//! `little-guy.exe --snapshot <out.png> [--scale <px per DIP>]`: draw the chat
+//! bubble and the settings window with their real paint code into offscreen
+//! WIC bitmaps, save PNGs next to `<out>`, and exit. No window is created, no
+//! data folder or Credential Manager entry is touched; it exists to check the
+//! look. Native controls (the input, fields, checkboxes, buttons) are drawn as
+//! stand-ins with the same geometry.
+//!
+//! Files: `<out>-chat-bottom.png` (walrus below, tail on the bottom edge),
+//! `<out>-chat-top.png` (walrus above, tail on top), `<out>-chat-dark.png`,
+//! `<out>-settings-light.png` (real size, scrolled to the top),
+//! `<out>-settings-light-full.png` and `<out>-settings-dark-full.png` (all
+//! content), `<out>-settings-error.png` (a Save error) and
+//! `<out>-settings-warning.png` (config.toml failed to load).
+
+use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
+use super::form::{CompanionForm, Form};
+use super::gfx::{col, rect, Gfx, Theme};
+use super::settings::{self, Banner, BannerKind};
+use super::tail;
+use crate::geometry::{self, Corner, Rect};
+use littleguy_core::config::{AppConfig, McpServer, McpTransport};
+use std::mem::ManuallyDrop;
+use windows::core::{Interface, Result, HSTRING};
+use windows::Win32::Foundation::GENERIC_WRITE;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    COINIT_DISABLE_OLE1DDE,
+};
+use windows_numerics::Matrix3x2;
+
+const TRANSCRIPT: &[(bool, &str)] = &[
+    (true, "Can you check why the nightly Jira sync failed?"),
+    (
+        false,
+        "I looked at the last **three** runs of the *nightly sync* job.\n\n\
+         ### What failed\n\
+         1. The `jira-export` step timed out after `300 s`.\n\
+         2. The retry hit HTTP `429 Too Many Requests`.\n\n\
+         > The 429 means the gateway is rate-limiting us.\n\n\
+         A safer retry, with backoff:\n\n\
+         ```rust\nfor attempt in 0..5 {\n    match export().await {\n        Err(e) if e.is_rate_limit() => sleep(backoff(attempt)).await,\n        other => return other,\n    }\n}\n```\n\n\
+         Details are in the [run log](https://example.invalid/runs/4821).",
+    ),
+    (true, "Thanks - remind me to raise the limit with the gateway team tomorrow"),
+    (
+        false,
+        "Saved to your inbox. I'm not connected to a model yet - AI chat comes in phase 3.",
+    ),
+];
+
+fn wic() -> Result<IWICImagingFactory> {
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+}
+
+fn save_png(wic: &IWICImagingFactory, src: &IWICBitmapSource, path: &str) -> Result<()> {
+    unsafe {
+        let stream = wic.CreateStream()?;
+        stream.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0)?;
+        let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
+        let mut frame = None;
+        enc.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+        let frame = frame.ok_or_else(windows::core::Error::empty)?;
+        frame.Initialize(None)?;
+        frame.WriteSource(src, std::ptr::null())?;
+        frame.Commit()?;
+        enc.Commit()
+    }
+}
+
+/// An offscreen canvas `w` x `h` px drawn in DIPs at `scale`.
+struct Canvas {
+    wic: IWICImagingFactory,
+    bmp: IWICBitmap,
+    rt: ID2D1RenderTarget,
+    brush: ID2D1SolidColorBrush,
+    scale: f32,
+}
+
+impl Canvas {
+    fn new(g: &Gfx, w: u32, h: u32, scale: f32) -> Result<Self> {
+        unsafe {
+            let wic = wic()?;
+            let bmp =
+                wic.CreateBitmap(w, h, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
+            let props = D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0 * scale,
+                dpiY: 96.0 * scale,
+                ..Default::default()
+            };
+            let rt = g.d2d.CreateWicBitmapRenderTarget(&bmp, &props)?;
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let brush = rt.CreateSolidColorBrush(&col(0, 1.0), None)?;
+            Ok(Canvas {
+                wic,
+                bmp,
+                rt,
+                brush,
+                scale,
+            })
+        }
+    }
+
+    fn save(&self, path: &str) -> Result<()> {
+        save_png(&self.wic, &self.bmp.cast()?, path)
+    }
+
+    /// A bitmap from premultiplied BGRA pixels, sized in px.
+    fn bitmap(&self, px: &[u32], w: i32, h: i32) -> Result<ID2D1Bitmap> {
+        unsafe {
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: 96.0 * self.scale,
+                dpiY: 96.0 * self.scale,
+            };
+            self.rt.CreateBitmap(
+                D2D_SIZE_U {
+                    width: w as u32,
+                    height: h as u32,
+                },
+                Some(px.as_ptr() as *const _),
+                (w * 4) as u32,
+                &props,
+            )
+        }
+    }
+
+    /// Draw a px-sized bitmap with its top-left at (x, y) px.
+    fn blit(&self, b: &ID2D1Bitmap, x: i32, y: i32, w: i32, h: i32) {
+        let s = self.scale;
+        let (x, y) = (x as f32 / s, y as f32 / s);
+        unsafe {
+            self.rt.DrawBitmap(
+                b,
+                Some(&rect(x, y, x + w as f32 / s, y + h as f32 / s)),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                None,
+            );
+        }
+    }
+
+    /// A stand-in for DWM's shadow (the real one comes from DWM).
+    fn shadow(&self, theme: &Theme, r: D2D_RECT_F) {
+        if theme.tail_shadow <= 0.0 {
+            return;
+        }
+        unsafe {
+            for i in 0..10 {
+                let grow = i as f32 * 1.6;
+                self.brush.SetColor(&col(0x000000, 0.022));
+                let rr = rect(
+                    r.left - grow,
+                    r.top - grow * 0.6 + 3.0,
+                    r.right + grow,
+                    r.bottom + grow + 3.0,
+                );
+                self.rt.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: rr,
+                        radiusX: bubble::DWM_RADIUS + grow,
+                        radiusY: bubble::DWM_RADIUS + grow,
+                    },
+                    &self.brush,
+                );
+            }
+        }
+    }
+
+    /// Clip to the DWM-rounded window at `r` (DIP), run `paint`, then draw
+    /// DWM's 1 px border.
+    fn window(&self, g: &Gfx, theme: &Theme, r: D2D_RECT_F, paint: impl FnOnce()) -> Result<()> {
+        unsafe {
+            let panel = D2D1_ROUNDED_RECT {
+                rect: r,
+                radiusX: bubble::DWM_RADIUS,
+                radiusY: bubble::DWM_RADIUS,
+            };
+            let geom = g.d2d.CreateRoundedRectangleGeometry(&panel)?;
+            let layer = self.rt.CreateLayer(None)?;
+            let params = D2D1_LAYER_PARAMETERS {
+                contentBounds: rect(-1e6, -1e6, 1e6, 1e6),
+                geometricMask: ManuallyDrop::new(Some(geom.cast()?)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                opacityBrush: ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS_NONE,
+            };
+            self.rt.PushLayer(&params, &layer);
+            paint();
+            self.rt.PopLayer();
+            drop(ManuallyDrop::into_inner(params.geometricMask));
+            let px = 1.0 / self.scale;
+            self.brush.SetColor(&col(theme.border, 1.0));
+            let inner = D2D1_ROUNDED_RECT {
+                rect: rect(
+                    r.left + px / 2.0,
+                    r.top + px / 2.0,
+                    r.right - px / 2.0,
+                    r.bottom - px / 2.0,
+                ),
+                radiusX: bubble::DWM_RADIUS - px / 2.0,
+                radiusY: bubble::DWM_RADIUS - px / 2.0,
+            };
+            self.rt.DrawRoundedRectangle(&inner, &self.brush, px, None);
+            Ok(())
+        }
+    }
+}
+
+/// The walrus's idle frame as premultiplied pixels, if the bundled pack is found.
+fn walrus(scale: u32) -> Option<(Vec<u32>, i32, i32)> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(d) = std::env::var_os("LITTLEGUY_PACKS") {
+        dirs.push(d.into());
+    }
+    let mut dir = std::env::current_exe()
+        .ok()?
+        .parent()
+        .map(|p| p.to_path_buf());
+    for _ in 0..4 {
+        let Some(d) = dir else { break };
+        dirs.push(d.join("packs"));
+        dir = d.parent().map(|p| p.to_path_buf());
+    }
+    let pack = dirs
+        .iter()
+        .map(|d| d.join("walrus"))
+        .find(|d| d.join("character.toml").is_file())
+        .and_then(|d| littleguy_character::CharacterPack::load(&d).ok())?;
+    let f = &pack
+        .animation(littleguy_character::AnimationName::Idle)
+        .frames[0];
+    let (w, h) = (f.width * scale, f.height * scale);
+    let mut px = vec![0u32; (w * h) as usize];
+    crate::render::blit_scaled(&f.rgba, f.width, f.height, scale, false, &mut px);
+    Some((px, w as i32, h as i32))
+}
+
+fn transcript(g: &Gfx) -> Result<Vec<Msg>> {
+    let mut msgs = Vec::new();
+    for (user, text) in TRANSCRIPT {
+        let mut m = Msg::new(*user, text.to_string());
+        g.build(&mut m)?;
+        msgs.push(m);
+    }
+    Ok(msgs)
+}
+
+/// One chat picture: the walrus in `corner` of a pretend work area, the bubble
+/// anchored to it by `geometry::anchor_bubble`, with its tail.
+fn chat(g: &Gfx, theme: &Theme, corner: Corner, scale: f32, path: &str) -> Result<()> {
+    let dpi = (96.0 * scale).round() as u32;
+    let labels = ChatLabels::new(g)?;
+    let mut msgs = transcript(g)?;
+    let content_h = bubble::stack(&mut msgs);
+    let pscale = geometry::pixel_scale(dpi, 0);
+    let (sprite_px, sw, sh) =
+        walrus(pscale).unwrap_or((Vec::new(), 32 * pscale as i32, 32 * pscale as i32));
+    let (pw, ph, min_h) = super::chat::panel_size(dpi);
+    let tail_size = tail::size_px(scale);
+    let gap = (super::chat::GAP * scale).round() as i32;
+    let margin = (28.0 * scale).round() as i32;
+    let work = Rect::new(margin, margin, pw + sw, ph + tail_size.height + gap + sh);
+    let (sx, sy) = geometry::corner_position(corner, sw, sh, work);
+    let sprite = Rect::new(sx, sy, sw, sh);
+    let p = geometry::anchor_bubble(sprite, pw, ph, min_h, work, gap, tail_size);
+    let (cw, ch) = (work.right + margin, work.bottom + margin);
+    let c = Canvas::new(g, cw as u32, ch as u32, scale)?;
+    let s = scale;
+    let panel = rect(
+        p.x as f32 / s,
+        p.y as f32 / s,
+        (p.x + pw) as f32 / s,
+        (p.y + p.h) as f32 / s,
+    );
+    let (vw, vh) = (panel.right - panel.left, panel.bottom - panel.top);
+    let list = bubble::geo(vw, vh, bubble::PILL_MIN_H).list;
+    let view_h = list.bottom - list.top;
+    unsafe {
+        c.rt.BeginDraw();
+        c.rt.Clear(Some(&col(theme.desk, 1.0)));
+        c.shadow(theme, panel);
+        let res = Res::new(&c.rt, theme, 1)?;
+        c.window(g, theme, panel, || {
+            c.rt.SetTransform(&Matrix3x2::translation(panel.left, panel.top));
+            let view = View {
+                w: vw,
+                h: vh,
+                pill_h: bubble::PILL_MIN_H,
+                msgs: &msgs,
+                content_h,
+                scroll: (content_h - view_h).max(0.0) * 0.62,
+                hover: Hit::None,
+                streaming: false,
+                input_empty: true,
+                input_focus: true,
+                copied: None,
+                thumb_drag: false,
+                draw_hint: true,
+                theme,
+                labels: &labels,
+                clip: None,
+                sel: None,
+            };
+            bubble::paint(&c.rt, g, &res, &view);
+            c.rt.SetTransform(&Matrix3x2::identity());
+        })?;
+        let t = tail::render(
+            scale,
+            theme.panel,
+            theme.border,
+            theme.tail_shadow,
+            p.tail_edge,
+            p.tail_leans_right,
+        );
+        let tb = c.bitmap(&t.pixels, t.width, t.height)?;
+        let (tx, ty) = t.origin(
+            p.tail_edge,
+            (p.x, p.y, p.x + pw, p.y + p.h),
+            p.tail_offset_from_left,
+        );
+        c.blit(&tb, tx, ty, t.width, t.height);
+        if !sprite_px.is_empty() {
+            let wb = c.bitmap(&sprite_px, sw, sh)?;
+            c.blit(&wb, sx, sy, sw, sh);
+        }
+        c.rt.EndDraw(None, None)?;
+    }
+    c.save(path)
+}
+
+fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
+    let mut cfg = AppConfig::parse(include_str!("../../../../config.example.toml"))
+        .expect("example config parses");
+    cfg.models[0].base_url = "https://gateway.example.invalid/v1".into();
+    cfg.models[0].model = "example-model".into();
+    cfg.mcp_servers[0].url = Some("https://jira-mcp.example.invalid".into());
+    cfg.mcp_servers.push(McpServer {
+        id: "github".into(),
+        transport: McpTransport::Stdio,
+        url: None,
+        command: Some(vec![
+            "C:\\Tools\\github-mcp-server.exe".into(),
+            "stdio".into(),
+        ]),
+        enabled: true,
+        credential_ref: None,
+    });
+    let companion = CompanionForm {
+        characters: vec![
+            ("walrus".into(), "Walrus".into()),
+            ("penguin".into(), "Penguin".into()),
+        ],
+        character: 0,
+        quiet: theme_dark,
+        reduced_motion: false,
+        always_on_top: true,
+        hide_in_fullscreen: true,
+    };
+    // The model's key is stored, the Jira token is not.
+    let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);
+    (cfg, form)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_shot(
+    g: &Gfx,
+    theme: &Theme,
+    form: &Form,
+    banner: Option<&Banner>,
+    error: Option<settings::Ctl>,
+    full: bool,
+    scale: f32,
+    path: &str,
+) -> Result<()> {
+    let layout = settings::build_layout(g, form)?;
+    let title = g.layout("Settings", &g.title_fmt, 300.0)?;
+    let bspace = banner.map_or(0.0, |b| b.h + 8.0);
+    let h = if full {
+        52.0 + bspace + layout.height + 64.0
+    } else {
+        settings::MAX_H
+    };
+    let m = 28.0;
+    let c = Canvas::new(
+        g,
+        ((settings::W + 2.0 * m) * scale).round() as u32,
+        ((h + 2.0 * m) * scale).round() as u32,
+        scale,
+    )?;
+    let v = settings::View {
+        g,
+        theme,
+        form,
+        layout: &layout,
+        title: &title,
+        banner,
+        w: settings::W,
+        h,
+        scroll: 0.0,
+        hover_close: false,
+        focus: None,
+        error,
+        stand_ins: true,
+    };
+    let win = rect(m, m, m + settings::W, m + h);
+    unsafe {
+        c.rt.BeginDraw();
+        c.rt.Clear(Some(&col(theme.desk, 1.0)));
+        c.shadow(theme, win);
+        c.window(g, theme, win, || {
+            c.rt.SetTransform(&Matrix3x2::translation(m, m));
+            settings::paint_outer(&c.rt, &c.brush, &v);
+            let top = 52.0 + bspace;
+            c.rt.PushAxisAlignedClip(
+                &rect(0.0, top, settings::W, h - 64.0),
+                D2D1_ANTIALIAS_MODE_ALIASED,
+            );
+            c.rt.SetTransform(&Matrix3x2::translation(m, m + top));
+            settings::paint_body(&c.rt, &c.brush, &v);
+            c.rt.SetTransform(&Matrix3x2::translation(m, m));
+            c.rt.PopAxisAlignedClip();
+            c.rt.SetTransform(&Matrix3x2::identity());
+        })?;
+        c.rt.EndDraw(None, None)?;
+    }
+    c.save(path)
+}
+
+/// Render every snapshot. `out` names the files (see the module docs).
+pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    }
+    let base = out.strip_suffix(".png").unwrap_or(out).to_string();
+    let g = super::gfx::shared()?;
+    let (light, dark) = (Theme::light(), Theme::dark());
+    let mut written = Vec::new();
+    let mut file = |name: &str| {
+        let p = format!("{base}-{name}.png");
+        written.push(p.clone());
+        p
+    };
+    chat(&g, &light, Corner::BottomRight, scale, &file("chat-bottom"))?;
+    chat(&g, &light, Corner::TopLeft, scale, &file("chat-top"))?;
+    chat(&g, &dark, Corner::BottomLeft, scale, &file("chat-dark"))?;
+
+    let (cfg, form) = sample_form(false);
+    settings_shot(
+        &g,
+        &light,
+        &form,
+        None,
+        None,
+        false,
+        scale,
+        &file("settings-light"),
+    )?;
+    settings_shot(
+        &g,
+        &light,
+        &form,
+        None,
+        None,
+        true,
+        scale,
+        &file("settings-light-full"),
+    )?;
+    let (_, dark_form) = sample_form(true);
+    settings_shot(
+        &g,
+        &dark,
+        &dark_form,
+        None,
+        None,
+        true,
+        scale,
+        &file("settings-dark-full"),
+    )?;
+
+    // A real validation error from Save: plain http to a public host.
+    let mut bad = form.clone();
+    bad.models[0].base_url = "http://gateway.example.invalid/v1".into();
+    let err = bad
+        .to_config(&cfg)
+        .expect_err("plain http to a public host is refused");
+    let banner = Banner::new(&g, BannerKind::Error, &err.message)?;
+    let ctl = err.field.map(settings::ctl_for_field);
+    settings_shot(
+        &g,
+        &light,
+        &bad,
+        Some(&banner),
+        ctl,
+        false,
+        scale,
+        &file("settings-error"),
+    )?;
+
+    // config.toml did not load at startup.
+    let parse_err = AppConfig::parse("[app]\ncharacter = \"walrus\"\napi_key = \"sk-...\"\n")
+        .expect_err("unknown keys are refused");
+    let text = format!(
+        "config.toml has an error and was not loaded: {}. Saving will replace it.",
+        super::form::condense_config_error(&parse_err.to_string())
+    );
+    let banner = Banner::new(&g, BannerKind::Warning, &text)?;
+    settings_shot(
+        &g,
+        &dark,
+        &dark_form,
+        Some(&banner),
+        None,
+        false,
+        scale,
+        &file("settings-warning"),
+    )?;
+    super::gfx::release_shared();
+    Ok(written)
+}

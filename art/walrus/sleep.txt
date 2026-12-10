@@ -1,0 +1,63 @@
+# sleep: eyes shut, slow breathing, z's drifting up (loops)
+@frame_ms 650
+@loop true
+
+@pose asleep idle:0
+@patch 9 12
+BBBB
+KBBK
+BKKB
+@patch 19 12
+BBBB
+KBBK
+BKKB
+# little sleepy mouth
+@patch 14 21
+BBBB
+BKKB
+
+# 0
+@frame asleep
+@patch 25 7
+AAAA
+__A_
+_A__
+AAAA
+
+# 1 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 26 6
+AAAA
+__A_
+_A__
+AAAA
+
+# 2
+@frame asleep
+@patch 25 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 25 7
+AAAA
+__A_
+_A__
+AAAA
+
+# 3 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 27 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 26 6
+AAAA
+__A_
+_A__
+AAAA

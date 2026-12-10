@@ -1,0 +1,37 @@
+# blink: lids come down, close, open again (one-shot)
+@frame_ms 70
+@loop false
+
+# 0 - half closed
+@frame idle:0
+@patch 6 10
+BBBB
+KKKK
+EKKE
+EKKE
+BEEB
+@patch 18 10
+BBBB
+KKKK
+EKKE
+EKKE
+BEEB
+
+# 1 - closed
+@frame idle:0
+@ms 110
+@patch 6 10
+BBBB
+BBBB
+BBBB
+KKKK
+BBBB
+@patch 18 10
+BBBB
+BBBB
+BBBB
+KKKK
+BBBB
+
+# 2 - half open again
+@frame 0

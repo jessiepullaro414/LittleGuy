@@ -1,0 +1,78 @@
+# notify: ears up, eyes wide, waves a paw with a "!" over its head (loops)
+@frame_ms 220
+@loop true
+
+@pose hey idle:noleg_r
+# tail tip up (as in idle:tail_up)
+@patch 27 6
+_KK_
+KSSK
+KSSSK
+KSSSK
+@patch 6 9
+BEEB
+EWKE
+EKKE
+EKKE
+EKKE
+BEEB
+@patch 18 9
+BEEB
+EWKE
+EKKE
+EKKE
+EKKE
+BEEB
+@patch 12 0
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK
+KKKK
+
+# 0 - paw up by the cheek
+@frame hey
+@patch 22 14
+.KKKK.
+KPMMPK
+KMPPMK
+KMMMMK
+.KBBK.
+KBSSBK
+KBBBBK
+
+# 1 - paw higher
+@frame hey
+@patch 22 12
+.KKKK.
+KPMMPK
+KMPPMK
+KMMMMK
+.KBBK.
+KBSSBK
+KBBBBK
+KBBBBK
+
+# 2 - paw up, "!" bobs
+@frame 0
+@patch 12 0
+....
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK
+
+# 3 - paw higher, "!" bobs
+@frame 1
+@patch 12 0
+....
+KKKK
+KYYK
+KYYK
+KYYK
+KKKK
+KYYK

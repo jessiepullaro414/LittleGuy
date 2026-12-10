@@ -1,0 +1,32 @@
+# Little Guy example configuration. Illustrative only: no real endpoints, no credentials.
+# Copy to %LOCALAPPDATA%\LittleGuy\config.toml and edit.
+# Secrets never go in this file. `credential_ref` names a Windows Credential Manager
+# generic credential; unknown keys (such as api_key) make the file fail to load.
+
+[app]
+character = "walrus"
+always_on_top = true
+quiet_mode = false
+reduced_motion = false
+hide_in_fullscreen = true
+launch_at_login = false   # only turned on with the user's consent
+scale = 0                 # 0 = pick a whole-number pixel scale from the monitor DPI
+
+[[models]]
+id = "work"
+base_url = "https://YOUR-APPROVED-GATEWAY-ENDPOINT/v1"
+model = "YOUR-MODEL-ID"
+credential_ref = "LittleGuy/work"
+context_tokens = 32768    # example only; verify the actual model limit
+max_output_tokens = 4096
+temperature = 0.2
+timeout_secs = 120
+supports_tools = true
+supports_streaming = true
+
+[[mcp_servers]]
+id = "jira"
+transport = "streamable_http"
+url = "https://YOUR-APPROVED-MCP-ENDPOINT"
+enabled = false
+credential_ref = "LittleGuy/jira"

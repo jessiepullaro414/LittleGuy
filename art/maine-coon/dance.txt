@@ -1,0 +1,78 @@
+# dance: one paw up (toe beans out), sway and bob, then the other paw with the
+# tail tipping over (loops). No @flip: the tail stays on its own side.
+@frame_ms 230
+@loop true
+
+@pose groove_l idle:noleg_l
+# happy eyes, open mouth
+@patch 6 10
+BBBB
+BBBB
+BKKB
+KBBK
+BBBB
+@patch 18 10
+BBBB
+BBBB
+BKKB
+KBBK
+BBBB
+@patch 12 16
+MKKM
+KPPK
+_KK_
+# the left paw is up by the cheek, pads out (its leg is gone in idle:noleg_l)
+@patch 0 14
+.KKKK.
+KPMMPK
+KMPPMK
+KMMMMK
+.KBBK.
+KBSSBK
+KBBBBK
+
+@pose groove_r idle:noleg_r
+# tail tip flicks out (as in idle:tail_lean)
+@patch 27 7
+_..KK
+_KKSK
+_KSSK
+@patch 6 10
+BBBB
+BBBB
+BKKB
+KBBK
+BBBB
+@patch 18 10
+BBBB
+BBBB
+BKKB
+KBBK
+BBBB
+@patch 12 16
+MKKM
+KPPK
+_KK_
+@patch 22 14
+.KKKK.
+KPMMPK
+KMPPMK
+KMMMMK
+.KBBK.
+KBSSBK
+KBBBBK
+
+# lean away from the raised paw, bob on the second beat
+@frame groove_l
+@shift 1 0
+
+@frame groove_l
+@shift 1 0
+@rows 0 25 1
+
+@frame groove_r
+@shift -1 0
+
+@frame groove_r
+@shift -1 0
+@rows 0 25 1

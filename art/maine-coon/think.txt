@@ -1,0 +1,67 @@
+# think: eyes up, a paw resting under the chin, thought dots appear one by one between the ears (loops)
+@frame_ms 380
+@loop true
+
+@pose ponder idle:noleg_r
+# eyes looking up
+@patch 6 10
+BKKB
+EKKE
+EKKE
+EEEE
+BEEB
+@patch 18 10
+BKKB
+EKKE
+EKKE
+EEEE
+BEEB
+# the lifted right paw rests against the jaw under the right eye: a round white
+# paw (one pink bean) on a short pale-silver foreleg with a single bracelet
+@patch 17 16
+.KKKK.
+KMMMMK
+KMMPMK
+.KMMK.
+.KBBK.
+KBBBBK
+KBSSBK
+KBBBBK
+.KBBK.
+
+@frame ponder
+@patch 9 4
+_K_
+KWK
+_K_
+
+@frame ponder
+@patch 9 4
+_K_
+KWK
+_K_
+@patch 12 1
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 600
+@patch 9 4
+_K_
+KWK
+_K_
+@patch 12 1
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 17 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 300

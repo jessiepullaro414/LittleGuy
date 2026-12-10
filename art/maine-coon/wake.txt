@@ -1,0 +1,45 @@
+# wake: sleepy loaf, half-open eyes, wide awake with a little stretch, back to normal (one-shot)
+@frame_ms 220
+@loop false
+
+@frame sleep:asleep
+@ms 300
+
+@frame idle:0
+@patch 6 10
+BBBB
+KKKK
+EKKE
+EKKE
+BEEB
+@patch 18 10
+BBBB
+KKKK
+EKKE
+EKKE
+BEEB
+
+# wide awake, stretched up, tail tip up
+@frame idle:tail_up
+@ms 420
+@patch 6 9
+BEEB
+EWKE
+EKKE
+EKKE
+EKKE
+BEEB
+@patch 18 9
+BEEB
+EWKE
+EKKE
+EKKE
+EKKE
+BEEB
+@patch 12 16
+MKKM
+KPPK
+MKKM
+@rows 0 25 -1
+
+@frame idle:0

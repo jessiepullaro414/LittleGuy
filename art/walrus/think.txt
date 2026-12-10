@@ -1,0 +1,59 @@
+# think: eyes up, thought dots appear one by one above the head (loops)
+@frame_ms 380
+@loop true
+
+@pose ponder idle:0
+@patch 9 11
+BWKB
+BKKB
+BKKB
+BBBB
+@patch 19 11
+BWKB
+BKKB
+BKKB
+BBBB
+# thoughtful flat mouth
+@patch 14 21
+BBBB
+BKKK
+
+@frame ponder
+@patch 7 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@patch 7 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 13 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 600
+@patch 7 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 13 0
+.KK.
+KWWK
+KWWK
+.KK.
+@patch 19 0
+.KK.
+KWWK
+KWWK
+.KK.
+
+@frame ponder
+@ms 300
