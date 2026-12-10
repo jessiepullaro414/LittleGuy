@@ -2,10 +2,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod backup;
 mod geometry;
 mod local_tools;
 mod monitor;
 mod render;
+mod startup;
 mod surface;
 mod tray;
 mod ui;
@@ -13,6 +15,16 @@ mod win;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args.iter().position(|a| a == "--restore") {
+        std::process::exit(restore(args.get(i + 1)));
+    }
+    if args.iter().any(|a| a == "--forget-credentials") {
+        // Run by the uninstaller when the user chooses to delete their data.
+        std::process::exit(match littleguy_core::credentials::delete_all() {
+            Ok(_) => 0,
+            Err(_) => 1,
+        });
+    }
     if let Some(i) = args.iter().position(|a| a == "--snapshot") {
         std::process::exit(snapshot(&args[i + 1..]));
     }
@@ -45,6 +57,42 @@ fn snapshot(rest: &[String]) -> i32 {
         }
         Err(e) => {
             eprintln!("snapshot failed: {e}");
+            1
+        }
+    }
+}
+
+/// `--restore <backup.db>`: replace the database with a backup (app closed).
+fn restore(file: Option<&String>) -> i32 {
+    let Some(file) = file else {
+        eprintln!("usage: little-guy --restore <backup.db>");
+        return 2;
+    };
+    if app::is_running() {
+        eprintln!("Quit Little Guy first (right-click it, Exit), then restore.");
+        return 1;
+    }
+    let Some(paths) = littleguy_core::AppPaths::from_env() else {
+        eprintln!("LOCALAPPDATA is not set");
+        return 1;
+    };
+    let t = backup::local_now();
+    let stamp = format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        t.year(),
+        t.month(),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    );
+    match backup::restore(&paths, std::path::Path::new(file), &stamp) {
+        Ok(msg) => {
+            println!("{msg}");
+            0
+        }
+        Err(e) => {
+            eprintln!("Not restored: {e}");
             1
         }
     }

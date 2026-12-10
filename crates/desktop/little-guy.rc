@@ -1,0 +1,27 @@
+// Windows resources for little-guy.exe. The manifest is embedded by the linker (build.rs).
+#include <winver.h>
+
+1 ICON "assets/little-guy.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     LG_VER_MAJOR, LG_VER_MINOR, LG_VER_PATCH, 0
+PRODUCTVERSION  LG_VER_MAJOR, LG_VER_MINOR, LG_VER_PATCH, 0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Little Guy desktop companion"
+      VALUE "ProductName", "Little Guy"
+      VALUE "FileVersion", LG_VER_STRING
+      VALUE "ProductVersion", LG_VER_STRING
+      VALUE "OriginalFilename", "little-guy.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 littleguy-character = { version = "0.1.0", path = "../character" }
+littleguy-rewards = { version = "0.1.0", path = "../rewards" }
 littleguy-agent = { version = "0.1.0", path = "../agent" }
 littleguy-core = { version = "0.1.0", path = "../core" }
 littleguy-store = { version = "0.1.0", path = "../store" }
@@ -17,5 +18,9 @@ littleguy-work = { version = "0.1.0", path = "../work" }
 serde_json = "1.0.157"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 tracing = "0.1.44"
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Accessibility", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_UI_Controls", "Win32_Graphics_Dwm", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Accessibility", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Security", "Win32_UI_Controls", "Win32_Graphics_Dwm", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Registry", "Win32_System_Variant"] }
 windows-numerics = "0.101.0"
+windows-core = "0.101.0"
+
+[build-dependencies]
+embed-resource = "3"

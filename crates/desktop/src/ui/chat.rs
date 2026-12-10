@@ -296,6 +296,7 @@ pub fn set_topmost(on: bool) {
 /// Release everything (at exit, while the DLLs are still loaded).
 pub fn destroy() {
     if let Some(c) = CHAT.with(|c| c.borrow_mut().take()) {
+        super::uia::release(c.hwnd);
         unsafe {
             let _ = DestroyWindow(c.hwnd);
             if !c.edit_font.is_invalid() {
@@ -541,7 +542,35 @@ impl Chat {
         } else {
             self.scroll.clamp(0.0, max)
         };
+        self.sync_uia(false);
         self.scroll != old
+    }
+
+    /// Give screen readers the messages and where they are (only while one listens).
+    fn sync_uia(&self, replaced: bool) {
+        let (w, h) = self.size_dip();
+        super::uia::sync(self.hwnd, self.scale(), replaced, || self.uia_items(w, h));
+    }
+
+    /// For the first request from a client, which may come before it counts as listening.
+    fn sync_uia_now(&self) {
+        let (w, h) = self.size_dip();
+        super::uia::sync_now(self.hwnd, self.scale(), false, || self.uia_items(w, h));
+    }
+
+    fn uia_items(&self, w: f32, h: f32) -> Vec<(String, [f32; 4])> {
+        let geo = bubble::geo(w, h, self.pill_h);
+        self.msgs
+            .iter()
+            .map(|m| {
+                let r = bubble::bubble_rect(&geo, m, self.scroll);
+                let who = if m.user { "You" } else { "Little Guy" };
+                (
+                    format!("{who}: {}", super::uia::plain_text(&m.source)),
+                    [r.left, r.top, r.right, r.bottom],
+                )
+            })
+            .collect()
     }
 
     fn set_scroll(&mut self, v: f32) {
@@ -550,6 +579,7 @@ impl Chat {
         if v != self.scroll {
             self.scroll = v;
             self.invalidate();
+            self.sync_uia(false);
         }
         self.stick = v >= max - 0.5;
     }
@@ -771,6 +801,9 @@ impl Chat {
         self.msgs.push(m);
         self.stick = true;
         self.relayout();
+        if !user && !text.is_empty() {
+            super::uia::announce(text);
+        }
     }
 
     fn set_transcript(&mut self, items: &[(bool, String)]) {
@@ -791,6 +824,7 @@ impl Chat {
         self.scroll = 0.0;
         self.stick = true;
         self.relayout();
+        self.sync_uia(true);
     }
 
     fn push_note(&mut self, text: &str) {
@@ -803,6 +837,7 @@ impl Chat {
             tracing::warn!(error = %e, "message layout failed");
         }
         self.msgs.insert(i, m);
+        super::uia::announce(text);
         self.streaming = Some(i + 1);
         self.sel = None;
         self.copied = None;
@@ -864,6 +899,9 @@ impl Chat {
     /// The reply is complete (or the user pressed Stop).
     fn end_reply(&mut self) {
         if let Some(i) = self.streaming.take() {
+            if let Some(m) = self.msgs.get(i).filter(|m| !m.source.trim().is_empty()) {
+                super::uia::announce(&m.source);
+            }
             if self.msgs.get(i).is_some_and(|m| m.source.trim().is_empty()) {
                 self.msgs.remove(i);
                 self.restack();
@@ -1366,6 +1404,13 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             WM_NCCALCSIZE => return LRESULT(0), // the whole window is client area
             WM_NCACTIVATE => return DefWindowProcW(hwnd, msg, wp, LPARAM(-1)),
             WM_ERASEBKGND => return LRESULT(1),
+            WM_GETOBJECT => {
+                if let Some(r) = super::uia::on_getobject(hwnd, wp, lp) {
+                    // Fill the snapshot for the first request (skipped if busy).
+                    with_chat(|c| c.sync_uia_now());
+                    return r;
+                }
+            }
             // Anchored to the walrus: the panel is not dragged around.
             WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
             WM_CTLCOLOREDIT => {
@@ -1424,6 +1469,11 @@ unsafe extern "system" fn edit_proc(
         let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
         let parent = GetParent(hwnd).unwrap_or_default();
         match msg {
+            WM_GETOBJECT => {
+                if let Some(r) = super::uia::on_edit_getobject(hwnd, wp, lp) {
+                    return r;
+                }
+            }
             WM_KEYDOWN if wp.0 == VK_RETURN.0 as usize && !shift => {
                 let _ = PostMessageW(Some(parent), WM_APP_SEND, WPARAM(0), LPARAM(0));
                 return LRESULT(0);

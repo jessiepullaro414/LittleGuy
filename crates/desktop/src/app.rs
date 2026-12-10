@@ -19,7 +19,8 @@ use littleguy_agent::{
     AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role, ToolExecutor, Turn, SYSTEM_POLICY,
 };
 use littleguy_character::{
-    AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, Input, Output,
+    AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, ImportOutcome, Input,
+    Item, Outfit, Output,
 };
 use littleguy_core::config::{model_credential_ref, ModelProfile};
 use littleguy_core::instructions::{self, InstructionsCache};
@@ -135,6 +136,13 @@ struct App {
     tz: TimeZone,
     /// The chat panel still shows another conversation (or nothing yet).
     transcript_stale: bool,
+    /// Wardrobe art (bundled `packs/items`), the current character's worn
+    /// items, and the buffer frames are composed into.
+    items: Vec<Item>,
+    outfit: Outfit,
+    compose_buf: Vec<u8>,
+    /// Reward lines (XP, level, achievements) not yet shown.
+    reward_notes: Vec<String>,
 }
 
 struct ChatTurn {
@@ -218,6 +226,9 @@ pub fn run() -> Result<(), BoxError> {
         }
     };
 
+    if store.is_some() {
+        crate::backup::spawn_if_due(&paths);
+    }
     let packs = load_packs(&paths);
     if packs.is_empty() {
         message_box("No character packs were found. Put a pack folder (such as walrus) in the packs folder next to little-guy.exe.");
@@ -228,9 +239,10 @@ pub fn run() -> Result<(), BoxError> {
     let quiet = setting("quiet_mode")
         .map(|v| v == "true")
         .unwrap_or(cfg.app.quiet_mode);
+    // Until the tray toggle is used, follow Windows' "Animation effects" too.
     let reduced_motion = setting("reduced_motion")
         .map(|v| v == "true")
-        .unwrap_or(cfg.app.reduced_motion);
+        .unwrap_or(cfg.app.reduced_motion || !windows_animations_on());
     let wanted = setting("character").unwrap_or_else(|| cfg.app.character.clone());
     let workspace = setting("workspace")
         .filter(|id| {
@@ -317,12 +329,17 @@ pub fn run() -> Result<(), BoxError> {
         tool_actions: Arc::new(Mutex::new(Vec::new())),
         tz,
         transcript_stale: true,
+        items: load_items(),
+        outfit: Outfit::empty(),
+        compose_buf: Vec::new(),
+        reward_notes: Vec::new(),
     };
     app.load_workspace(&workspace);
     app.set_pack(current, false);
     app.place_initial();
     app.draw();
     app.tray.add();
+    app.refresh_season();
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -400,22 +417,7 @@ fn register_classes(instance: HINSTANCE) -> Result<(), BoxError> {
 /// Bundled packs (next to the exe, or the workspace `packs/` folder in a dev
 /// build) first, then user packs. The first pack with a given id wins.
 fn load_packs(paths: &AppPaths) -> Vec<CharacterPack> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(d) = std::env::var_os("LITTLEGUY_PACKS") {
-        dirs.push(PathBuf::from(d));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent().map(Path::to_path_buf);
-        for _ in 0..4 {
-            let Some(d) = dir else { break };
-            let candidate = d.join("packs");
-            if candidate.join("walrus").join("character.toml").is_file() {
-                dirs.push(candidate);
-                break;
-            }
-            dir = d.parent().map(Path::to_path_buf);
-        }
-    }
+    let mut dirs = bundled_dirs();
     dirs.push(paths.packs_dir());
     let mut packs: Vec<CharacterPack> = Vec::new();
     for dir in dirs {
@@ -433,6 +435,61 @@ fn load_packs(paths: &AppPaths) -> Vec<CharacterPack> {
         }
     }
     packs
+}
+
+/// Ids of the packs that ship with the app (a user import may not shadow them).
+fn bundled_ids() -> Vec<String> {
+    bundled_dirs()
+        .iter()
+        .flat_map(|d| littleguy_character::discover(d))
+        .filter_map(|(_, r)| r.ok().map(|p| p.id().to_string()))
+        .collect()
+}
+
+/// The wardrobe items in the bundled `packs/items` folder.
+fn load_items() -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    for dir in bundled_dirs() {
+        for (path, r) in littleguy_character::load_items(&dir.join("items")) {
+            match r {
+                Ok(i) if out.iter().any(|o| o.id == i.id) => {}
+                Ok(i) => out.push(i),
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "item rejected"),
+            }
+        }
+    }
+    tracing::info!(count = out.len(), "wardrobe items loaded");
+    out
+}
+
+/// Bundled pack folders: `LITTLEGUY_PACKS`, then `packs/` next to the exe
+/// (or up to four folders above it, for a dev build).
+fn bundled_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(d) = std::env::var_os("LITTLEGUY_PACKS") {
+        dirs.push(PathBuf::from(d));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent().map(Path::to_path_buf);
+        for _ in 0..4 {
+            let Some(d) = dir else { break };
+            let candidate = d.join("packs");
+            if candidate.join("walrus").join("character.toml").is_file() {
+                dirs.push(candidate);
+                break;
+            }
+            dir = d.parent().map(Path::to_path_buf);
+        }
+    }
+    // LITTLEGUY_PACKS may name the same folder the walk finds.
+    let mut seen: Vec<PathBuf> = Vec::new();
+    dirs.retain(|d| {
+        let key = d.canonicalize().unwrap_or_else(|_| d.clone());
+        let new = !seen.contains(&key);
+        seen.push(key);
+        new
+    });
+    dirs
 }
 
 impl App {
@@ -461,10 +518,17 @@ impl App {
     fn draw(&mut self) {
         let pack = &self.packs[self.current];
         let anim = pack.animation(self.player.name());
-        let frame = &anim.frames[self.player.frame().min(anim.frames.len() - 1)];
+        let index = self.player.frame().min(anim.frames.len() - 1);
+        let frame = &anim.frames[index];
+        let rgba: &[u8] = if self.outfit.is_empty() {
+            &frame.rgba
+        } else {
+            self.outfit.compose_into(anim, index, &mut self.compose_buf);
+            &self.compose_buf
+        };
         if let Err(e) = self.surface.present(
             self.sprite,
-            &frame.rgba,
+            rgba,
             frame.width,
             frame.height,
             self.scale,
@@ -501,6 +565,7 @@ impl App {
         .max(16) as u32;
         let (rgba, w, h) = (idle.rgba.clone(), idle.width, idle.height);
         self.tray.set_icon_from_frame(&rgba, w, h, icon_size);
+        self.rebuild_outfit();
         if persist {
             self.keep_inside();
             self.save_setting("character", self.pack().id());
@@ -964,7 +1029,9 @@ impl App {
             tz: &self.tz,
             export_dir: Some(&export_dir),
         };
-        let reply = littleguy_work::run_command(store, &ctx, text)?;
+        let character = self.packs[self.current].id();
+        let reply = littleguy_rewards::run_command_for(store, &ctx, character, text)
+            .or_else(|| littleguy_work::run_command(store, &ctx, text))?;
         tracing::info!(error = reply.is_error, "command ran");
         self.save_message(MessageRole::User, text, Some(COMMAND_META));
         self.save_message(MessageRole::Note, &reply.markdown, None);
@@ -981,13 +1048,17 @@ impl App {
                 self.apply_action(a);
             }
         }
+        let mut markdown = reply.markdown;
+        if let Some(notes) = self.take_reward_notes() {
+            markdown = format!("{markdown}\n\n{notes}");
+        }
         Some(if switched {
             Submitted::Reset {
                 transcript: self.take_transcript(),
-                reply: reply.markdown,
+                reply: markdown,
             }
         } else {
-            Submitted::Reply(reply.markdown)
+            Submitted::Reply(markdown)
         })
     }
 
@@ -1115,21 +1186,151 @@ impl App {
 
     /// A follow-up from a command or a tool call.
     fn apply_action(&mut self, a: WorkAction) {
+        let party = self.award(&a);
         match a {
             WorkAction::TaskCompleted { task_id } => {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 task_id.hash(&mut h);
-                self.feed(Input::Celebrate {
+                self.feed(party.unwrap_or(Input::Celebrate {
                     event_id: h.finish(),
-                });
+                }));
+                return;
             }
+            WorkAction::WardrobeChanged { character_id } => {
+                if character_id == self.pack().id() {
+                    self.rebuild_outfit();
+                    self.draw();
+                }
+            }
+            WorkAction::JournalAdded { .. } | WorkAction::ReportDrafted => {}
             WorkAction::SwitchWorkspace { .. } => {
                 // Only `/ws` switches; a tool never does.
             }
             WorkAction::FileWritten { path } => {
                 tracing::info!(path = %path.display(), "file written");
             }
+            #[allow(unreachable_patterns)]
+            other => tracing::info!(?other, "action not handled yet"),
+        }
+        if let Some(input) = party {
+            self.feed(input);
+        }
+    }
+
+    /// XP, levels and achievements for `a`; the lines go to `reward_notes`,
+    /// and the celebration (dance on a level-up) is returned.
+    fn award(&mut self, a: &WorkAction) -> Option<Input> {
+        let store = self.store.as_ref()?;
+        match littleguy_rewards::award_action(
+            store,
+            &self.workspace.0,
+            a,
+            Timestamp::now(),
+            &self.tz,
+        ) {
+            Ok(rewards) if !rewards.is_empty() => {
+                tracing::info!(count = rewards.len(), "rewards");
+                self.reward_notes
+                    .extend(rewards.iter().map(littleguy_rewards::Reward::message));
+                littleguy_rewards::celebration(&rewards)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "rewards failed");
+                None
+            }
+        }
+    }
+
+    /// The pending reward lines as one italic markdown block (also saved).
+    fn take_reward_notes(&mut self) -> Option<String> {
+        if self.reward_notes.is_empty() {
+            return None;
+        }
+        let md = std::mem::take(&mut self.reward_notes)
+            .iter()
+            .map(|n| format!("*{}*", littleguy_work::fmt::md(n)))
+            .collect::<Vec<_>>()
+            .join("  \n");
+        self.save_message(MessageRole::Note, &md, None);
+        Some(md)
+    }
+
+    /// Re-read what the current character wears.
+    fn rebuild_outfit(&mut self) {
+        let id = self.packs[self.current].id();
+        self.outfit = match &self.store {
+            Some(store) if !self.items.is_empty() => {
+                littleguy_rewards::outfit(store, id, &self.items).unwrap_or_else(|e| {
+                    tracing::warn!(error = %e, "outfit failed");
+                    Outfit::empty()
+                })
+            }
+            _ => Outfit::empty(),
+        };
+    }
+
+    /// Seasonal items coming into (or out of) season: say so once at start.
+    fn refresh_season(&mut self) {
+        let Some(store) = &self.store else { return };
+        match littleguy_rewards::refresh_season(store, Timestamp::now(), &self.tz) {
+            Ok(rewards) if !rewards.is_empty() => {
+                tracing::info!(count = rewards.len(), quiet = self.quiet, "season news");
+                let text = rewards
+                    .iter()
+                    .map(littleguy_rewards::Reward::message)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !self.quiet {
+                    self.tray.notify("Little Guy", &text);
+                }
+                self.rebuild_outfit();
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = %e, "season refresh failed"),
+        }
+    }
+
+    /// Install a character pack from a folder or .zip, asking before it
+    /// replaces one of the user's own packs; then switch to it.
+    fn import_pack(&mut self, source: &Path) {
+        let bundled = bundled_ids();
+        let ids: Vec<&str> = bundled.iter().map(String::as_str).collect();
+        let dir = self.paths.packs_dir();
+        let mut result = littleguy_character::import_pack(source, &dir, &ids, false);
+        if let Ok(ImportOutcome::ConfirmReplace { name, .. }) = &result {
+            if !confirm(&format!(
+                "You already have a character called {name}. Replace it with this one?"
+            )) {
+                return;
+            }
+            result = littleguy_character::import_pack(source, &dir, &ids, true);
+        }
+        match result {
+            Ok(ImportOutcome::Installed { id, name, .. }) => {
+                tracing::info!(id = %id, "pack imported");
+                let current = self.pack().id().to_string();
+                self.packs = load_packs(&self.paths);
+                self.current = self
+                    .packs
+                    .iter()
+                    .position(|p| p.id() == current)
+                    .unwrap_or(0);
+                match self.packs.iter().position(|p| p.id() == id) {
+                    Some(i) => {
+                        self.set_pack(i, true);
+                        self.step();
+                        self.place_chat();
+                        message_box(&format!("{name} is installed and on screen now."));
+                    }
+                    None => message_box(&format!(
+                        "{name} was installed but did not load. The log in the data folder says why."
+                    )),
+                }
+            }
+            Ok(ImportOutcome::ConfirmReplace { .. }) => {}
+            Err(e) => message_box(&format!("That character couldn't be imported: {e}.")),
         }
     }
 
@@ -1384,6 +1585,10 @@ impl App {
                 _ => {}
             }
         }
+        // XP and achievements from the model's tool calls.
+        if let Some(notes) = self.take_reward_notes() {
+            ops.push(UiOp::Note(notes));
+        }
         ops
     }
 
@@ -1432,6 +1637,7 @@ impl App {
                 reduced_motion: self.reduced_motion,
                 always_on_top: base.app.always_on_top,
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
+                launch_at_login: crate::startup::is_enabled(),
             },
             base,
             load_error,
@@ -1449,6 +1655,17 @@ impl App {
         let on_top = cfg.app.always_on_top;
         let on_top_changed = on_top != self.cfg.app.always_on_top;
         self.cfg = cfg.clone();
+        if cfg.app.launch_at_login != crate::startup::is_enabled() {
+            match crate::startup::set(cfg.app.launch_at_login) {
+                Ok(()) => tracing::info!(on = cfg.app.launch_at_login, "launch at login changed"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not change launch at login");
+                    message_box(&format!(
+                        "I couldn't change \"Launch at Windows login\": {e}"
+                    ));
+                }
+            }
+        }
         if let Some(id) = &applied.character {
             self.set_character(id);
         }
@@ -1495,6 +1712,7 @@ impl App {
                 return Some(ChatAction::Show);
             }
             tray::cmd::SETTINGS => return Some(ChatAction::Settings),
+            tray::cmd::IMPORT_PACK => return Some(ChatAction::Import),
             tray::cmd::QUIET => self.set_quiet(!self.quiet),
             tray::cmd::REDUCED_MOTION => self.set_reduced_motion(!self.reduced_motion),
             tray::cmd::OPEN_DATA => unsafe {
@@ -1532,6 +1750,7 @@ const PREVIEW_BASE: u32 = 2000;
 enum ChatAction {
     Show,
     Settings,
+    Import,
     Exit,
 }
 
@@ -1723,6 +1942,12 @@ fn tray_menu(hwnd: HWND) {
     match with_app(|a| a.command(chosen)).flatten() {
         Some(ChatAction::Show) => show_chat(),
         Some(ChatAction::Settings) => open_settings(),
+        Some(ChatAction::Import) => {
+            // The file dialog is modal: run it with no app state borrowed.
+            if let Some(path) = crate::ui::pick::pack_file(hwnd) {
+                with_app(|a| a.import_pack(&path));
+            }
+        }
         Some(ChatAction::Exit) => exit_app(),
         None => {}
     }
@@ -1861,6 +2086,19 @@ unsafe extern "system" fn on_foreground(
     }
 }
 
+/// Yes/No question; true for Yes.
+fn confirm(text: &str) -> bool {
+    let t = wide(text);
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(t.as_ptr()),
+            w!("Little Guy"),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
+        ) == IDYES
+    }
+}
+
 fn message_box(text: &str) {
     let t = wide(text);
     unsafe {
@@ -1870,6 +2108,17 @@ fn message_box(text: &str) {
             w!("Little Guy"),
             MB_OK | MB_ICONINFORMATION,
         );
+    }
+}
+
+/// True while another copy holds the single-instance mutex.
+pub fn is_running() -> bool {
+    match SingleInstance::acquire() {
+        Some(guard) => {
+            drop(guard);
+            false
+        }
+        None => true,
     }
 }
 
@@ -1894,4 +2143,21 @@ impl Drop for SingleInstance {
             let _ = CloseHandle(self.0);
         }
     }
+}
+
+/// Windows' Settings > Accessibility > Visual effects > "Animation effects".
+fn windows_animations_on() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut on = windows::core::BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut on as *mut windows::core::BOOL).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    on.as_bool()
 }

@@ -16,9 +16,11 @@ pub mod chat;
 pub mod form;
 pub mod gfx;
 pub mod md;
+pub mod pick;
 pub mod settings;
 pub mod snapshot;
 pub mod tail;
+pub mod uia;
 
 use windows::core::{w, BOOL};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM};

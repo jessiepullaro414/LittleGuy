@@ -597,11 +597,7 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         (Ctl::Reduced, "Reduced motion", true),
         (Ctl::OnTop, "Always on top", true),
         (Ctl::HideFs, "Hide during full-screen apps", true),
-        (
-            Ctl::Login,
-            "Launch at Windows login (coming in phase 8)",
-            false,
-        ),
+        (Ctl::Login, "Launch at Windows login", true),
     ] {
         l.check(ctl, FIELD_X, CHECK_H, text, enabled)?;
         l.y += CHECK_H + 2.0;
@@ -900,6 +896,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::Reduced => c.reduced_motion,
         Ctl::OnTop => c.always_on_top,
         Ctl::HideFs => c.hide_in_fullscreen,
+        Ctl::Login => c.launch_at_login,
         _ => false,
     }
 }
@@ -2330,6 +2327,7 @@ impl Settings {
         comp.reduced_motion = checked(f.reduced);
         comp.always_on_top = checked(f.on_top);
         comp.hide_in_fullscreen = checked(f.hide_fs);
+        comp.launch_at_login = checked(f.login);
     }
 
     fn show_error(&mut self, e: &FormError) -> Option<HWND> {

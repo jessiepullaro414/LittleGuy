@@ -68,6 +68,8 @@ pub struct CompanionForm {
     pub reduced_motion: bool,
     pub always_on_top: bool,
     pub hide_in_fullscreen: bool,
+    /// Read from (and written to) the registry's Run key by the app.
+    pub launch_at_login: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -294,7 +296,7 @@ impl Form {
     }
 
     /// The config this form describes. Fields the form does not show (scale,
-    /// launch at login, local servers) come from `base`. Character, quiet mode
+    /// local servers) come from `base`. Character, quiet mode
     /// and reduced motion live in the database (the tray changes them there),
     /// so `base`'s values are kept and the caller applies the form's choices
     /// through the app.
@@ -302,6 +304,7 @@ impl Form {
         let mut cfg = base.clone();
         cfg.app.always_on_top = self.companion.always_on_top;
         cfg.app.hide_in_fullscreen = self.companion.hide_in_fullscreen;
+        cfg.app.launch_at_login = self.companion.launch_at_login;
         cfg.models = Vec::with_capacity(self.models.len());
         for (i, m) in self.models.iter().enumerate() {
             let num = |s: &str, f: MField, what: &str| -> Result<u32, FormError> {
@@ -355,14 +358,32 @@ impl Form {
                 Some(f) => f.clone(),
                 None => {
                     let id = s.id.trim().to_string();
-                    McpServer {
-                        transport: McpTransport::StreamableHttp,
-                        url: Some(s.url.trim().to_string()),
-                        command: None,
-                        enabled: s.enabled,
-                        credential_ref: Some(mcp_credential_ref(&id)),
-                        id,
-                    }
+                    // Keep what the form doesn't show (workspaces, permissions,
+                    // sign-in settings) from the saved entry.
+                    let mut out = base
+                        .mcp_servers
+                        .iter()
+                        .find(|b| b.id == id && b.transport == McpTransport::StreamableHttp)
+                        .cloned()
+                        .unwrap_or_else(|| McpServer {
+                            id: id.clone(),
+                            transport: McpTransport::StreamableHttp,
+                            url: None,
+                            command: None,
+                            enabled: false,
+                            credential_ref: None,
+                            workspaces: Vec::new(),
+                            allow_reads: false,
+                            always_allow: Vec::new(),
+                            deny_tools: Vec::new(),
+                            oauth_client_id: None,
+                            token_env: None,
+                            env: Default::default(),
+                        });
+                    out.url = Some(s.url.trim().to_string());
+                    out.enabled = s.enabled;
+                    out.credential_ref = Some(mcp_credential_ref(&id));
+                    out
                 }
             })
             .collect();
@@ -540,6 +561,7 @@ mod tests {
             reduced_motion: false,
             always_on_top: true,
             hide_in_fullscreen: true,
+            launch_at_login: false,
         }
     }
 
@@ -586,14 +608,14 @@ mod tests {
     #[test]
     fn local_servers_are_kept_verbatim_and_not_removable() {
         let mut cfg = base();
-        cfg.mcp_servers.push(McpServer {
-            id: "gh".into(),
-            transport: McpTransport::Stdio,
-            url: None,
-            command: Some(vec!["gh-mcp.exe".into(), "--read-only".into()]),
-            enabled: true,
-            credential_ref: Some("LittleGuy/gh-token".into()),
-        });
+        let mut gh = cfg.mcp_servers[0].clone();
+        gh.id = "gh".into();
+        gh.transport = McpTransport::Stdio;
+        gh.url = None;
+        gh.command = Some(vec!["gh-mcp.exe".into(), "--read-only".into()]);
+        gh.enabled = true;
+        gh.credential_ref = Some("LittleGuy/gh-token".into());
+        cfg.mcp_servers.push(gh);
         let mut f = Form::from_config(&cfg, &|_| true, companion());
         assert!(f.servers[1].is_local());
         f.remove_server(1);

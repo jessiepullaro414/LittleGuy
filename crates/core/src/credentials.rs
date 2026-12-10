@@ -27,8 +27,8 @@ mod imp {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::ERROR_NOT_FOUND;
     use windows::Win32::Security::Credentials::{
-        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS,
-        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+        CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW, CREDENTIALW,
+        CRED_ENUMERATE_FLAGS, CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -92,10 +92,56 @@ mod imp {
             Err(e) => Err(CredentialError::Os(e.message())),
         }
     }
+
+    /// Names of every generic credential Little Guy owns (the values are not read).
+    pub fn list() -> Result<Vec<String>, CredentialError> {
+        let filter = wide(&format!("{CREDENTIAL_PREFIX}*"));
+        let mut count = 0u32;
+        let mut items: *mut *mut CREDENTIALW = std::ptr::null_mut();
+        match unsafe {
+            CredEnumerateW(
+                PCWSTR(filter.as_ptr()),
+                Some(CRED_ENUMERATE_FLAGS(0)),
+                &mut count,
+                &mut items,
+            )
+        } {
+            Ok(()) => {}
+            Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(Vec::new()),
+            Err(e) => return Err(CredentialError::Os(e.message())),
+        }
+        // SAFETY: CredEnumerateW succeeded: `items` holds `count` pointers, freed once.
+        let names = unsafe {
+            let list = std::slice::from_raw_parts(items, count as usize);
+            let names: Vec<String> = list
+                .iter()
+                .map(|&c| &*c)
+                .filter(|c| c.Type == CRED_TYPE_GENERIC)
+                .filter_map(|c| c.TargetName.to_string().ok())
+                .filter(|n| is_credential_ref(n))
+                .collect();
+            CredFree(items as *const _);
+            names
+        };
+        Ok(names)
+    }
 }
 
 #[cfg(windows)]
-pub use imp::{delete, load, store};
+pub use imp::{delete, list, load, store};
+
+/// Delete every credential Little Guy saved (used by the uninstaller's
+/// "delete my data"). Returns how many were removed.
+#[cfg(windows)]
+pub fn delete_all() -> Result<usize, CredentialError> {
+    let mut n = 0;
+    for name in list()? {
+        if delete(&name)? {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
 
 /// True if a secret is stored under `name` (the value itself is dropped at once).
 #[cfg(windows)]

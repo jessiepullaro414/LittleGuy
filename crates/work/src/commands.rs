@@ -720,7 +720,11 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &Command) -> Result<Reply, WorkError>
         }
         Command::Triage { n, into, kind } => {
             let r = store.atomically(|_| triage(store, ctx, *n, *into, *kind, "inbox"))?;
-            Ok(Reply::ok(r.note))
+            let reply = Reply::ok(r.note);
+            Ok(match r.created {
+                Some(("journal", id)) => reply.with(Action::JournalAdded { entry_id: id }),
+                _ => reply,
+            })
         }
         Command::Journal { kind, text } => {
             let e = store.add_journal(ws, *kind, text, Evidence::User, None, now_ms)?;
@@ -729,7 +733,8 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &Command) -> Result<Reply, WorkError>
                 e.seq,
                 e.kind,
                 md(&clip(&e.text, 200))
-            )))
+            ))
+            .with(Action::JournalAdded { entry_id: e.id }))
         }
         Command::Log => {
             let from = start_of_day_ms(today, ctx.tz);
@@ -830,7 +835,8 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &Command) -> Result<Reply, WorkError>
             let name = store
                 .get_workspace(ws)?
                 .map_or_else(|| ws.to_owned(), |w| w.name);
-            Ok(Reply::ok(report_markdown(&data, &name, ctx.now, ctx.tz)))
+            Ok(Reply::ok(report_markdown(&data, &name, ctx.now, ctx.tz))
+                .with(Action::ReportDrafted))
         }
         Command::Time => {
             let total = today_total_ms(store, ctx)?;

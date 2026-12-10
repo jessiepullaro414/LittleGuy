@@ -19,7 +19,7 @@ mod commands;
 mod context;
 pub mod fmt;
 pub mod report;
-mod schema;
+pub mod schema;
 mod tools;
 mod undo;
 pub mod when;
@@ -76,6 +76,37 @@ pub enum Action {
         /// Where.
         path: PathBuf,
     },
+    /// A journal entry was added (`/journal`, triage, or the model's tool):
+    /// award XP (`littleguy_rewards`, capped per day, deduplicated by id).
+    JournalAdded {
+        /// Journal entry id.
+        entry_id: String,
+    },
+    /// A report was drafted (`/report` or the model's report tool): award
+    /// XP (`littleguy_rewards`, once a day).
+    ReportDrafted,
+    /// What a character wears changed (`/wear`, `/unwear`): rebuild its
+    /// outfit and redraw.
+    WardrobeChanged {
+        /// Character pack id.
+        character_id: String,
+    },
+    /// The user asked for a job to run now (`/job run`): a manual run is
+    /// queued, so call `littleguy_jobs::due` and run what it claims.
+    RunJob {
+        /// Job id.
+        job_id: String,
+    },
+    /// The user asked for an approved script to run now (`/script run`).
+    /// Load it with `littleguy_jobs::ApprovedScript::load` (which checks
+    /// the approval again) and run it off the UI thread.
+    RunScript {
+        /// Script id.
+        script_id: String,
+    },
+    /// Jobs were added, changed, approved, paused or deleted: ask
+    /// `littleguy_jobs::next_wake` again and reset the timer.
+    JobsChanged,
 }
 
 /// What a command shows in the bubble.

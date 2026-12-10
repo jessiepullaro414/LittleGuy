@@ -1,0 +1,84 @@
+# Little Guy user guide
+
+The README covers day-to-day use (clicking, chat, commands, settings). This
+page covers installing, keeping your data safe, and accessibility.
+
+## Install
+
+Run `LittleGuy-Setup-<version>.exe`. It installs for your Windows account only
+(no administrator prompt) into `%LOCALAPPDATA%\Programs\Little Guy`, adds a
+Start menu entry, and offers two options:
+
+- **Start Little Guy when I sign in to Windows** (the same switch as
+  "Launch at Windows login" in Settings, which you can change later)
+- **Create a desktop shortcut**
+
+Installing a newer version over an older one keeps your data and settings. If
+Little Guy is running, setup asks you to close it first.
+
+To build the installer yourself: install [Inno Setup 6](https://jrsoftware.org/isinfo.php),
+then run `installer\build.ps1`. It builds a release exe and writes
+`target\installer\LittleGuy-Setup-<version>.exe`.
+
+The exe is not code-signed, so Windows SmartScreen may warn the first time it
+runs. Signing needs a certificate (the plan makes it an organisational
+choice); Inno Setup's `SignTool` directive is where it would go.
+
+## Uninstall
+
+Use **Settings > Apps > Installed apps > Little Guy > Uninstall** (or the
+Start menu). Close Little Guy first; the uninstaller checks.
+
+It then asks **"Also delete your Little Guy data?"** The default is **No**,
+which keeps everything so a reinstall picks up where you left off. **Yes**
+removes the data folder (`%LOCALAPPDATA%\LittleGuy`: settings, chats, tasks,
+journal, backups, logs) and deletes every `LittleGuy/...` entry Little Guy
+stored in Windows Credential Manager (model keys, tool tokens, sign-ins).
+
+To remove only the stored secrets, without uninstalling:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Little Guy\little-guy.exe" --forget-credentials
+```
+
+## Backups
+
+Once a day, the first time Little Guy starts that day, it copies its database
+to `%LOCALAPPDATA%\LittleGuy\backups\littleguy-YYYY-MM-DD.db` in the
+background. It keeps the 7 newest copies. Backups never contain API keys or
+tokens, because those live in Credential Manager, not the database.
+
+To restore one, close Little Guy and run:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Little Guy\little-guy.exe" --restore "$env:LOCALAPPDATA\LittleGuy\backups\littleguy-2026-12-09.db"
+```
+
+Restore first checks that the file is a Little Guy database it can open. Then
+it saves your current database as `backups\pre-restore-<date-time>.db` and puts
+the backup in its place, so a restore can itself be undone the same way.
+
+## Accessibility
+
+- **Screen readers** (Narrator, NVDA, JAWS): the chat bubble exposes each
+  message as text ("You: ..." / "Little Guy: ..."), in order and with its
+  position on screen, and the input box is a named edit field ("Message
+  Little Guy"). A finished reply, and each tool note, is announced as it
+  arrives, so you hear it without moving focus.
+- **Keyboard**: Enter sends, Shift+Enter makes a new line, Esc closes the
+  bubble, and Tab moves through the settings window. The bubble's own
+  buttons (Stop, the gear) are mouse-only for now; Settings is also in the
+  tray menu (Win+B, then arrow to the icon and press the menu key).
+- **Reduced motion** (tray menu) keeps the character still apart from small
+  idle changes. Until you use that switch, Little Guy follows Windows'
+  "Animation effects" setting (Accessibility > Visual effects).
+- **Quiet mode** (tray menu) stops anything Little Guy would start on its own.
+- Text follows the display's scaling (DPI), and the bubble's colours follow
+  Windows' light or dark app mode.
+
+## Privacy, in one paragraph
+
+Everything stays on your PC except what you send to the model endpoint and
+tool servers you configure. Secrets go to Windows Credential Manager, never to
+`config.toml`, the database, logs or backups. Logs redact keys and tokens. The
+threat model is in [threat-model.md](threat-model.md).

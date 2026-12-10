@@ -8,8 +8,9 @@ use windows::Win32::Graphics::Gdi::{
     DIB_RGB_COLORS,
 };
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NONE,
+    NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW,
+    NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos,
@@ -26,6 +27,7 @@ pub mod cmd {
     pub const REDUCED_MOTION: u32 = 103;
     pub const OPEN_DATA: u32 = 104;
     pub const SETTINGS: u32 = 105;
+    pub const IMPORT_PACK: u32 = 106;
     pub const EXIT: u32 = 199;
     pub const CHARACTER_BASE: u32 = 1000;
 }
@@ -108,6 +110,23 @@ impl Tray {
         }
     }
 
+    /// A Windows notification from the tray icon. Windows holds it back in
+    /// Focus mode / quiet hours (`NIIF_RESPECT_QUIET_TIME`); the caller
+    /// checks Little Guy's own quiet mode.
+    pub fn notify(&mut self, title: &str, text: &str) {
+        if !self.added {
+            return;
+        }
+        let mut d = self.data();
+        d.uFlags |= NIF_INFO;
+        d.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+        copy_tip(&mut d.szInfoTitle, title);
+        copy_tip(&mut d.szInfo, text);
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+        }
+    }
+
     pub fn remove(&mut self) {
         if self.added {
             unsafe {
@@ -163,6 +182,13 @@ impl Tray {
                         name,
                     );
                 }
+                add(sub, MF_SEPARATOR, 0, "");
+                add(
+                    sub,
+                    MF_STRING,
+                    cmd::IMPORT_PACK as usize,
+                    "Import character (.zip)...",
+                );
                 add(menu, MF_POPUP, sub.0 as usize, "Character");
             }
             if let Ok(sub) = CreatePopupMenu() {

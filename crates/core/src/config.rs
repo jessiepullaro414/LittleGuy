@@ -6,7 +6,7 @@
 //! silently stored in plain text.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Largest config file we will read. A config is a few KiB; anything bigger is a mistake.
@@ -21,6 +21,21 @@ pub struct AppConfig {
     pub models: Vec<ModelProfile>,
     #[serde(default)]
     pub mcp_servers: Vec<McpServer>,
+    #[serde(default)]
+    pub scripts: ScriptsSection,
+}
+
+/// Where saved scripts may run (phase 6). Set by hand in `config.toml`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct ScriptsSection {
+    /// Folders a script may run in; the first is its working folder. Empty
+    /// (the default) means no script runs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub approved_dirs: Vec<std::path::PathBuf>,
+    /// Python interpreter to use instead of `py.exe` / `python.exe`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub python: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -95,6 +110,157 @@ pub struct McpServer {
     #[serde(default)]
     pub enabled: bool,
     pub credential_ref: Option<String>,
+    /// Workspace ids that may use this server. Empty (the default) means no
+    /// workspace: the server's tools are offered nowhere until it is bound.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<String>,
+    /// "Allow reads without asking": tools that both carry `readOnlyHint` and
+    /// have a read-verb name (get, list, search, ...) run without an approval
+    /// card. Off by default: every remote tool asks.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_reads: bool,
+    /// Tool names (as the server lists them) that run without asking. Never
+    /// applies to tools that look destructive (delete, remove, ... or
+    /// `destructiveHint`): those always ask.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always_allow: Vec<String>,
+    /// Tool names (as the server lists them) never offered to the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny_tools: Vec<String>,
+    /// For `streamable_http` sign-in: a client id registered with the
+    /// server's authorization server, for servers without dynamic client
+    /// registration. Public identifier, not a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_client_id: Option<String>,
+    /// For `stdio`: the environment variable that receives the secret named
+    /// by `credential_ref` (e.g. a personal access token).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_env: Option<String>,
+    /// For `stdio`: extra non-secret environment variables. The child gets a
+    /// small fixed set from Little Guy's environment plus these, nothing else.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+}
+
+impl Default for McpServer {
+    /// An empty, disabled HTTP server entry: a base for struct literals
+    /// (`McpServer { id, url, ..Default::default() }`). Not valid on its own.
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            transport: McpTransport::StreamableHttp,
+            url: None,
+            command: None,
+            enabled: false,
+            credential_ref: None,
+            workspaces: Vec::new(),
+            allow_reads: false,
+            always_allow: Vec::new(),
+            deny_tools: Vec::new(),
+            oauth_client_id: None,
+            token_env: None,
+            env: BTreeMap::new(),
+        }
+    }
+}
+
+impl McpServer {
+    /// Whether this server's tools may be offered in `workspace_id`.
+    pub fn allowed_in(&self, workspace_id: &str) -> bool {
+        self.enabled && self.workspaces.iter().any(|w| w == workspace_id)
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Environment variable names that look like they carry a secret; such
+/// values belong in Credential Manager (`token_env`), not in `env`.
+fn env_name_looks_secret(name: &str) -> bool {
+    const WORDS: [&str; 12] = [
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "PASS",
+        "PAT",
+        "KEY",
+        "APIKEY",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "AUTH",
+        "COOKIE",
+    ];
+    name.to_ascii_uppercase()
+        .split('_')
+        .any(|w| WORDS.contains(&w))
+}
+
+fn is_env_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn check_mcp_extras(s: &McpServer) -> Result<(), ConfigError> {
+    let bad = |m: String| Err(ConfigError::Invalid(format!("mcp_servers.{}: {m}", s.id)));
+    let mut seen = BTreeSet::new();
+    for w in &s.workspaces {
+        if !is_id(w) || !seen.insert(w.as_str()) {
+            return bad(format!("workspace id {w:?} is invalid or repeated"));
+        }
+    }
+    for (field, list) in [
+        ("always_allow", &s.always_allow),
+        ("deny_tools", &s.deny_tools),
+    ] {
+        for t in list {
+            if t.trim().is_empty() || t.len() > 128 || t.chars().any(char::is_control) {
+                return bad(format!(
+                    "{field} has an empty, overlong or multi-line tool name"
+                ));
+            }
+        }
+    }
+    if let Some(c) = &s.oauth_client_id {
+        if s.transport != McpTransport::StreamableHttp {
+            return bad("oauth_client_id is only for streamable_http".into());
+        }
+        if c.is_empty() || c.len() > 256 || !c.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+            return bad("oauth_client_id must be 1 to 256 visible ASCII characters".into());
+        }
+    }
+    if s.transport != McpTransport::Stdio && (s.token_env.is_some() || !s.env.is_empty()) {
+        return bad("token_env and env are only for stdio".into());
+    }
+    if let Some(t) = &s.token_env {
+        if !is_env_name(t) {
+            return bad("token_env is not a valid environment variable name".into());
+        }
+        if s.credential_ref.is_none() {
+            return bad("token_env needs credential_ref (where the secret is stored)".into());
+        }
+    }
+    for (k, v) in &s.env {
+        if !is_env_name(k) {
+            return bad(format!(
+                "env name {k:?} is not a valid environment variable name"
+            ));
+        }
+        if env_name_looks_secret(k) {
+            return bad(format!(
+                "env {k} looks like a secret; store it in Credential Manager and name it with token_env"
+            ));
+        }
+        if v.len() > 4096 || v.contains('\0') {
+            return bad(format!("env {k} is too long or contains a NUL"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +330,19 @@ impl AppConfig {
         if self.app.scale > 16 {
             return bad("app.scale must be 0 (auto) to 16".into());
         }
+        for d in &self.scripts.approved_dirs {
+            if !d.is_absolute() {
+                return bad(format!(
+                    "scripts.approved_dirs: {} is not a full path",
+                    d.display()
+                ));
+            }
+        }
+        if let Some(p) = &self.scripts.python {
+            if !p.is_absolute() {
+                return bad("scripts.python must be a full path".into());
+            }
+        }
         let mut ids = BTreeSet::new();
         for m in &self.models {
             if !is_id(&m.id) || !ids.insert(m.id.as_str()) {
@@ -223,6 +402,7 @@ impl AppConfig {
             if let Some(r) = &s.credential_ref {
                 check_credential_ref(r, &s.id)?;
             }
+            check_mcp_extras(s)?;
         }
         Ok(())
     }
@@ -508,6 +688,86 @@ mod tests {
         assert!(AppConfig::parse(t).is_err());
         let t = "[[mcp_servers]]\nid = \"gh\"\ntransport = \"stdio\"\ncommand = [\"gh-mcp.exe\", \"--read-only\"]\n";
         assert!(AppConfig::parse(t).is_ok());
+    }
+
+    #[test]
+    fn old_mcp_entries_still_parse_with_safe_defaults() {
+        let t = "[[mcp_servers]]\nid = \"jira\"\ntransport = \"streamable_http\"\nurl = \"https://mcp.example.invalid\"\nenabled = true\n";
+        let c = AppConfig::parse(t).unwrap();
+        let s = &c.mcp_servers[0];
+        assert!(s.workspaces.is_empty() && !s.allow_reads);
+        assert!(s.always_allow.is_empty() && s.deny_tools.is_empty());
+        assert!(!s.allowed_in("general"), "no workspace until bound");
+        // The new fields are not written when unset, so old files stay as they were.
+        let back = toml::to_string(&c).unwrap();
+        assert!(!back.contains("workspaces") && !back.contains("allow_reads"));
+    }
+
+    #[test]
+    fn mcp_policy_fields() {
+        let base = "[[mcp_servers]]\nid = \"gh\"\ntransport = \"streamable_http\"\nurl = \"https://mcp.example.invalid\"\nenabled = true\n";
+        let ok = |extra: &str| AppConfig::parse(&format!("{base}{extra}"));
+        let c = ok("workspaces = [\"general\", \"0123abcd\"]\nallow_reads = true\nalways_allow = [\"add_comment\"]\ndeny_tools = [\"delete_repo\"]\noauth_client_id = \"little-guy-desktop\"\n").unwrap();
+        let s = &c.mcp_servers[0];
+        assert!(s.allowed_in("general") && s.allowed_in("0123abcd") && !s.allowed_in("other"));
+        assert!(s.allow_reads);
+        assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+        let mut off = s.clone();
+        off.enabled = false;
+        assert!(!off.allowed_in("general"), "disabled servers are nowhere");
+        assert!(ok("workspaces = [\"General Stuff\"]\n").is_err());
+        assert!(ok("workspaces = [\"a\", \"a\"]\n").is_err());
+        assert!(ok("always_allow = [\"\"]\n").is_err());
+        assert!(ok("oauth_client_id = \"has space\"\n").is_err());
+        assert!(ok("token_env = \"GH_TOKEN\"\n").is_err(), "stdio only");
+        assert!(ok("env = { A = \"b\" }\n").is_err(), "stdio only");
+    }
+
+    #[test]
+    fn stdio_env_rules() {
+        let base =
+            "[[mcp_servers]]\nid = \"gh\"\ntransport = \"stdio\"\ncommand = [\"gh-mcp.exe\"]\n";
+        let ok = |extra: &str| AppConfig::parse(&format!("{base}{extra}"));
+        assert!(ok("credential_ref = \"LittleGuy/mcp/gh\"\ntoken_env = \"GITHUB_PERSONAL_ACCESS_TOKEN\"\nenv = { GITHUB_TOOLSETS = \"issues\" }\n").is_ok());
+        assert!(
+            ok("token_env = \"GH_TOKEN\"\n").is_err(),
+            "needs credential_ref"
+        );
+        assert!(ok("credential_ref = \"LittleGuy/mcp/gh\"\ntoken_env = \"1BAD\"\n").is_err());
+        assert!(
+            ok("env = { GITHUB_TOKEN = \"ghp_x\" }\n").is_err(),
+            "secret-looking name"
+        );
+        assert!(ok("env = { API_KEY = \"x\" }\n").is_err());
+        assert!(ok("env = { \"A-B\" = \"x\" }\n").is_err());
+        assert!(ok("oauth_client_id = \"x\"\n").is_err(), "http only");
+    }
+
+    #[test]
+    fn mcp_server_default_is_a_base_for_literals() {
+        let s = McpServer {
+            id: "x".into(),
+            url: Some("https://mcp.example.invalid".into()),
+            ..Default::default()
+        };
+        let c = AppConfig {
+            mcp_servers: vec![s],
+            ..Default::default()
+        };
+        assert!(c.validate().is_ok());
+        assert!(!c.mcp_servers[0].enabled);
+    }
+
+    #[test]
+    fn script_folders_must_be_full_paths() {
+        let ok = AppConfig::parse("[scripts]\napproved_dirs = ['C:\\Work\\scripts']\n").unwrap();
+        assert_eq!(ok.scripts.approved_dirs.len(), 1);
+        assert!(AppConfig::parse("[scripts]\napproved_dirs = ['scripts']\n").is_err());
+        assert!(AppConfig::parse("")
+            .unwrap()
+            .scripts
+            .approved_dirs
+            .is_empty());
     }
 
     #[test]

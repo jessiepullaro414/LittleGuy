@@ -359,6 +359,13 @@ fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         ]),
         enabled: true,
         credential_ref: None,
+        workspaces: Vec::new(),
+        allow_reads: false,
+        always_allow: Vec::new(),
+        deny_tools: Vec::new(),
+        oauth_client_id: None,
+        token_env: None,
+        env: Default::default(),
     });
     let companion = CompanionForm {
         characters: vec![
@@ -370,6 +377,7 @@ fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         reduced_motion: false,
         always_on_top: true,
         hide_in_fullscreen: true,
+        launch_at_login: false,
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

@@ -711,7 +711,9 @@ fn report_tool(store: &Store, ctx: &Ctx<'_>, a: &Value) -> Result<Done, ToolErr>
         data.completed.len(),
         data.journal.len()
     );
-    Ok(Done::read(report_json(&data, ctx.tz), note))
+    let mut done = Done::read(report_json(&data, ctx.tz), note);
+    done.actions.push(Action::ReportDrafted);
+    Ok(done)
 }
 
 // ---- writes ----
@@ -885,7 +887,9 @@ fn journal_add(store: &Store, ctx: &Ctx<'_>, a: &Value) -> Result<Done, ToolErr>
                                  "evidence": e.evidence.as_str(),
                                  "task": task.map(|t| format!("#{}", t.seq))}}),
         undo: Some(json!({"op": "journal_add", "id": e.id})),
-        actions: Vec::new(),
+        actions: vec![Action::JournalAdded {
+            entry_id: e.id.clone(),
+        }],
     })
 }
 
@@ -973,6 +977,11 @@ fn inbox_triage(store: &Store, ctx: &Ctx<'_>, a: &Value) -> Result<Done, ToolErr
             "created_id": r.created.as_ref().map(|(_, id)| id.clone()),
             "after": after,
         })),
-        actions: Vec::new(),
+        actions: match &r.created {
+            Some(("journal", id)) => vec![Action::JournalAdded {
+                entry_id: id.clone(),
+            }],
+            _ => Vec::new(),
+        },
     })
 }
