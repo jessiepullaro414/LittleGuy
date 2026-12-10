@@ -12,14 +12,14 @@ use std::time::Instant;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::*;
 
-struct Shot {
+pub(crate) struct Shot {
     w: i32,
     h: i32,
     px: Vec<u32>,
 }
 
 /// The window's pixels as they are on its surface now (no repaint).
-fn grab(h: HWND) -> Shot {
+pub(crate) fn grab(h: HWND) -> Shot {
     unsafe {
         let _ = GdiFlush();
         let mut rc = RECT::default();
@@ -57,7 +57,7 @@ fn grab(h: HWND) -> Shot {
 }
 
 /// Pixels that differ visibly.
-fn diff(a: &Shot, b: &Shot) -> usize {
+pub(crate) fn diff(a: &Shot, b: &Shot) -> usize {
     let far = |x: u32, y: u32| {
         [0, 8, 16]
             .iter()
@@ -69,17 +69,28 @@ fn diff(a: &Shot, b: &Shot) -> usize {
         .count()
 }
 
-fn pump() {
+/// One window test at a time: they share the screen and the focus.
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Handle the messages waiting, except those of the real mouse: someone may
+/// be using the computer.
+pub(crate) fn pump() {
     unsafe {
         let mut m = MSG::default();
         while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+            if (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || m.message == WM_MOUSELEAVE {
+                continue;
+            }
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
     }
 }
 
-fn save_shot(name: &str, s: &Shot) {
+pub(crate) fn save_shot(name: &str, s: &Shot) {
     let Ok(dir) = std::env::var("LG_PAINT_DIR") else {
         return;
     };
@@ -97,7 +108,7 @@ fn save_shot(name: &str, s: &Shot) {
     .unwrap();
 }
 
-fn repaint(h: HWND) {
+pub(crate) fn repaint(h: HWND) {
     unsafe {
         let _ = RedrawWindow(
             Some(h),
@@ -112,6 +123,7 @@ fn repaint(h: HWND) {
 #[test]
 #[ignore = "opens a real window"]
 fn settings_scroll_leaves_a_clean_window() {
+    let _turn = alone();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }

@@ -91,7 +91,11 @@ the backup in its place, so a restore can itself be undone the same way.
   with the script on the next lines, then click **Approve and run**. They run
   only after you approve that exact version, in Little Guy's `scripts`
   folder (or the folders in `[scripts] approved_dirs` in `config.toml`).
-- **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe`, `/wear`.
+- **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe` (or
+  "Wardrobe..." in the tray menu) opens a window with everything there is to
+  wear. Click something to put it on, click it again to take it off; the
+  character on your desktop changes at once. `/wear` and `/unwear` do the
+  same from the chat.
 - **Treats**: `/treat` (or `/treat a biscuit`) when Little Guy did a good job:
   it celebrates and thanks you in its own words.
   Tray > Character > Import character (.zip)... adds a character pack.

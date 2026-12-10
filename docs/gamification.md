@@ -113,7 +113,8 @@ Handled by `littleguy_rewards::run_command` (call it before
 `littleguy_work::run_command`, which answers unknown commands with an error):
 
 - `/xp` or `/level`: level, XP bar, streak and counts, next level unlock.
-- `/wardrobe`: what the current character wears, owned items by slot, in-season
+- `/wardrobe`: opens the wardrobe window (below). `/wardrobe list` answers in
+  words: what the current character wears, owned items by slot, in-season
   items, and what is still to find with how.
 - `/wear <item>`: by id or name, any case (`/wear santa hat`, `/wear Winter hat`).
 - `/unwear <slot|item>`: `head`, `face`, `neck` (or `waist`), `body` (or
@@ -128,6 +129,16 @@ Handled by `littleguy_rewards::run_command` (call it before
 `/wear` and `/unwear` return `Action::WardrobeChanged { character_id }`;
 `/treat` returns `Action::Treat { character_id, count }`, which the app turns
 into the celebrate animation.
+
+## The wardrobe window
+
+`crates/desktop/src/ui/wardrobe.rs`, opened by `/wardrobe` and the tray's
+"Wardrobe..." item: the character in its outfit (its idle animation) and a
+tile for every item, in slot order. A click wears an item or takes it off
+at once (`equip` / `unequip`, the same rules as the commands); a locked one
+says how to get it. "Take it all off" clears every slot. Arrow keys move
+around the tiles, Enter or Space picks, Esc closes. The window follows
+`/wear`, `/unwear`, a character switch and new unlocks while it is open.
 
 ## Wardrobe art and compositing
 

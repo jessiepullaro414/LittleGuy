@@ -10,13 +10,16 @@
 //! `<out>-settings-light.png` (real size, scrolled to the top),
 //! `<out>-settings-light-full.png` and `<out>-settings-dark-full.png` (all
 //! content), `<out>-settings-error.png` (a Save error) and
-//! `<out>-settings-warning.png` (config.toml failed to load).
+//! `<out>-settings-warning.png` (config.toml failed to load);
+//! `<out>-wardrobe-light.png` and `<out>-wardrobe-dark.png` (run from the
+//! repository: they need its `packs` folder).
 
 use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
 use super::form::{CompanionForm, Form};
 use super::gfx::{col, rect, Gfx, Theme};
 use super::settings::{self, Banner, BannerKind};
 use super::tail;
+use super::wardrobe;
 use crate::geometry::{self, Corner, Rect};
 use littleguy_core::config::{AppConfig, McpServer, McpTransport};
 use std::mem::ManuallyDrop;
@@ -505,6 +508,44 @@ fn settings_shot(
     c.save(path)
 }
 
+fn wardrobe_shot(
+    g: &Gfx,
+    theme: &Theme,
+    data: &wardrobe::Data,
+    scale: f32,
+    path: &str,
+) -> Result<()> {
+    let (m, h) = (28.0, data.height());
+    let c = Canvas::new(
+        g,
+        ((wardrobe::W + 2.0 * m) * scale).round() as u32,
+        ((h + 2.0 * m) * scale).round() as u32,
+        scale,
+    )?;
+    let v = wardrobe::View {
+        g,
+        theme,
+        data,
+        status: wardrobe::DEFAULT_TIP,
+        frame: 0,
+        hover_close: false,
+        stand_ins: true,
+    };
+    let win = rect(m, m, m + wardrobe::W, m + h);
+    unsafe {
+        c.rt.BeginDraw();
+        c.rt.Clear(Some(&col(theme.desk, 1.0)));
+        c.shadow(theme, win);
+        c.window(g, theme, win, || {
+            c.rt.SetTransform(&Matrix3x2::translation(m, m));
+            wardrobe::paint(&c.rt, &c.brush, &v);
+            c.rt.SetTransform(&Matrix3x2::identity());
+        })?;
+        c.rt.EndDraw(None, None)?;
+    }
+    c.save(path)
+}
+
 /// Render every snapshot. `out` names the files (see the module docs).
 pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
     unsafe {
@@ -593,6 +634,13 @@ pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
         scale,
         &file("settings-warning"),
     )?;
+    let packs = std::path::Path::new("packs");
+    if let Some(d) = wardrobe::sample(packs, "walrus", &["party_hat", "cozy_scarf"]) {
+        wardrobe_shot(&g, &light, &d, scale, &file("wardrobe-light"))?;
+    }
+    if let Some(d) = wardrobe::sample(packs, "kirby", &["santa_hat", "ugly_sweater"]) {
+        wardrobe_shot(&g, &dark, &d, scale, &file("wardrobe-dark"))?;
+    }
     super::gfx::release_shared();
     Ok(written)
 }

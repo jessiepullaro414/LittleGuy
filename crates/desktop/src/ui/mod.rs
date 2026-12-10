@@ -9,7 +9,8 @@
 //! - `chat`: the chat panel window and its state
 //! - `form`: the settings form model (pure, tested)
 //! - `settings`: the settings window
-//! - `snapshot`: `--snapshot`, offscreen PNGs of both windows
+//! - `wardrobe`: the wardrobe window
+//! - `snapshot`: `--snapshot`, offscreen PNGs of the windows
 
 pub mod bubble;
 pub mod chat;
@@ -21,6 +22,7 @@ pub mod settings;
 pub mod snapshot;
 pub mod tail;
 pub mod uia;
+pub mod wardrobe;
 
 use windows::core::{w, BOOL};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM};

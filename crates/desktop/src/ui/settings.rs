@@ -777,7 +777,7 @@ impl View<'_> {
     }
 }
 
-fn close_rect(w: f32) -> D2D_RECT_F {
+pub(super) fn close_rect(w: f32) -> D2D_RECT_F {
     let cy = HEADER_H / 2.0;
     rect(w - 42.0, cy - 16.0, w - 10.0, cy + 16.0)
 }
@@ -3668,7 +3668,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
 
 #[cfg(test)]
 #[path = "settings_paint_test.rs"]
-mod paint_test;
+pub(super) mod paint_test;
 
 #[cfg(test)]
 mod tests {

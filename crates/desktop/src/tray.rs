@@ -29,6 +29,7 @@ pub mod cmd {
     pub const SETTINGS: u32 = 105;
     pub const IMPORT_PACK: u32 = 106;
     pub const PAUSE_JOBS: u32 = 107;
+    pub const WARDROBE: u32 = 108;
     pub const EXIT: u32 = 199;
     pub const CHARACTER_BASE: u32 = 1000;
 }
@@ -211,6 +212,7 @@ impl Tray {
                 cmd::PAUSE_JOBS as usize,
                 "Pause scheduled jobs",
             );
+            add(menu, MF_STRING, cmd::WARDROBE as usize, "Wardrobe...");
             add(menu, MF_STRING, cmd::SETTINGS as usize, "Settings...");
             add(menu, MF_STRING, cmd::OPEN_DATA as usize, "Open data folder");
             add(menu, MF_SEPARATOR, 0, "");

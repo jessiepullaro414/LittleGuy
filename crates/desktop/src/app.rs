@@ -12,7 +12,7 @@ use crate::local_tools::LocalTools;
 use crate::monitor;
 use crate::surface::Surface;
 use crate::tray::{self, MenuState, Tray};
-use crate::ui::{chat, settings, tail};
+use crate::ui::{chat, settings, tail, wardrobe};
 use crate::win::{wide, LOWORD};
 use littleguy_agent::{
     build_request, build_summary_request, estimate_tools_tokens, AgentError, AgentEvent,
@@ -76,6 +76,8 @@ const WM_APPROVAL: u32 = WM_APP + 7;
 const WM_MCP: u32 = WM_APP + 8;
 /// A `/watch` ended (posted from its thread).
 const WM_WATCH: u32 = WM_APP + 9;
+/// `/wardrobe`: open the window once the command is done.
+const WM_WARDROBE: u32 = WM_APP + 10;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -493,11 +495,14 @@ pub fn run() -> Result<(), BoxError> {
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            // Tab, Enter and Esc in the settings window.
-            if let Some(h) = settings::hwnd() {
-                if IsDialogMessageW(h, &msg).as_bool() {
-                    continue;
-                }
+            // Tab, Enter and Esc in the settings and wardrobe windows.
+            let dialogs = [settings::hwnd(), wardrobe::hwnd()];
+            if dialogs
+                .into_iter()
+                .flatten()
+                .any(|h| IsDialogMessageW(h, &msg).as_bool())
+            {
+                continue;
             }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -507,6 +512,7 @@ pub fn run() -> Result<(), BoxError> {
         }
     }
     settings::close();
+    wardrobe::close();
     chat::destroy();
     // MCP servers first: their processes and readers live on the model
     // client's runtime, which waits for them when it shuts down.
@@ -1248,7 +1254,8 @@ impl App {
         })
     }
 
-    /// The desktop's own helpers: `/watch`, `/focus`, `/digest`, `/clip`.
+    /// The desktop's own helpers: `/watch`, `/focus`, `/digest`, `/clip`,
+    /// and the `/wardrobe` window.
     /// `None` for anything else.
     fn helper_command(&mut self, text: &str) -> Option<Submitted> {
         let body = text.strip_prefix('/')?;
@@ -1257,6 +1264,14 @@ impl App {
             None => (body, ""),
         };
         let name = name.to_ascii_lowercase();
+        // `/wardrobe list` is the list in words, below.
+        if name == "wardrobe" && rest.is_empty() && self.store.is_some() {
+            unsafe {
+                let _ = PostMessageW(Some(self.sprite), WM_WARDROBE, WPARAM(0), LPARAM(0));
+            }
+            let reply = "The wardrobe is open: pick something to try on.";
+            return Some(self.helper_reply(text, Ok(reply.into())));
+        }
         if name == "clip" {
             return Some(self.clip_command(text, crate::clip::parse(rest)));
         }
@@ -2623,7 +2638,10 @@ impl App {
                 tracing::info!(count = rewards.len(), "rewards");
                 self.reward_notes
                     .extend(rewards.iter().map(littleguy_rewards::Reward::message));
-                littleguy_rewards::celebration(&rewards)
+                let party = littleguy_rewards::celebration(&rewards);
+                // Something may have been unlocked.
+                self.refresh_wardrobe();
+                party
             }
             Ok(_) => None,
             Err(e) => {
@@ -2659,6 +2677,93 @@ impl App {
             }
             _ => Outfit::empty(),
         };
+        self.refresh_wardrobe();
+    }
+
+    /// What the wardrobe window shows. `None` without the database.
+    fn wardrobe_data(&self) -> Option<wardrobe::Data> {
+        let store = self.store.as_ref()?;
+        let pack = self.pack();
+        let inventory = littleguy_rewards::inventory(store, Timestamp::now(), &self.tz);
+        let worn = littleguy_rewards::equipped(store, pack.id());
+        match (inventory, worn) {
+            (Ok(inventory), Ok(worn)) => {
+                let worn: Vec<&str> = worn.iter().map(|e| e.def.id).collect();
+                Some(wardrobe::Data::new(
+                    pack,
+                    &self.items,
+                    &inventory,
+                    &worn,
+                    self.reduced_motion,
+                ))
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::warn!(error = %e, "wardrobe unavailable");
+                None
+            }
+        }
+    }
+
+    /// The open wardrobe window, after something it shows has changed.
+    fn refresh_wardrobe(&self) {
+        if wardrobe::hwnd().is_some() {
+            if let Some(data) = self.wardrobe_data() {
+                wardrobe::refresh(data);
+            }
+        }
+    }
+
+    /// A click in the wardrobe window: wear `id`, or take it off. Returns
+    /// what to say there.
+    fn wardrobe_pick(&mut self, id: &str) -> Option<String> {
+        let store = self.store.as_ref()?;
+        let (character_id, name) = (self.pack().id(), self.pack().name());
+        let def = littleguy_rewards::item(id)?;
+        let worn = littleguy_rewards::equipped(store, character_id)
+            .is_ok_and(|w| w.iter().any(|e| e.def.id == id));
+        let done = if worn {
+            littleguy_rewards::unequip(store, character_id, def.slot)
+                .map(|_| format!("Took off the {}.", def.name))
+        } else {
+            littleguy_rewards::equip(store, character_id, id, Timestamp::now(), &self.tz).map(
+                |rewards| {
+                    let mut s = format!("{name} is wearing the {}.", def.name);
+                    for r in &rewards {
+                        s.push(' ');
+                        s.push_str(&r.message());
+                    }
+                    s
+                },
+            )
+        };
+        tracing::info!(
+            item = id,
+            on = !worn,
+            error = done.is_err(),
+            "wardrobe pick"
+        );
+        match done {
+            Ok(s) => {
+                let character_id = character_id.to_string();
+                self.apply_action(WorkAction::WardrobeChanged { character_id });
+                Some(s)
+            }
+            // Locked: how to get it.
+            Err(e) => Some(e.message()),
+        }
+    }
+
+    /// The wardrobe window's "Take it all off".
+    fn wardrobe_clear(&mut self) -> Option<String> {
+        let store = self.store.as_ref()?;
+        let character_id = self.pack().id().to_string();
+        for e in littleguy_rewards::equipped(store, &character_id).ok()? {
+            if let Err(e) = littleguy_rewards::unequip(store, &character_id, e.slot) {
+                return Some(e.message());
+            }
+        }
+        self.apply_action(WorkAction::WardrobeChanged { character_id });
+        Some("All off.".into())
     }
 
     /// Seasonal items coming into (or out of) season: say so once at start.
@@ -3147,6 +3252,7 @@ impl App {
                 return Some(ChatAction::Show);
             }
             tray::cmd::SETTINGS => return Some(ChatAction::Settings),
+            tray::cmd::WARDROBE => return Some(ChatAction::Wardrobe),
             tray::cmd::IMPORT_PACK => return Some(ChatAction::Import),
             tray::cmd::PAUSE_JOBS => {
                 self.jobs_paused = !self.jobs_paused;
@@ -3194,6 +3300,7 @@ const PREVIEW_BASE: u32 = 2000;
 enum ChatAction {
     Show,
     Settings,
+    Wardrobe,
     Import,
     Exit,
 }
@@ -3375,6 +3482,33 @@ pub fn open_settings() {
     }
 }
 
+/// `/wardrobe` and the tray's "Wardrobe..." item.
+pub fn open_wardrobe() {
+    let data = with_app(|a| {
+        let mon = a.monitor();
+        let at = wardrobe::Place {
+            work: mon.work,
+            dpi: mon.dpi,
+            topmost: a.cfg.app.always_on_top,
+        };
+        a.wardrobe_data().map(|d| (d, at))
+    });
+    match data {
+        Some(Some((data, at))) => wardrobe::open(data, at),
+        _ => tracing::warn!("the wardrobe could not be opened"),
+    }
+}
+
+/// The wardrobe window: an item was clicked. Returns what to say there.
+pub fn wardrobe_pick(id: &str) -> Option<String> {
+    with_app(|a| a.wardrobe_pick(id)).flatten()
+}
+
+/// The wardrobe window: "Take it all off".
+pub fn wardrobe_clear() -> Option<String> {
+    with_app(|a| a.wardrobe_clear()).flatten()
+}
+
 /// Called by the settings window after a successful Save.
 pub fn apply_settings(cfg: &AppConfig, applied: &settings::Applied) {
     with_app(|a| a.apply_settings(cfg, applied));
@@ -3431,6 +3565,7 @@ fn tray_menu(hwnd: HWND) {
     match with_app(|a| a.command(chosen)).flatten() {
         Some(ChatAction::Show) => show_chat(),
         Some(ChatAction::Settings) => open_settings(),
+        Some(ChatAction::Wardrobe) => open_wardrobe(),
         Some(ChatAction::Import) => {
             // The file dialog is modal: run it with no app state borrowed.
             if let Some(path) = crate::ui::pick::pack_file(hwnd) {
@@ -3522,6 +3657,10 @@ unsafe extern "system" fn sprite_proc(
             }
             WM_SCRIPT_DONE => {
                 jobs_tick(App::on_script_done);
+                After::Nothing
+            }
+            WM_WARDROBE => {
+                open_wardrobe();
                 After::Nothing
             }
             WM_WATCH => {

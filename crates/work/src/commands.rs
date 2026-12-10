@@ -167,7 +167,8 @@ const HELP: &str = "\
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
 
 **Wardrobe and treats**
-- `/xp` · `/achievements` · `/wardrobe` · `/wear party hat` · `/unwear head`
+- `/wardrobe` opens the wardrobe: click things to try them on · `/wardrobe list`
+- `/wear party hat` · `/unwear head` · `/xp` · `/achievements`
 - `/treat` (or `/treat a biscuit`) when Little Guy did a good job
 
 Due dates: today, tomorrow, fri, next mon, in 3 days, dec 12, 2026-12-12, eod; add `at 3pm` or `15:00`.";

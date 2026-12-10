@@ -6,6 +6,10 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **The wardrobe is a window**: `/wardrobe`, or "Wardrobe..." in the tray
+  menu, shows the character and everything there is to wear. Click to put
+  something on or take it off; locked items say how to get them.
+  `/wardrobe list` is the list in words.
 - Settings scrolls cleanly. The controls used to move one at a time, so on
   some screens and mice they lagged behind the page and left pieces of each
   other in the wrong place; now the page moves as one, about three times
