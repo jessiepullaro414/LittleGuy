@@ -257,7 +257,37 @@ fn transcript(g: &Gfx) -> Result<Vec<Msg>> {
         g.build(&mut m)?;
         msgs.push(m);
     }
+    // The newest message: an approval card for a read, with its buttons.
+    let req = sample_request();
+    let mut m = Msg::new(false, crate::mcp_glue::card(&req, "14:05"));
+    m.buttons = crate::mcp_glue::card_buttons(&req)
+        .iter()
+        .map(|(l, c)| bubble::MsgButton::new(l, c))
+        .collect();
+    g.build(&mut m)?;
+    msgs.push(m);
     Ok(msgs)
+}
+
+fn sample_request() -> littleguy_mcp::ApprovalRequest {
+    littleguy_mcp::ApprovalRequest {
+        id: "3f9a1c2e77aa".into(),
+        workspace_id: "general".into(),
+        conversation_id: None,
+        server_id: "tracker".into(),
+        tool: "get_issue".into(),
+        tool_title: None,
+        model_name: "tracker__get_issue".into(),
+        class: littleguy_mcp::ToolClass::Unknown,
+        arguments: r#"{"id":482}"#.into(),
+        args_hash: String::new(),
+        preview: "tracker: get_issue
+id: 482"
+            .into(),
+        consequence: "Reads data from tracker.".into(),
+        requested_ms: 0,
+        expires_ms: 0,
+    }
 }
 
 /// One chat picture: the walrus in `corner` of a pretend work area, the bubble
@@ -303,7 +333,7 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, scale: f32, path: &str) -> Resul
                 pill_h: bubble::PILL_MIN_H,
                 msgs: &msgs,
                 content_h,
-                scroll: (content_h - view_h).max(0.0) * 0.62,
+                scroll: (content_h - view_h).max(0.0),
                 hover: Hit::None,
                 streaming: false,
                 input_empty: true,

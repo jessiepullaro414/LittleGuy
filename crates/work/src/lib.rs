@@ -117,6 +117,27 @@ pub enum Action {
     JobsChanged,
 }
 
+/// A button under a reply. Clicking it sends `command` exactly as if the
+/// user had typed it, so a button can do nothing a typed command can't. Only
+/// the app's own command code makes buttons: text from the model, a tool or a
+/// server never becomes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Button {
+    /// Short label ("Approve and run").
+    pub label: String,
+    /// The command it sends ("/script approve 2 1a2b3c4d run").
+    pub command: String,
+}
+
+impl Button {
+    pub fn new(label: impl Into<String>, command: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            command: command.into(),
+        }
+    }
+}
+
 /// What a command shows in the bubble.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
@@ -126,6 +147,9 @@ pub struct Reply {
     pub actions: Vec<Action>,
     /// The command failed or was not understood (nothing was changed).
     pub is_error: bool,
+    /// Buttons under the reply (the first is the main one). One click and
+    /// they go away.
+    pub buttons: Vec<Button>,
 }
 
 impl Reply {
@@ -134,6 +158,7 @@ impl Reply {
             markdown: markdown.into(),
             actions: Vec::new(),
             is_error: false,
+            buttons: Vec::new(),
         }
     }
 
@@ -142,6 +167,7 @@ impl Reply {
             markdown: markdown.into(),
             actions: Vec::new(),
             is_error: true,
+            buttons: Vec::new(),
         }
     }
 

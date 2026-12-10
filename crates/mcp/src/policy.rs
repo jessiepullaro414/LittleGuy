@@ -191,6 +191,23 @@ pub fn classify(name: &str, a: &ToolAnnotations) -> ToolClass {
     }
 }
 
+/// Whether an approval card may offer "always allow" for this tool: it
+/// looks like it only reads. Either it classified as [`ToolClass::Read`], or
+/// nothing marks it as a write ([`ToolClass::Unknown`]) and its name is a
+/// read (get, list, search, ...). Writes and destructive tools never get
+/// the offer, so each of their calls keeps its own card. Choosing it puts
+/// the tool in the server's `always_allow`, which still never covers a tool
+/// that looks destructive.
+pub fn offers_always(tool: &str, class: ToolClass) -> bool {
+    match class {
+        ToolClass::Read => true,
+        ToolClass::Unknown => name_words(tool)
+            .iter()
+            .any(|w| READ_WORDS.contains(&w.as_str())),
+        ToolClass::Write | ToolClass::Destructive => false,
+    }
+}
+
 /// Whether `tool` is hidden from the model by the server's config.
 pub fn is_denied(cfg: &McpServer, tool: &str) -> bool {
     cfg.deny_tools.iter().any(|t| t == tool)
@@ -237,6 +254,24 @@ mod tests {
             enabled: true,
             workspaces: vec!["general".into()],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn always_is_offered_only_for_reads() {
+        assert!(offers_always("search_issues", ToolClass::Read));
+        // No hint from the server, but a read name and no write word.
+        assert!(offers_always("get_issue", ToolClass::Unknown));
+        assert!(offers_always("listPullRequests", ToolClass::Unknown));
+        assert!(!offers_always("frobnicate", ToolClass::Unknown));
+        assert!(!offers_always("get_issue", ToolClass::Write));
+        assert!(!offers_always("list_and_delete", ToolClass::Destructive));
+        for (name, ann) in [
+            ("get_or_create_issue", ann(None, None)),
+            ("search_issues", ann(Some(false), None)),
+            ("get_issue", ann(None, Some(true))),
+        ] {
+            assert!(!offers_always(name, classify(name, &ann)), "{name}");
         }
     }
 

@@ -87,8 +87,19 @@ sign-in.
 **By default, every tool of every server asks first.** When the model wants
 to use one, the chat shows a card with the server, the tool, the exact
 arguments, a short preview and what approving means, and the reply waits.
-Type `/approve` to run that one call, once, with exactly those arguments, or
-`/deny`; Stop also refuses it. One card is open at a time. If the model changes anything, or
+Click **Approve** (or type `/approve`) to run that one call, once, with
+exactly those arguments, or **Deny** (`/deny`); Stop also refuses it. The
+buttons name their card, so a button left on an old card can never answer a
+newer one; once a card is answered or lapses, its buttons go away.
+
+When the call looks like it only reads data, the card also offers **Always
+allow** (`/approve always`): it runs this call and adds the tool to the
+server's `always_allow` in config.toml, so later calls to that tool run
+without a card. A call looks like a read when the server marks it read-only
+and its name is a read, or when nothing marks it as a write and its name is
+a read (get, list, search, ...) with no write or delete word in it. Writes
+and deletes never get the offer, and `always_allow` never covers a tool that
+looks destructive. To undo it, take the tool out of `always_allow`. One card is open at a time. If the model changes anything, or
 calls again, you are asked again. A card you do not answer within five
 minutes expires and the call does not run.
 

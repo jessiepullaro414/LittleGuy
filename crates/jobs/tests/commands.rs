@@ -3,7 +3,7 @@ mod common;
 use common::{at, cmd, cmd_at, now, store, tz, WS};
 use littleguy_jobs::{due, run_tool, tool_specs, ApprovedScript, JobAction};
 use littleguy_store::{JobRunStatus, Provenance};
-use littleguy_work::Action;
+use littleguy_work::{Action, Button};
 use serde_json::{json, Value};
 
 #[test]
@@ -160,12 +160,22 @@ fn scripts_need_review_and_approval() {
         "{}",
         r.markdown
     );
-    // Not approved: it won't run.
+    // Not approved: it won't run, but the reply shows it with buttons to
+    // approve this exact version (by fingerprint).
     let r = cmd(&s, "/script run 1");
     assert!(
-        r.is_error && r.markdown.contains("isn't approved"),
+        r.actions.is_empty() && r.markdown.contains("isn't approved"),
         "{}",
         r.markdown
+    );
+    assert!(r.markdown.contains("```powershell\nGet-PSDrive C"));
+    let fp0 = s.get_script_by_seq(WS, 1).unwrap().unwrap().sha256[..8].to_string();
+    assert_eq!(
+        r.buttons,
+        vec![
+            Button::new("Approve and run", format!("/script approve 1 {fp0} run")),
+            Button::new("Approve", format!("/script approve 1 {fp0}")),
+        ]
     );
     let r = cmd(&s, "/script show S1");
     assert!(
@@ -196,7 +206,7 @@ fn scripts_need_review_and_approval() {
         "{}",
         r.markdown
     );
-    assert!(cmd(&s, "/script run 1").is_error);
+    assert!(cmd(&s, "/script run 1").actions.is_empty());
     assert!(ApprovedScript::load(&s, WS, &sc.id).is_err());
     let r = cmd(&s, "/script approve 1");
     assert!(!r.is_error);
@@ -204,6 +214,53 @@ fn scripts_need_review_and_approval() {
         ApprovedScript::load(&s, WS, &sc.id).unwrap().body(),
         "Get-Date"
     );
+}
+
+#[test]
+fn saving_offers_approve_and_run_in_one_step() {
+    let s = store();
+    let r = cmd(
+        &s,
+        "/script add powershell Disk check\nGet-PSDrive C | Select-Object Used,Free",
+    );
+    let sc = s.get_script_by_seq(WS, 1).unwrap().unwrap();
+    let fp = sc.sha256[..8].to_string();
+    assert!(r.markdown.contains(&fp), "{}", r.markdown);
+    assert_eq!(r.buttons[0].command, format!("/script approve 1 {fp} run"));
+    // The button's command approves and runs in one go.
+    let r = cmd(&s, &r.buttons[0].command);
+    assert!(!r.is_error, "{}", r.markdown);
+    assert!(r.markdown.contains("Running it now"), "{}", r.markdown);
+    assert_eq!(
+        r.actions,
+        vec![Action::RunScript {
+            script_id: sc.id.clone()
+        }]
+    );
+    // An edit made after the button was shown: its fingerprint no longer
+    // matches, so nothing is approved and nothing runs.
+    let shown = format!("/script approve 1 {fp} run");
+    cmd(&s, "/script edit 1\nRemove-Item important.txt");
+    let r = cmd(&s, &shown);
+    assert!(
+        r.is_error && r.markdown.contains("changed since"),
+        "{}",
+        r.markdown
+    );
+    assert!(r.actions.is_empty());
+    assert!(ApprovedScript::load(&s, WS, &sc.id).is_err());
+    // `run` without a fingerprint also works, and an approved script offers Run.
+    let r = cmd(&s, "/script approve 1 run");
+    assert_eq!(r.actions.len(), 1, "{}", r.markdown);
+    let r = cmd(&s, "/script show 1");
+    assert_eq!(r.buttons, vec![Button::new("Run it now", "/script run 1")]);
+    for bad in [
+        "/script approve 1 run abcd1234",
+        "/script approve 1 run run",
+        "/script approve 1 xyz",
+    ] {
+        assert!(cmd(&s, bad).is_error, "{bad}");
+    }
 }
 
 #[test]

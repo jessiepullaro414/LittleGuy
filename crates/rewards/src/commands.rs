@@ -22,6 +22,7 @@ fn ok(markdown: String) -> Reply {
         markdown,
         actions: Vec::new(),
         is_error: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -30,6 +31,7 @@ fn err(markdown: String) -> Reply {
         markdown,
         actions: Vec::new(),
         is_error: true,
+        buttons: Vec::new(),
     }
 }
 

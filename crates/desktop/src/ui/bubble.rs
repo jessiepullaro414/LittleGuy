@@ -43,6 +43,10 @@ pub const PILL_PAD_Y: f32 = 11.0;
 pub const PILL_MIN_H: f32 = 44.0;
 const SEND_D: f32 = 32.0;
 const ICON_BTN: f32 = 32.0;
+const BTN_H: f32 = 30.0;
+const BTN_PAD_X: f32 = 14.0;
+const BTN_GAP: f32 = 8.0;
+const BTN_TOP: f32 = 10.0;
 pub const LINE_STEP: f32 = 20.0;
 
 /// Fixed text the chat draws: the title, the input hint (snapshot only) and "Copied".
@@ -272,7 +276,33 @@ impl Gfx {
             w = w.max(b.x + b.w);
             m.blocks.push(b);
         }
-        if m.blocks.is_empty() {
+        if !m.buttons.is_empty() {
+            // A row of buttons under the text, wrapping when they don't fit.
+            let (mut x, mut row_y) = (
+                0.0f32,
+                if m.blocks.is_empty() {
+                    0.0
+                } else {
+                    y + BTN_TOP
+                },
+            );
+            for b in &mut m.buttons {
+                let l = self.layout(&b.label, &self.button, inner)?;
+                let tw = metrics(&l)?.widthIncludingTrailingWhitespace;
+                b.w = (tw + 2.0 * BTN_PAD_X).ceil().min(inner);
+                if x > 0.0 && x + b.w > inner {
+                    x = 0.0;
+                    row_y += BTN_H + BTN_GAP;
+                }
+                b.x = x;
+                b.y = row_y;
+                b.layout = Some(l);
+                x += b.w + BTN_GAP;
+                w = w.max(b.x + b.w);
+            }
+            y = row_y + BTN_H;
+        }
+        if m.blocks.is_empty() && m.buttons.is_empty() {
             m.w = 56.0;
             m.h = 34.0;
         } else {
@@ -326,10 +356,38 @@ impl LBlock {
     }
 }
 
+/// A button under an app message (an approval card, a saved script). Only the
+/// app's own code adds these, never Markdown: clicking one sends `command`
+/// as if the user had typed it.
+pub struct MsgButton {
+    pub label: String,
+    pub command: String,
+    pub layout: Option<IDWriteTextLayout>,
+    /// Box relative to the bubble's content origin.
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+}
+
+impl MsgButton {
+    pub fn new(label: &str, command: &str) -> Self {
+        MsgButton {
+            label: label.to_string(),
+            command: command.to_string(),
+            layout: None,
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+        }
+    }
+}
+
 pub struct Msg {
     pub user: bool,
     pub source: String,
     pub blocks: Vec<LBlock>,
+    /// Buttons under the text (the first is the main one).
+    pub buttons: Vec<MsgButton>,
     /// Bubble size and its top within the scrolled content.
     pub w: f32,
     pub h: f32,
@@ -342,6 +400,7 @@ impl Msg {
             user,
             source,
             blocks: Vec::new(),
+            buttons: Vec::new(),
             w: 0.0,
             h: 0.0,
             y: 0.0,
@@ -429,6 +488,10 @@ pub fn content_origin(b: &D2D_RECT_F) -> (f32, f32) {
     (b.left + BUBBLE_PAD_X, b.top + BUBBLE_PAD_Y)
 }
 
+pub fn button_rect(ox: f32, oy: f32, b: &MsgButton) -> D2D_RECT_F {
+    rect(ox + b.x, oy + b.y, ox + b.x + b.w, oy + b.y + BTN_H)
+}
+
 pub fn code_copy_rect(ox: f32, oy: f32, b: &LBlock) -> D2D_RECT_F {
     let x = ox + b.x + b.w;
     let y = oy + b.y;
@@ -464,6 +527,11 @@ pub enum Hit {
     CodeCopy {
         msg: usize,
         block: usize,
+    },
+    /// A button under a message.
+    Button {
+        msg: usize,
+        idx: usize,
     },
     Bubble {
         msg: usize,
@@ -842,6 +910,42 @@ pub fn paint(rt: &ID2D1RenderTarget, g: &Gfx, r: &Res, v: &View) {
                     }
                 }
             }
+            for (i, btn) in m.buttons.iter().enumerate() {
+                let Some(l) = &btn.layout else { continue };
+                let rc = button_rect(ox, oy, btn);
+                if !vis(&rc) {
+                    continue;
+                }
+                let hot = v.hover == (Hit::Button { msg: mi, idx: i });
+                let rr = rrect(rc, BTN_H / 2.0);
+                if i == 0 {
+                    set(t.accent);
+                    rt.FillRoundedRectangle(&rr, b);
+                    if hot {
+                        b.SetColor(&col(0xFFFFFF, 0.16));
+                        rt.FillRoundedRectangle(&rr, b);
+                    }
+                    set(t.accent_text);
+                } else {
+                    set(if hot { t.hover } else { t.panel });
+                    rt.FillRoundedRectangle(&rr, b);
+                    set(t.border);
+                    let inset = rect(rc.left + 0.5, rc.top + 0.5, rc.right - 0.5, rc.bottom - 0.5);
+                    rt.DrawRoundedRectangle(&rrect(inset, BTN_H / 2.0 - 0.5), b, 1.0, None);
+                    set(t.text);
+                }
+                let _ = l.SetMaxWidth(rc.right - rc.left);
+                let _ = l.SetMaxHeight(BTN_H);
+                rt.DrawTextLayout(
+                    Vector2 {
+                        x: rc.left,
+                        y: rc.top,
+                    },
+                    l,
+                    b,
+                    D2D1_DRAW_TEXT_OPTIONS_NONE,
+                );
+            }
         }
         rt.PopAxisAlignedClip();
 
@@ -950,6 +1054,11 @@ pub fn hit_test(v: &View, x: f32, y: f32) -> Hit {
             continue;
         }
         let (ox, oy) = content_origin(&br);
+        for (i, btn) in m.buttons.iter().enumerate() {
+            if contains(&button_rect(ox, oy, btn), x, y) {
+                return Hit::Button { msg: mi, idx: i };
+            }
+        }
         for (bi, blk) in m.blocks.iter().enumerate() {
             let bx = ox + blk.x;
             let by = oy + blk.y;

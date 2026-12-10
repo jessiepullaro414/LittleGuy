@@ -81,13 +81,16 @@ the backup in its place, so a restore can itself be undone the same way.
 - **Tool servers** ([mcp.md](mcp.md)): add a web server in Settings, tick
   "Enabled" and "Use in the ... workspace", Save, then **Sign in with
   browser...** if it uses a sign-in. When the model wants to change
-  something, the chat shows what it would send; type `/approve` or `/deny`.
+  something, the chat shows what it would send; click **Approve** or
+  **Deny** (or type `/approve` / `/deny`). For a call that only reads data,
+  **Always allow** stops asking for that tool.
 - **Jobs** ([scheduler.md](scheduler.md)): `/jobs` lists them; the model can
   propose one and you confirm it. "Pause scheduled jobs" in the tray stops
   them all.
-- **Scripts** ([scripts.md](scripts.md)): only from folders listed in
-  `[scripts] approved_dirs` in `config.toml`, and only after you approve
-  that exact file.
+- **Scripts** ([scripts.md](scripts.md)): `/script add powershell <name>`
+  with the script on the next lines, then click **Approve and run**. They run
+  only after you approve that exact version, in Little Guy's `scripts`
+  folder (or the folders in `[scripts] approved_dirs` in `config.toml`).
 - **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe`, `/wear`.
 - **Treats**: `/treat` (or `/treat a biscuit`) when Little Guy did a good job:
   it celebrates and thanks you in its own words.

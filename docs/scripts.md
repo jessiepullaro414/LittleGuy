@@ -22,9 +22,18 @@ again.
 | `/scripts` | List scripts with language and approval state. |
 | `/script show <n>` | The full body and its fingerprint (first 8 hex digits of its SHA-256). |
 | `/script approve <n> [fingerprint]` | Approve this exact body. With a fingerprint, approval is refused if the body changed since you looked. |
+| `/script approve <n> [fingerprint] run` | Approve it and run it straight away. |
 | `/script edit <n>` (new body on the following lines) | Replace the body. **Clears the approval.** |
 | `/script run <n>` | Run now (approved scripts only). |
 | `/script delete <n>` | Delete. User only; refused while a job uses it. |
+
+Buttons make this two steps. Saving or editing a script replies with its
+fingerprint and **Approve and run** / **Approve** buttons; `/script show`
+and `/script run` on an unapproved script show the whole body with the same
+buttons, and an approved one gets **Run it now**. The buttons send
+`/script approve <n> <fingerprint> run` (or without `run`), so they approve
+only the version that was on screen: if the script changed since, nothing is
+approved and nothing runs.
 
 The model can write scripts (`script_propose`), but they are stored
 unapproved, and it may only replace scripts it wrote itself. It cannot
@@ -60,8 +69,10 @@ How approval is enforced:
 - Arguments are passed as a list, never through a shell or a command
   string.
 - The **working folder** must be inside one of the approved folders from
-  settings (checked after resolving `..` and links). There is no default:
-  with no approved folders, nothing runs.
+  settings (checked after resolving `..` and links). With none set, scripts
+  start in Little Guy's own `scripts` folder (`%LOCALAPPDATA%\LittleGuy\scripts`,
+  created on first use). The folder is only where a script starts: it runs
+  as you either way.
 - **Environment**: cleared, then only an allowlist is copied (`SystemRoot`,
   `windir`, `PATH`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`,
   `LOCALAPPDATA`, `ProgramFiles`, and a few more system variables). Tokens

@@ -209,9 +209,53 @@ struct ChatTurn {
 }
 
 /// What the chat panel should do with a message the user sent.
+/// An answer to an approval card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalAnswer {
+    pub approve: bool,
+    /// `/approve always`: also stop asking for this tool (reads only).
+    pub always: bool,
+    /// The card it answers (buttons name it); `None` = the one waiting.
+    pub card: Option<String>,
+}
+
+/// `/approve`, `/approve always`, `/deny`, each optionally followed by the
+/// card's tag (8 hex characters, as the card's buttons send it).
+pub fn parse_approval(text: &str) -> Option<ApprovalAnswer> {
+    let mut w = text.split_whitespace();
+    let approve = match w.next()?.to_ascii_lowercase().as_str() {
+        "/approve" => true,
+        "/deny" => false,
+        _ => return None,
+    };
+    let mut rest: Vec<String> = w.map(str::to_ascii_lowercase).collect();
+    let always = approve && rest.first().is_some_and(|x| x == "always");
+    if always {
+        rest.remove(0);
+    }
+    let card = match rest.as_slice() {
+        [] => None,
+        [tag] if tag.len() == 8 && tag.chars().all(|c| c.is_ascii_hexdigit()) => Some(tag.clone()),
+        _ => return None,
+    };
+    Some(ApprovalAnswer {
+        approve,
+        always,
+        card,
+    })
+}
+
+/// A button command that answers an approval card.
+pub fn is_approval_command(command: &str) -> bool {
+    parse_approval(command).is_some()
+}
+
 pub enum Submitted {
     /// Show this reply now (no model, or the message could not be sent).
     Reply(String),
+    /// Show this reply with buttons under it: (label, command) pairs from a
+    /// command's own code (never from model or tool text).
+    WithButtons(String, Vec<(String, String)>),
     /// A reply is streaming; show these notes first.
     Streaming { notes: Vec<String> },
     /// Show this transcript instead of the current one, then the reply (a new
@@ -971,9 +1015,8 @@ impl App {
             return self.new_chat();
         }
         // Answers to an approval card work while a reply is streaming.
-        let lower = text.to_ascii_lowercase();
-        if lower == "/approve" || lower == "/deny" {
-            return Submitted::Reply(self.answer_approval(lower == "/approve"));
+        if let Some(answer) = parse_approval(text) {
+            return Submitted::Reply(self.answer_approval(answer));
         }
         if let Some(done) = self.run_command(text) {
             return done;
@@ -1156,11 +1199,18 @@ impl App {
         if let Some(notes) = self.take_reward_notes() {
             markdown = format!("{markdown}\n\n{notes}");
         }
+        let buttons: Vec<(String, String)> = reply
+            .buttons
+            .into_iter()
+            .map(|b| (b.label, b.command))
+            .collect();
         Some(if switched {
             Submitted::Reset {
                 transcript: self.take_transcript(),
                 reply: markdown,
             }
+        } else if !buttons.is_empty() {
+            Submitted::WithButtons(markdown, buttons)
         } else {
             Submitted::Reply(markdown)
         })
@@ -1426,8 +1476,9 @@ impl App {
         )))
     }
 
-    /// The gate posted: show the new card, or say the old one lapsed.
-    fn approval_changed(&mut self) -> Option<String> {
+    /// The gate posted: show the new card (with its buttons), or say the old
+    /// one lapsed.
+    fn approval_changed(&mut self) -> Option<(String, Vec<(String, String)>)> {
         let current = self
             .approval
             .lock()
@@ -1445,32 +1496,88 @@ impl App {
                     self.tray
                         .notify("Little Guy", "A tool call is waiting for your approval.");
                 }
-                Some(card)
+                Some((card, crate::mcp_glue::card_buttons(&req)))
             }
             None if self.approval_shown.take().is_some() => {
                 let note = "*That tool call wasn't approved in time (or the reply was stopped), so it didn't run.*";
                 self.save_message(MessageRole::Note, note, None);
-                Some(note.to_string())
+                Some((note.to_string(), Vec::new()))
             }
             _ => None,
         }
     }
 
-    /// `/approve` or `/deny`.
-    fn answer_approval(&mut self, approve: bool) -> String {
-        let pending = self.approval.lock().ok().and_then(|mut s| s.take());
-        let Some(p) = pending else {
+    /// `/approve`, `/approve always` or `/deny`.
+    fn answer_approval(&mut self, answer: ApprovalAnswer) -> String {
+        let mut slot = match self.approval.lock() {
+            Ok(s) => s,
+            Err(_) => return "Nothing is waiting for your approval.".into(),
+        };
+        let Some(req) = slot.as_ref().map(|p| p.req.clone()) else {
+            drop(slot);
+            chat::drop_buttons(is_approval_command);
             return "Nothing is waiting for your approval.".into();
         };
-        self.approval_shown = None;
-        let tool = crate::mcp_glue::code(&p.req.tool);
-        tracing::info!(server = %p.req.server_id, tool = %p.req.tool, approve, "approval answered");
-        p.answer(approve);
-        if approve {
-            format!("Approved: running {tool} once, with exactly those arguments.")
-        } else {
-            format!("Denied: {tool} won't run.")
+        // A button names its card: it never answers a newer one.
+        if let Some(tag) = &answer.card {
+            if *tag != crate::mcp_glue::card_tag(&req) {
+                return "That card isn't waiting any more, so nothing ran. Answer the newest card."
+                    .into();
+            }
         }
+        let tool = crate::mcp_glue::code(&req.tool);
+        if answer.always && !crate::mcp_glue::offers_always(&req) {
+            // Leave the card waiting: the user can still approve it once.
+            return format!("{tool} can change things, so it can't be always allowed. Type `/approve` to run it once, or `/deny`.");
+        }
+        let Some(p) = slot.take() else {
+            return "Nothing is waiting for your approval.".into();
+        };
+        drop(slot);
+        // Answered: the card's buttons go (typed answers included).
+        chat::drop_buttons(is_approval_command);
+        self.approval_shown = None;
+        tracing::info!(server = %req.server_id, tool = %req.tool, approve = answer.approve, always = answer.always, "approval answered");
+        p.answer(answer.approve);
+        if !answer.approve {
+            return format!("Denied: {tool} won't run.");
+        }
+        if !answer.always {
+            return format!("Approved: running {tool} once, with exactly those arguments.");
+        }
+        let server = crate::mcp_glue::code(&req.server_id);
+        match self.always_allow(&req.server_id, &req.tool) {
+            Ok(()) => format!("Approved: running {tool}, and from now on it runs on {server} without asking. To undo it, remove it from `always_allow` for {server} in config.toml."),
+            Err(e) => format!("Approved: running {tool} once. I couldn't save \"always allow\", so it will ask again next time: {}", littleguy_work::fmt::md(&e)),
+        }
+    }
+
+    /// Add `tool` to server `server_id`'s `always_allow` in config.toml (read
+    /// fresh from disk, so hand edits are kept) and in the running app.
+    fn always_allow(&mut self, server_id: &str, tool: &str) -> Result<(), String> {
+        let path = self.paths.config_file();
+        let mut disk = AppConfig::load(&path).map_err(|e| e.to_string())?;
+        let Some(s) = disk.mcp_servers.iter_mut().find(|s| s.id == server_id) else {
+            return Err(format!(
+                "the server {server_id} isn't in config.toml any more"
+            ));
+        };
+        if !s.always_allow.iter().any(|t| t == tool) {
+            s.always_allow.push(tool.to_string());
+        }
+        disk.validate().map_err(|e| e.to_string())?;
+        disk.save(&path).map_err(|e| e.to_string())?;
+        if let Some(s) = self.cfg.mcp_servers.iter_mut().find(|s| s.id == server_id) {
+            if !s.always_allow.iter().any(|t| t == tool) {
+                s.always_allow.push(tool.to_string());
+            }
+        }
+        if let Some(hub) = &self.mcp {
+            hub.update_servers(self.cfg.mcp_servers.clone());
+        }
+        settings::refresh_base(&disk);
+        tracing::info!(server = %server_id, tool = %tool, "tool always allowed");
+        Ok(())
     }
 
     fn sign_in(&mut self, id: &str) -> Result<(), String> {
@@ -1861,8 +1968,17 @@ impl App {
                     return;
                 }
             };
-        // No approved folders: the runner refuses, and says so.
-        let dirs = self.cfg.scripts.approved_dirs.clone();
+        // No approved folders in settings: scripts start in Little Guy's
+        // own scripts folder. The folder is only where a script starts (it
+        // runs as you either way), so a default costs nothing.
+        let mut dirs = self.cfg.scripts.approved_dirs.clone();
+        if dirs.is_empty() {
+            let d = self.paths.scripts_dir();
+            if let Err(e) = std::fs::create_dir_all(&d) {
+                tracing::warn!(error = %e, "could not create the scripts folder");
+            }
+            dirs.push(d);
+        }
         let mut cfg = RunConfig::new(dirs.first().cloned().unwrap_or_default(), dirs);
         cfg.python = self.cfg.scripts.python.clone();
         let cancel = littleguy_jobs::CancelToken::new();
@@ -2857,8 +2973,10 @@ unsafe extern "system" fn sprite_proc(
                 After::Nothing
             }
             WM_APPROVAL => {
-                if let Some(Some(note)) = with_app(|a| a.approval_changed()) {
-                    chat::push_note(&note);
+                if let Some(Some((note, buttons))) = with_app(|a| a.approval_changed()) {
+                    // A new card or a lapsed one: older cards' buttons go.
+                    chat::drop_buttons(is_approval_command);
+                    chat::push_note_with(&note, &buttons);
                 }
                 After::Nothing
             }
@@ -3033,4 +3151,42 @@ fn windows_animations_on() -> bool {
         );
     }
     on.as_bool()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approval_answers_parse() {
+        let a = |approve, always, card: Option<&str>| {
+            Some(ApprovalAnswer {
+                approve,
+                always,
+                card: card.map(str::to_string),
+            })
+        };
+        assert_eq!(parse_approval("/approve"), a(true, false, None));
+        assert_eq!(parse_approval(" /Approve  Always "), a(true, true, None));
+        assert_eq!(parse_approval("/deny"), a(false, false, None));
+        assert_eq!(
+            parse_approval("/approve always 3f9a1c2e"),
+            a(true, true, Some("3f9a1c2e"))
+        );
+        assert_eq!(
+            parse_approval("/deny 3F9A1C2E"),
+            a(false, false, Some("3f9a1c2e"))
+        );
+        // "always" only approves; anything else isn't an answer at all.
+        for t in [
+            "/deny always",
+            "/approve please",
+            "/approve 3f9a",
+            "/approve 3f9a1c2e always",
+            "/approver",
+            "approve",
+        ] {
+            assert_eq!(parse_approval(t), None, "{t}");
+        }
+    }
 }

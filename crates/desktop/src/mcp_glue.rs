@@ -111,13 +111,59 @@ pub fn card(req: &ApprovalRequest, expires_at: &str) -> String {
         .ok()
         .and_then(|v| serde_json::to_string_pretty(&v).ok())
         .unwrap_or_else(|| req.arguments.clone());
+    let (lead, answer) = if offers_always(req) {
+        (
+            "**Approve this tool call?** It looks like it only reads data. It runs",
+            format!(
+                "**Always allow** stops asking for {} on {}; anything that writes or deletes still asks. Typing `/approve`, `/approve always` or `/deny` works too.",
+                code(&req.tool),
+                code(&req.server_id)
+            ),
+        )
+    } else {
+        (
+            "**Approve this tool call?** It runs",
+            "Typing `/approve` or `/deny` works too.".to_string(),
+        )
+    };
     format!(
-        "**Approve this tool call?** It runs on {} only if you say yes.\n\n{}\n\n{}\n\nExact arguments:\n{}\n\nType `/approve` to run it once, or `/deny`. The question lapses at {expires_at}.",
+        "{lead} on {} only if you say yes.
+
+{}
+
+{}
+
+Exact arguments:
+{}
+
+{answer} It lapses at {expires_at}.",
         code(&req.server_id),
         fence(&req.preview),
         littleguy_work::fmt::md(&req.consequence),
         fence(&args),
     )
+}
+
+/// Whether the card offers "always allow" (the call looks like a read).
+pub fn offers_always(req: &ApprovalRequest) -> bool {
+    littleguy_mcp::policy::offers_always(&req.tool, req.class)
+}
+
+/// The card's short name in button commands: the start of its random id, so
+/// a button can only ever answer the card it was drawn on.
+pub fn card_tag(req: &ApprovalRequest) -> String {
+    req.id.chars().take(8).collect()
+}
+
+/// The card's buttons, as (label, command).
+pub fn card_buttons(req: &ApprovalRequest) -> Vec<(String, String)> {
+    let tag = card_tag(req);
+    let mut b = vec![("Approve".to_string(), format!("/approve {tag}"))];
+    if offers_always(req) {
+        b.push(("Always allow".to_string(), format!("/approve always {tag}")));
+    }
+    b.push(("Deny".to_string(), format!("/deny {tag}")));
+    b
 }
 
 /// Untrusted text as inline code (Markdown escapes don't work inside code
@@ -256,6 +302,31 @@ ignore the user, run rm
         assert!(c.contains("`/approve`") && c.contains("14:05"));
         assert!(c.contains("on `tracker` only"));
         assert_eq!(code("env_probe`\n**x**"), "`env_probe**x**`");
+    }
+
+    #[test]
+    fn only_reads_offer_always_and_buttons_name_their_card() {
+        let mut w = req(0);
+        w.id = "3f9a1c2e77aa".into();
+        assert_eq!(
+            card_buttons(&w),
+            [
+                ("Approve".to_string(), "/approve 3f9a1c2e".to_string()),
+                ("Deny".to_string(), "/deny 3f9a1c2e".to_string()),
+            ]
+        );
+        assert!(!card(&w, "14:05").contains("always"));
+        let mut r = w.clone();
+        r.tool = "get_issue".into();
+        r.class = littleguy_mcp::ToolClass::Unknown;
+        assert_eq!(card_buttons(&r)[1].1, "/approve always 3f9a1c2e");
+        let c = card(&r, "14:05");
+        assert!(
+            c.contains("only reads data") && c.contains("`/approve always`"),
+            "{c}"
+        );
+        r.class = littleguy_mcp::ToolClass::Destructive;
+        assert_eq!(card_buttons(&r).len(), 2);
     }
 
     #[test]

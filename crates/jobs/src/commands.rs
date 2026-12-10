@@ -12,7 +12,7 @@ use littleguy_store::{
 };
 use littleguy_work::fmt::{clip, md};
 use littleguy_work::report::parse_range;
-use littleguy_work::{Action, Ctx, Reply, WorkError};
+use littleguy_work::{Action, Button, Ctx, Reply, WorkError};
 use std::fmt::Write as _;
 
 /// A parsed jobs or scripts command.
@@ -66,8 +66,15 @@ pub enum JobsCommand {
     ScriptEdit(i64, String),
     /// `/script show <n>`
     ScriptShow(i64),
-    /// `/script approve <n> [fingerprint]`
-    ScriptApprove(i64, Option<String>),
+    /// `/script approve <n> [fingerprint] [run]`
+    ScriptApprove {
+        /// Script number.
+        n: i64,
+        /// Approve only if the body still has this fingerprint.
+        fingerprint: Option<String>,
+        /// Run it straight after approving.
+        run: bool,
+    },
     /// `/script run <n>`
     ScriptRun(i64),
     /// `/script delete <n>`
@@ -94,6 +101,7 @@ const SCRIPT_HELP: &str = "\
 
 - `/script add powershell Disk check` with the script on the following lines
 - `/scripts` · `/script show 2` · `/script approve 2` · `/script run 2` · `/script delete 2`
+- `/script approve 2 run` approves it and runs it straight away
 - `/script edit 2` with the new script on the following lines (clears the approval)";
 
 fn number(word: &str, prefixes: &[char]) -> Option<i64> {
@@ -313,11 +321,26 @@ fn parse_script(rest: &str, tail: Option<&str>) -> Result<JobsCommand, String> {
                 .next()
                 .and_then(|x| number(x, &['s']))
                 .ok_or("Which script? Try `/script approve 2`.")?;
-            let fp = w.next().map(str::to_ascii_lowercase);
-            if w.next().is_some() {
-                return Err("Try `/script approve 2` (optionally with the fingerprint `/script show` gave).".into());
+            let (mut fingerprint, mut run) = (None, false);
+            for word in w {
+                let word = word.to_ascii_lowercase();
+                if word == "run" && !run {
+                    run = true;
+                } else if fingerprint.is_none()
+                    && !run
+                    && word.len() >= 8
+                    && word.chars().all(|c| c.is_ascii_hexdigit())
+                {
+                    fingerprint = Some(word);
+                } else {
+                    return Err("Try `/script approve 2`, or `/script approve 2 run` to run it straight away (optionally with the fingerprint `/script show` gave, before `run`).".into());
+                }
             }
-            Ok(JobsCommand::ScriptApprove(n, fp))
+            Ok(JobsCommand::ScriptApprove {
+                n,
+                fingerprint,
+                run,
+            })
         }
         _ => match number(verb, &['s']) {
             Some(n) if args.is_empty() => Ok(JobsCommand::ScriptShow(n)),
@@ -334,6 +357,7 @@ fn ok(markdown: impl Into<String>) -> Reply {
         markdown: markdown.into(),
         actions: Vec::new(),
         is_error: false,
+        buttons: Vec::new(),
     }
 }
 
@@ -342,6 +366,7 @@ fn err(markdown: impl Into<String>) -> Reply {
         markdown: markdown.into(),
         actions: Vec::new(),
         is_error: true,
+        buttons: Vec::new(),
     }
 }
 
@@ -553,6 +578,74 @@ fn next_slot(sch: &Schedule, now: Timestamp, tz_name: &str) -> Result<Option<i64
     Ok(sch.next_run(now, &tz).map(Timestamp::as_millisecond))
 }
 
+/// The buttons under an unapproved script: approve this exact version (by
+/// its fingerprint) and run it, or just approve it.
+fn approve_buttons(sc: &Script) -> Vec<Button> {
+    let fp = fingerprint(&sc.sha256);
+    vec![
+        Button::new(
+            "Approve and run",
+            format!("/script approve {} {fp} run", sc.seq),
+        ),
+        Button::new("Approve", format!("/script approve {} {fp}", sc.seq)),
+    ]
+}
+
+/// `/script show`: the whole body and its fingerprint, after `lead`, with
+/// buttons to approve it (or run it, once approved).
+fn show_script(store: &Store, ws: &str, sc: &Script, lead: &str) -> Result<Reply, WorkError> {
+    let mut s = format!(
+        "{lead}**Script S{}: {}** · {}\n\n",
+        sc.seq,
+        md(&clip(&sc.name, 100)),
+        lang_name(sc.language)
+    );
+    if !sc.description.is_empty() {
+        let _ = writeln!(s, "{}\n", md(&clip(&sc.description, 400)));
+    }
+    let made = match sc.source {
+        Provenance::User => "you",
+        Provenance::Model => "the model",
+    };
+    let _ = writeln!(
+        s,
+        "Written by {made} · fingerprint `{}` · {}\n",
+        fingerprint(&sc.sha256),
+        if sc.is_approved() {
+            "approved"
+        } else {
+            "not approved"
+        }
+    );
+    let lang = match sc.language {
+        ScriptLanguage::PowerShell => "powershell",
+        ScriptLanguage::Python => "python",
+    };
+    s.push_str(&fenced(&sc.body, lang));
+    let users = store.jobs_using_script(ws, &sc.id)?;
+    if !users.is_empty() {
+        let ns: Vec<String> = users.iter().map(|j| format!("job {j}")).collect();
+        let _ = write!(s, "\n\nUsed by {}.", ns.join(", "));
+    }
+    let mut r = if sc.is_approved() {
+        let mut r = ok(s);
+        r.buttons = vec![Button::new("Run it now", format!("/script run {}", sc.seq))];
+        r
+    } else {
+        let _ = write!(
+            s,
+            "\n\nScripts aren't sandboxed: this runs as you, with your files and network. If it looks right, approve it (`/script approve {} {}`, add `run` to run it straight away).",
+            sc.seq,
+            fingerprint(&sc.sha256)
+        );
+        let mut r = ok(s);
+        r.buttons = approve_buttons(sc);
+        r
+    };
+    r.is_error = false;
+    Ok(r)
+}
+
 fn script_line(s: &Script) -> String {
     let mut line = format!(
         "**S{}** {} · {}",
@@ -713,6 +806,7 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &JobsCommand) -> Result<Reply, WorkEr
                 )));
             }
             let job = store.approve_job(ws, &job.id, next, now_ms)?;
+            let mut review = None;
             let mut s = format!(
                 "Approved and enabled.\n\n{}",
                 job_details(store, ctx, &job)?
@@ -725,10 +819,17 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &JobsCommand) -> Result<Reply, WorkEr
                             "\n\nScript **S{}** still needs its own approval: `/script show {}`.",
                             sc.seq, sc.seq
                         );
+                        review = Some(sc.seq);
                     }
                 }
             }
             let mut r = ok(s);
+            if let Some(n) = review {
+                r.buttons = vec![Button::new(
+                    format!("Show script S{n}"),
+                    format!("/script show {n}"),
+                )];
+            }
             r.actions.push(Action::JobsChanged);
             Ok(r)
         }
@@ -849,11 +950,14 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &JobsCommand) -> Result<Reply, WorkEr
                 None,
                 now_ms,
             )?;
-            Ok(ok(format!(
-                "Saved script **S{n}** {}. It runs only after you approve it: check it with `/script show {n}`, then `/script approve {n}`.",
+            let mut r = ok(format!(
+                "Saved script **S{n}** {} (fingerprint `{fp}`). It runs only once you approve it. Scripts aren't sandboxed: it will run as you, with your files and network.",
                 md(&clip(&sc.name, 60)),
-                n = sc.seq
-            )))
+                n = sc.seq,
+                fp = fingerprint(&sc.sha256),
+            ));
+            r.buttons = approve_buttons(&sc);
+            Ok(r)
         }
         JobsCommand::ScriptEdit(n, body) => {
             let sc = script_by_n(store, ctx, *n)?;
@@ -861,77 +965,65 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &JobsCommand) -> Result<Reply, WorkEr
                 return Ok(ok(format!("Script **S{n}** is unchanged.")));
             }
             edit_script_body(store, ws, &sc.id, body, Provenance::User, None, now_ms)?;
-            Ok(ok(format!(
-                "Updated script **S{n}**. Its approval was cleared: check it with `/script show {n}`, then `/script approve {n}`."
-            )))
+            let sc = script_by_n(store, ctx, *n)?;
+            let mut r = ok(format!(
+                "Updated script **S{n}** (fingerprint `{}`). Its approval was cleared, so it runs only once you approve this version.",
+                fingerprint(&sc.sha256)
+            ));
+            r.buttons = approve_buttons(&sc);
+            Ok(r)
         }
         JobsCommand::ScriptShow(n) => {
             let sc = script_by_n(store, ctx, *n)?;
-            let mut s = format!(
-                "**Script S{}: {}** · {}\n\n",
-                sc.seq,
-                md(&clip(&sc.name, 100)),
-                lang_name(sc.language)
-            );
-            if !sc.description.is_empty() {
-                let _ = writeln!(s, "{}\n", md(&clip(&sc.description, 400)));
-            }
-            let made = match sc.source {
-                Provenance::User => "you",
-                Provenance::Model => "the model",
-            };
-            let _ = writeln!(
-                s,
-                "Written by {made} · fingerprint `{}` · {}\n",
-                fingerprint(&sc.sha256),
-                if sc.is_approved() {
-                    "approved"
-                } else {
-                    "not approved"
-                }
-            );
-            let lang = match sc.language {
-                ScriptLanguage::PowerShell => "powershell",
-                ScriptLanguage::Python => "python",
-            };
-            s.push_str(&fenced(&sc.body, lang));
-            let users = store.jobs_using_script(ws, &sc.id)?;
-            if !users.is_empty() {
-                let ns: Vec<String> = users.iter().map(|j| format!("job {j}")).collect();
-                let _ = write!(s, "\n\nUsed by {}.", ns.join(", "));
-            }
-            if !sc.is_approved() {
-                let _ = write!(
-                    s,
-                    "\n\nScripts aren't sandboxed: this runs as you, with your files and network. If it looks right, `/script approve {} {}`.",
-                    sc.seq,
-                    fingerprint(&sc.sha256)
-                );
-            }
-            Ok(ok(s))
+            show_script(store, ws, &sc, "")
         }
-        JobsCommand::ScriptApprove(n, fp) => {
+        JobsCommand::ScriptApprove {
+            n,
+            fingerprint: fp,
+            run,
+        } => {
             let sc = script_by_n(store, ctx, *n)?;
             if let Some(fp) = fp {
                 if !sc.sha256.starts_with(fp.as_str()) || fp.len() < 8 {
                     return Err(user(format!(
-                        "Script S{n} has changed since that fingerprint (it's now `{}`). Look at it again with `/script show {n}`.",
+                        "Script S{n} has changed since that fingerprint (it's now `{}`), so it wasn't approved. Look at it again with `/script show {n}`.",
                         fingerprint(&sc.sha256)
                     )));
                 }
             }
-            if sc.is_approved() {
-                return Ok(ok(format!("Script **S{n}** is already approved.")));
+            let mut text = if sc.is_approved() {
+                format!("Script **S{n}** is already approved.")
+            } else {
+                store.approve_script(ws, &sc.id, &sc.sha256, now_ms)?;
+                format!(
+                    "Approved script **S{n}** {} (fingerprint `{}`). Any change to it will need approval again.",
+                    md(&clip(&sc.name, 60)),
+                    fingerprint(&sc.sha256)
+                )
+            };
+            if !*run {
+                let mut r = ok(text);
+                r.buttons = vec![Button::new("Run it now", format!("/script run {n}"))];
+                return Ok(r);
             }
-            store.approve_script(ws, &sc.id, &sc.sha256, now_ms)?;
-            Ok(ok(format!(
-                "Approved script **S{n}** {} (fingerprint `{}`). Any change to it will need approval again.",
-                md(&clip(&sc.name, 60)),
-                fingerprint(&sc.sha256)
-            )))
+            ApprovedScript::load(store, ws, &sc.id)?;
+            text.push_str(" Running it now…");
+            let mut r = ok(text);
+            r.actions.push(Action::RunScript {
+                script_id: sc.id.clone(),
+            });
+            Ok(r)
         }
         JobsCommand::ScriptRun(n) => {
             let sc = script_by_n(store, ctx, *n)?;
+            if !sc.is_approved() {
+                return show_script(
+                    store,
+                    ws,
+                    &sc,
+                    &format!("**Script S{n} isn't approved yet, so it didn't run.** Here it is to check first.\n\n"),
+                );
+            }
             ApprovedScript::load(store, ws, &sc.id)?;
             let mut r = ok(format!(
                 "Running script **S{n}** {}…",
@@ -1031,7 +1123,11 @@ mod tests {
         assert_eq!(p("/script show S2"), Ok(JobsCommand::ScriptShow(2)));
         assert_eq!(
             p("/script approve 2 ABCD1234"),
-            Ok(JobsCommand::ScriptApprove(2, Some("abcd1234".into())))
+            Ok(JobsCommand::ScriptApprove {
+                n: 2,
+                fingerprint: Some("abcd1234".into()),
+                run: false
+            })
         );
         assert_eq!(
             p("/script edit 2\nGet-Date"),

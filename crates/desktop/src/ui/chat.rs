@@ -436,11 +436,27 @@ pub fn set_transcript(items: &[(bool, String)]) {
 
 /// Show a note (a tool's one-line summary) just above the reply being
 /// streamed, or at the end when nothing is streaming.
-/// `/approve` or `/deny`: the one input that is sent while a reply streams
-/// (the reply is waiting on it).
+/// `/approve`, `/approve always` or `/deny` (each optionally naming its
+/// card): the one input that is sent while a reply streams (the reply is
+/// waiting on it).
 fn is_approval_answer(text: &str) -> bool {
-    let t = text.trim();
-    t.eq_ignore_ascii_case("/approve") || t.eq_ignore_ascii_case("/deny")
+    crate::app::parse_approval(text).is_some()
+}
+
+/// Add an app message with buttons under it. `buttons` are (label, command)
+/// pairs written by the app's own code; clicking one sends its command.
+pub fn push_note_with(text: &str, buttons: &[(String, String)]) {
+    let b = buttons
+        .iter()
+        .map(|(l, c)| bubble::MsgButton::new(l, c))
+        .collect();
+    with_chat(|c| c.push_with(false, text, b));
+}
+
+/// Remove the buttons whose command `drop` picks (an approval card that was
+/// answered or lapsed), so a stale button can't be clicked.
+pub fn drop_buttons(drop: impl Fn(&str) -> bool) {
+    with_chat(|c| c.drop_buttons(&drop));
 }
 
 pub fn push_note(text: &str) {
@@ -803,7 +819,12 @@ impl Chat {
     /// Add a message at the end, or (while a reply streams) just above the
     /// reply, so the reply stays last.
     fn push(&mut self, user: bool, text: &str) {
+        self.push_with(user, text, Vec::new());
+    }
+
+    fn push_with(&mut self, user: bool, text: &str, buttons: Vec<bubble::MsgButton>) {
         let mut m = Msg::new(user, text.to_string());
+        m.buttons = buttons;
         if let Err(e) = self.gfx.build(&mut m) {
             tracing::warn!(error = %e, "message layout failed");
         }
@@ -846,6 +867,25 @@ impl Chat {
 
     fn push_note(&mut self, text: &str) {
         self.push(false, text);
+    }
+
+    /// Remove the buttons whose command `drop` picks, from every message.
+    fn drop_buttons(&mut self, drop: &dyn Fn(&str) -> bool) {
+        let mut changed = false;
+        for m in &mut self.msgs {
+            let before = m.buttons.len();
+            m.buttons.retain(|b| !drop(&b.command));
+            if m.buttons.len() != before {
+                if let Err(e) = self.gfx.build(m) {
+                    tracing::warn!(error = %e, "message layout failed");
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.hover = Hit::None;
+            self.relayout();
+        }
     }
 
     // ---- streaming (phase 3) -------------------------------------------------
@@ -1003,6 +1043,27 @@ impl Chat {
                     }
                 }
             }
+            Hit::Button { msg, idx } => {
+                // One click: the message's buttons go away, and the command is
+                // sent exactly as if it had been typed (and shows as typed).
+                let Some(m) = self.msgs.get_mut(msg) else {
+                    return Action::None;
+                };
+                let Some(command) = m.buttons.get(idx).map(|b| b.command.clone()) else {
+                    return Action::None;
+                };
+                if self.streaming.is_some() && !is_approval_answer(&command) {
+                    return Action::None;
+                }
+                m.buttons.clear();
+                if let Err(e) = self.gfx.build(m) {
+                    tracing::warn!(error = %e, "message layout failed");
+                }
+                self.hover = Hit::None;
+                self.relayout();
+                self.push(true, &command);
+                return Action::Submit(command);
+            }
             Hit::CodeCopy { msg, block } => {
                 if let Some(b) = self.msgs.get(msg).and_then(|m| m.blocks.get(block)) {
                     set_clipboard(self.hwnd, &b.spec.text);
@@ -1117,7 +1178,10 @@ impl Chat {
                             self.selecting = self.sel.is_some();
                             self.invalidate();
                         }
-                        Hit::Link { .. } | Hit::CodeCopy { .. } | Hit::Thumb => {}
+                        Hit::Link { .. }
+                        | Hit::CodeCopy { .. }
+                        | Hit::Button { .. }
+                        | Hit::Thumb => {}
                         _ => {
                             if self.sel.take().is_some() {
                                 self.invalidate();
@@ -1216,6 +1280,7 @@ impl Chat {
                     let cursor = match hit {
                         Hit::Link { .. }
                         | Hit::CodeCopy { .. }
+                        | Hit::Button { .. }
                         | Hit::Gear
                         | Hit::Close
                         | Hit::Send => IDC_HAND,
@@ -1309,6 +1374,9 @@ fn run_action(hwnd: HWND, a: Action) {
             }
             Action::Submit(text) => match crate::app::submit_chat(&text) {
                 crate::app::Submitted::Reply(reply) => push_reply(&reply),
+                crate::app::Submitted::WithButtons(reply, buttons) => {
+                    push_note_with(&reply, &buttons)
+                }
                 crate::app::Submitted::Reset { transcript, reply } => {
                     set_transcript(&transcript);
                     push_reply(&reply);

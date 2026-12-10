@@ -35,6 +35,11 @@ impl AppPaths {
         self.root.join("packs")
     }
 
+    /// Where scripts start when settings name no approved folders.
+    pub fn scripts_dir(&self) -> PathBuf {
+        self.root.join("scripts")
+    }
+
     pub fn ensure(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(self.logs_dir())?;
         std::fs::create_dir_all(self.packs_dir())

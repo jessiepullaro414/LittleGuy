@@ -1350,6 +1350,13 @@ pub fn register(instance: HINSTANCE) -> Result<()> {
 }
 
 /// Bring the open window to the front.
+/// config.toml changed outside the window (an approval card's "always
+/// allow"): keep what the form doesn't show from the new file, so saving the
+/// open window doesn't undo it.
+pub fn refresh_base(cfg: &AppConfig) {
+    with_settings(|s| s.base = cfg.clone());
+}
+
 pub fn open_existing() {
     if let Some(h) = hwnd() {
         unsafe {

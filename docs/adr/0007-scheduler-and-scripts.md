@@ -76,7 +76,8 @@ exact durations. The time zone is stored per job and fixed at creation.
 - Python is run with `-I -X utf8`, via an explicit path, `py.exe` or
   `python.exe`.
 - Explicit argv only. The working folder must be inside an approved folder
-  list (no default). The environment is cleared and then filled from an
+  list (default since 2026-12-10: Little Guy's own `scripts` folder, since
+  the folder only sets where a script starts and is not a sandbox). The environment is cleared and then filled from an
   allowlist. `CREATE_NO_WINDOW`.
 - Refused when the app is elevated, so a script never inherits admin rights.
 - The process is started suspended, assigned to a Job Object

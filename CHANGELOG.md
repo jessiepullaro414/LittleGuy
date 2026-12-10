@@ -6,6 +6,15 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Easier approvals. Approval cards and script replies have buttons
+  (Approve, Deny, Approve and run, Run it now) that send the same command
+  you could type; a button names its card or the script's fingerprint, so a
+  stale one can't approve something newer. A tool call that only reads data
+  can be **always allowed** from its card (`/approve always`), which adds
+  the tool to the server's `always_allow`; writes and deletes still ask
+  every time. `/script approve <n> run` approves and runs in one step, and
+  scripts start in Little Guy's own `scripts` folder when no approved
+  folders are set.
 - Rob pack (`rob`, all 12 animations): a friendly little robot with a big
   steel head, a dark visor with LED eyes and an LED smile that change shape
   with the mood (`^ ^` happy, red X's on an error), an antenna bulb that
