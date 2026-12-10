@@ -5,6 +5,7 @@ mod app;
 mod backup;
 mod geometry;
 mod local_tools;
+mod mcp_glue;
 mod monitor;
 mod render;
 mod startup;

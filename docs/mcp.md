@@ -58,10 +58,11 @@ Notes:
 
 ## Signing in
 
-Servers that use the MCP sign-in (OAuth) show **Sign in** in Settings. It
+Web servers show **Sign in with browser...** in Settings once saved. It
 works like other desktop apps:
 
-1. Press **Sign in**. Your browser opens the server's own sign-in page.
+1. Press **Sign in with browser...**. Your browser opens the server's own
+   sign-in page (Little Guy opens only http and https links).
 2. Sign in there as usual. Little Guy never sees your password.
 3. The browser says "Signed in. You can close this tab", and Little Guy
    connects.
@@ -85,8 +86,9 @@ sign-in.
 
 **By default, every tool of every server asks first.** When the model wants
 to use one, the chat shows a card with the server, the tool, the exact
-arguments, a short preview and what approving means. Approve runs that one
-call, once, with exactly those arguments. If the model changes anything, or
+arguments, a short preview and what approving means, and the reply waits.
+Type `/approve` to run that one call, once, with exactly those arguments, or
+`/deny`; Stop also refuses it. One card is open at a time. If the model changes anything, or
 calls again, you are asked again. A card you do not answer within five
 minutes expires and the call does not run.
 
@@ -94,7 +96,7 @@ You can loosen this per server:
 
 | Setting | Effect |
 |---|---|
-| `allow_reads = true` ("Allow reads without asking") | Tools that look read-only run without a card. A tool looks read-only only if the server marks it read-only (`readOnlyHint`) **and** its name is a read (get, list, search, find, read, fetch, query, show, view, ...), with no write or delete word in it. |
+| `allow_reads = true` ("Let it read without asking") | Tools that look read-only run without a card. A tool looks read-only only if the server marks it read-only (`readOnlyHint`) **and** its name is a read (get, list, search, find, read, fetch, query, show, view, ...), with no write or delete word in it. |
 | `always_allow = ["tool", ...]` | These tools run without a card. Ignored for tools that look destructive. |
 | `deny_tools = ["tool", ...]` | These tools are never offered to the model and never run. |
 
@@ -120,12 +122,16 @@ card: text inside a tool result cannot approve anything.
 
 ## Status and Test
 
-Each server shows one of: **Off**, **Not connected** (connects when first
+Settings does not show these yet; the client (`McpHub::status`, `test`)
+reports them and the app logs connects and failures. Each server is one of: **Off**, **Not connected** (connects when first
 needed), **Connecting...**, **Connected, N tools**, **Sign in needed**, or
 **Error: ...**. **Test** makes a fresh connection, lists the tools and pings
 the server. A server that keeps failing is retried with growing pauses (up
 to five minutes); Test always tries at once. Little Guy does not keep an
 idle connection busy or check servers on a timer.
+
+In Settings, "Use in the <name> workspace" adds or removes the open
+workspace in `workspaces` (other workspaces in the list are kept).
 
 ## Audit
 

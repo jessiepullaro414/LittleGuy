@@ -51,6 +51,15 @@ pub struct ServerForm {
     pub old_ref: Option<String>,
     /// A local (stdio) server: shown read-only and saved exactly as loaded.
     pub fixed: Option<McpServer>,
+    /// Workspace ids that may use it (as saved), and whether the open
+    /// workspace is one of them (the checkbox).
+    pub workspaces: Vec<String>,
+    pub here: bool,
+    /// Read-only tools run without an approval card.
+    pub allow_reads: bool,
+    /// Loaded from config.toml (so it can sign in), and signed in now.
+    pub saved: bool,
+    pub signed_in: bool,
 }
 
 impl ServerForm {
@@ -70,6 +79,8 @@ pub struct CompanionForm {
     pub hide_in_fullscreen: bool,
     /// Read from (and written to) the registry's Run key by the app.
     pub launch_at_login: bool,
+    /// The open workspace: (id, name).
+    pub workspace: (String, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -194,6 +205,11 @@ impl Form {
                     token: KeyState::Missing,
                     old_ref: None,
                     fixed: Some(s.clone()),
+                    workspaces: s.workspaces.clone(),
+                    here: s.workspaces.contains(&companion.workspace.0),
+                    allow_reads: s.allow_reads,
+                    saved: true,
+                    signed_in: false,
                 },
                 McpTransport::StreamableHttp => {
                     let at = Some(
@@ -209,6 +225,11 @@ impl Form {
                         token,
                         old_ref: if token == KeyState::Stored { at } else { None },
                         fixed: None,
+                        workspaces: s.workspaces.clone(),
+                        here: s.workspaces.contains(&companion.workspace.0),
+                        allow_reads: s.allow_reads,
+                        saved: true,
+                        signed_in: false,
                     }
                 }
             })
@@ -280,6 +301,12 @@ impl Form {
             token: KeyState::Missing,
             old_ref: None,
             fixed: None,
+            workspaces: Vec::new(),
+            // A server added from a workspace is most likely for it.
+            here: true,
+            allow_reads: false,
+            saved: false,
+            signed_in: false,
         });
         self.servers.len() - 1
     }
@@ -383,6 +410,12 @@ impl Form {
                     out.url = Some(s.url.trim().to_string());
                     out.enabled = s.enabled;
                     out.credential_ref = Some(mcp_credential_ref(&id));
+                    let ws = &self.companion.workspace.0;
+                    out.workspaces = s.workspaces.iter().filter(|w| *w != ws).cloned().collect();
+                    if s.here && !ws.is_empty() {
+                        out.workspaces.push(ws.clone());
+                    }
+                    out.allow_reads = s.allow_reads;
                     out
                 }
             })
@@ -562,6 +595,7 @@ mod tests {
             always_on_top: true,
             hide_in_fullscreen: true,
             launch_at_login: false,
+            workspace: ("ws-1".into(), "General".into()),
         }
     }
 
@@ -849,5 +883,23 @@ mod tests {
         assert!(short.contains("line 3"), "{short}");
         assert!(short.contains("unknown field"), "{short}");
         assert_eq!(condense_config_error("plain message."), "plain message");
+    }
+
+    #[test]
+    fn the_workspace_box_adds_and_removes_only_this_workspace() {
+        let mut cfg = base();
+        cfg.mcp_servers[0].workspaces = vec!["ws-2".into()];
+        let mut f = Form::from_config(&cfg, &none, companion());
+        assert!(!f.servers[0].here);
+        f.servers[0].here = true;
+        f.servers[0].allow_reads = true;
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!(out.mcp_servers[0].workspaces, vec!["ws-2", "ws-1"]);
+        assert!(out.mcp_servers[0].allow_reads);
+        let mut f = Form::from_config(&out, &none, companion());
+        assert!(f.servers[0].here);
+        f.servers[0].here = false;
+        let out = f.to_config(&out).unwrap();
+        assert_eq!(out.mcp_servers[0].workspaces, vec!["ws-2"]);
     }
 }

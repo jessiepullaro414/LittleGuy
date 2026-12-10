@@ -12,6 +12,7 @@ workspace = true
 littleguy-character = { version = "0.1.0", path = "../character" }
 littleguy-rewards = { version = "0.1.0", path = "../rewards" }
 littleguy-jobs = { version = "0.1.0", path = "../jobs" }
+littleguy-mcp = { version = "0.1.0", path = "../mcp" }
 littleguy-agent = { version = "0.1.0", path = "../agent" }
 littleguy-core = { version = "0.1.0", path = "../core" }
 littleguy-store = { version = "0.1.0", path = "../store" }

@@ -1574,6 +1574,7 @@ dependencies = [
  "littleguy-character",
  "littleguy-core",
  "littleguy-jobs",
+ "littleguy-mcp",
  "littleguy-rewards",
  "littleguy-store",
  "littleguy-work",

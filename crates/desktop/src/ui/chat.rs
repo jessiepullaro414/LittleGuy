@@ -436,6 +436,13 @@ pub fn set_transcript(items: &[(bool, String)]) {
 
 /// Show a note (a tool's one-line summary) just above the reply being
 /// streamed, or at the end when nothing is streaming.
+/// `/approve` or `/deny`: the one input that is sent while a reply streams
+/// (the reply is waiting on it).
+fn is_approval_answer(text: &str) -> bool {
+    let t = text.trim();
+    t.eq_ignore_ascii_case("/approve") || t.eq_ignore_ascii_case("/deny")
+}
+
 pub fn push_note(text: &str) {
     with_chat(|c| c.push_note(text));
 }
@@ -793,12 +800,22 @@ impl Chat {
         }
     }
 
+    /// Add a message at the end, or (while a reply streams) just above the
+    /// reply, so the reply stays last.
     fn push(&mut self, user: bool, text: &str) {
         let mut m = Msg::new(user, text.to_string());
         if let Err(e) = self.gfx.build(&mut m) {
             tracing::warn!(error = %e, "message layout failed");
         }
-        self.msgs.push(m);
+        match self.streaming {
+            Some(i) => {
+                self.msgs.insert(i, m);
+                self.streaming = Some(i + 1);
+                self.sel = None;
+                self.copied = None;
+            }
+            None => self.msgs.push(m),
+        }
         self.stick = true;
         self.relayout();
         if !user && !text.is_empty() {
@@ -828,21 +845,7 @@ impl Chat {
     }
 
     fn push_note(&mut self, text: &str) {
-        let Some(i) = self.streaming else {
-            self.push(false, text);
-            return;
-        };
-        let mut m = Msg::new(false, text.to_string());
-        if let Err(e) = self.gfx.build(&mut m) {
-            tracing::warn!(error = %e, "message layout failed");
-        }
-        self.msgs.insert(i, m);
-        super::uia::announce(text);
-        self.streaming = Some(i + 1);
-        self.sel = None;
-        self.copied = None;
-        self.stick = true;
-        self.relayout();
+        self.push(false, text);
     }
 
     // ---- streaming (phase 3) -------------------------------------------------
@@ -912,14 +915,12 @@ impl Chat {
 
     // ---- input ----------------------------------------------------------------
 
-    /// Take the input's text for sending; None if empty or a reply is streaming.
+    /// Take the input's text for sending; None if empty, or if a reply is
+    /// streaming (then only an answer to an approval card goes through).
     fn take_input(&mut self) -> Option<String> {
-        if self.streaming.is_some() {
-            return None;
-        }
         let text = super::window_text(self.edit);
         let text = text.trim().replace("\r\n", "\n");
-        if text.is_empty() {
+        if text.is_empty() || (self.streaming.is_some() && !is_approval_answer(&text)) {
             return None;
         }
         unsafe {
@@ -981,7 +982,7 @@ impl Chat {
             Hit::Close => return Action::Hide,
             Hit::Gear => return Action::OpenSettings,
             Hit::Send => {
-                if self.streaming.is_some() {
+                if self.streaming.is_some() && !is_approval_answer(&super::window_text(self.edit)) {
                     self.end_reply();
                     return Action::Stop;
                 }

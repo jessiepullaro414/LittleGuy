@@ -1,4 +1,4 @@
-# Threat model (phases 1-5)
+# Threat model (phases 1-8)
 
 To be extended each phase; the plan requires one before release.
 
@@ -23,3 +23,10 @@ To be extended each phase; the plan requires one before release.
 | MCP transport | Redirect to another host carrying the bearer token; TLS bypass | Same-origin redirects only (max 5); native-tls verification always on; plain HTTP only to loopback | |
 | The machine (local MCP servers) | A stdio server inherits secrets from the environment, opens a console, or outlives the app | Explicit argv (no shell), cleared environment plus a fixed allowlist, `env` names that look secret refused, token passed only in the named `token_env`, no console window, fixed working folder, job object kills the whole tree when the connection drops | The server itself is trusted code: only add programs you trust |
 | Audit trail | Tampering or forged approvals in the database | `approvals` decided once, request columns immutable, approved-after-expiry refused; `mcp_calls` insert-only, approved calls must match an approved approval with the same hash; a failure to record an approval denies the call | |
+| Approval card (app) | The model or a tool result writes text that looks like an approval, or formats the card to hide what runs | Only the user's own `/approve` typed in the chat answers the gate; the card's server text and arguments are in code blocks longer than any backtick run in them, the server id and tool name are inline code with backticks and control characters removed; the executor re-checks id, hash and expiry; one card at a time; Stop and exit refuse | |
+| MCP sign-in (app) | A server's sign-in link opens a file or another program | Only http/https links are passed to `ShellExecuteW`; others are refused with a message | |
+| Scheduled jobs | A job runs with more reach than asked, or while the user is away | Prompt jobs see only the tools the job allows (a refused tool ends the run waiting for the user) and no MCP tools; "Pause scheduled jobs"; quiet mode silences notices | |
+| Scripts | A script is changed after approval, or reaches beyond its folder | Approval binds to the file's exact content (hash) and an approved folder (full paths only); windowless, minimal environment, timeout, output caps, Job Object kills the tree; output is shown as data in a code block | Scripts run with the user's rights: only approve what you would run yourself |
+| Installer | Needs admin, or leaves secrets behind | Per-user (`PrivilegesRequired=lowest`, HKCU only), refuses while the app runs; uninstall keeps data by default, and if asked to delete it also runs `--forget-credentials` (only `LittleGuy/` entries) | Binaries are not code-signed yet |
+| Backups | Secrets in backups; restoring a bad file | Secrets are never in the database; daily online backups, 7 kept; `--restore` checks the file is a Little Guy database and keeps the current one aside | |
+| Screen readers (UIA) | Message text exposed to other programs | Only while a UI Automation client is listening (`UiaClientsAreListening`), the same text that is on screen | |

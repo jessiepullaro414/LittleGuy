@@ -1,20 +1,22 @@
 # Architecture
 
-Status: phase 1-2. Updated 2026-12-09.
+Status: phases 1-8. Updated 2026-12-09.
 
 ```
 desktop (exe, UI thread)
-  |- character  (packs, player, behaviour: pure, no clock, no I/O except pack loading)
+  |- character  (packs, player, behaviour, outfit compositing, pack import)
+  |- agent      (model client, tool loop; owns the tokio runtime)
+  |- mcp        (MCP transports, OAuth, policy, approvals, audit; runs on agent's runtime)
+  |- jobs       (schedules, runs, script runner)
+  |- rewards    (XP, achievements, wardrobe)
   |- work       (slash commands, local model tools, agenda, reports: pure over store, time injected)
   |    '- store (SQLite)
   '- core       (config, events, paths, logging, redaction)
 ```
 
-Planned, per docs/plan.md: `agent` (model client, tool loop), `tools` (MCP, local
-execution), `policy` (authorisation), `scheduler` (persistent jobs). They will run
-on a tokio runtime on worker threads and talk to the UI thread through bounded
-channels, waking it with `PostMessageW(WM_APP + n)`; cancellation tokens flow
-from the UI to every request.
+Worker threads talk to the UI thread by queues, waking it with
+`PostMessageW(WM_APP + n)` to the sprite window; cancellation tokens flow from
+the UI to every request.
 
 ## UI thread and timing
 
@@ -153,3 +155,35 @@ Phase 4 glue (all in `app.rs` plus `local_tools.rs`):
 - When `build_request` drops turns, the app folds about half of the history
   (ending on an assistant turn) with `send_summary` after the reply finishes,
   and saves the result with `set_conversation_summary`.
+
+## MCP in the app (`crates/desktop/src/mcp_glue.rs`)
+
+The `McpHub` is created on first use with the agent's runtime handle and the
+config's servers; Settings' Save hands it the new list (`update_servers`) and
+deletes removed servers' sign-ins (`forget_server`). `warm(workspace)` runs at
+start and on `/ws`. For a chat with tools, `LocalTools` is wrapped in an
+`McpExecutor` with a `StoreAudit` and a `ChatGate`.
+
+`ChatGate::decide` runs on the tool worker thread. It puts the request in a
+one-slot `Mutex<Option<Pending>>` (a second request while one is open is
+refused), posts `WM_APPROVAL`, and waits on a channel, waking every 100 ms
+to check Stop (the cancel token) and the request's expiry. The UI thread
+shows the card as a saved note; `/approve` and `/deny` are taken by
+`submit_chat` before anything else (the chat lets those two through while a
+reply streams) and send the answer down the channel. The executor still
+judges the decision itself (request id, argument hash, its own clock).
+
+Sign-in and sign-out run on the hub's runtime; their events go into a queue
+and `WM_MCP` wakes the UI thread, which opens http/https sign-in links with
+`ShellExecuteW` and updates Settings' banner and button. On exit the hub is
+shut down (servers stopped) before the agent's runtime, which would
+otherwise wait on the servers' readers.
+
+## Jobs and rewards in the app
+
+`TIMER_JOBS` is armed for the next due run (1 s to 1 h); `jobs_tick` runs due
+work after sleep (`WM_POWERBROADCAST`), clock changes (`WM_TIMECHANGE`) and
+any job change. Prompt jobs are their own model requests with a scoped
+`LocalTools`; scripts run on a worker thread and post `WM_SCRIPT_DONE`.
+Reward awards follow each command and tool action; the outfit is composed
+onto each frame in `draw()`.

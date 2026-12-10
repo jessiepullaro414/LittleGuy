@@ -2,7 +2,46 @@
 
 ## 0.1.0 - 2026-12-09 (unreleased)
 
-Phase 1 foundation, the first phase 2 deliverable, and the start of phase 3.
+All eight phases of docs/plan.md: the companion, chat with a model, local
+productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
+installer.
+
+- Phase 5 in the app: MCP servers bound to the open workspace add their tools
+  to the chat (connected in the background at start and on `/ws`). A tool
+  call that needs approval shows a card in the chat (server, tool, preview,
+  what approving means, the exact arguments) and waits; `/approve` runs it
+  once with exactly those arguments, `/deny`, Stop or five minutes refuse it.
+  Settings gains, per web server, "Use in the <name> workspace", "Let it
+  read without asking" and **Sign in with browser...** / **Sign out** (opens
+  the server's own sign-in page; only http/https links are opened). Removing
+  a server deletes its sign-in. Approvals left open by a crash are marked
+  expired at start. MCP servers are stopped before the model client on exit.
+  Checked on a test copy against the mock stdio server and a stand-in model.
+- Phase 5 (`crates/mcp`): Streamable HTTP and stdio transports, OAuth sign-in
+  with PKCE (S256 only) and tokens in Credential Manager, per-workspace
+  binding, tool classification and a policy that asks before any write,
+  single-use approvals bound to the exact arguments, untrusted-data labels
+  on results, and an audit trail (`approvals`, `mcp_calls`). See docs/mcp.md
+  and docs/mcp-auth.md.
+- Phase 6 (`crates/jobs`): plain-English schedules with time zones and DST
+  rules, missed-run policies, claimed runs with a concurrency limit and
+  backoff; built-in, prompt and script actions; `/jobs` and `/scripts`; model
+  tools that only propose. Scripts need approval of their exact content and
+  run windowless in approved folders (`[scripts] approved_dirs`) with a
+  minimal environment, a timeout, output caps and a Job Object. In the app:
+  one timer for the next due run, a fresh look after sleep or a clock change,
+  results in the tray and the chat, and "Pause scheduled jobs" in the tray.
+  See docs/scheduler.md and docs/scripts.md.
+- Phase 7 (`crates/rewards`): deduplicated XP, a gentle level curve, 12
+  achievements, 11 original pixel-art items (some seasonal) worn per
+  character, `/xp`, `/wardrobe`, `/wear`, `/unwear`, `/achievements`; a dance
+  on level-up; packs imported from a folder or .zip (tray: Character >
+  Import character (.zip)...) through a staging folder that refuses path
+  tricks, links and zip bombs. See docs/gamification.md.
+- Phase 8: per-user Inno Setup installer (no admin), launch at login, daily
+  database backups and `--restore`, `--forget-credentials`, UI Automation for
+  the chat bubble (screen readers hear new replies), Windows' animation
+  setting followed, idle cost measured (docs/performance.md), user guide.
 
 - Phase 4 in the app: everything happens in the chat bubble. Slash commands run
   locally; a model with "Supports tools" uses the local tools (one-line notes

@@ -6,12 +6,13 @@ Click it to open a chat bubble and talk to your model (any OpenAI-compatible
 endpoint); drag it anywhere. With no model set up, what you type is saved to a
 local inbox instead.
 
-The full plan is in [docs/plan.md](docs/plan.md). This is **phase 1 (foundation)
-plus the first deliverable of phase 2**: the draggable walrus, click-to-open chat
-shell, interchangeable character packs, and tests for the pack loader and the
-behaviour state machine, plus the start of **phase 3**: streamed chat with a
-model, Stop, a connection test, and standing instructions from `AGENTS.md`.
-Tools (Jira, GitHub, files) are not connected yet (phase 5).
+The full plan is in [docs/plan.md](docs/plan.md); all eight phases are in:
+the companion and its packs, streamed chat with a model, local tasks, notes
+and reports, MCP tool servers with browser sign-in and approval cards,
+scheduled jobs and scripts, XP and a wardrobe, and a per-user installer.
+The [user guide](docs/user-guide.md) covers installing, backups and
+accessibility. Binaries are not code-signed, so Windows SmartScreen warns
+on first run.
 
 ## Build and run
 
@@ -60,6 +61,18 @@ release install puts `packs/` next to `little-guy.exe`.
   fri !high`, `/done 3`, `/agenda`, `/journal decision ...`, `/remember ...`,
   `/search ...`, `/report week`, `/ws <name>` and more; `/help` lists them.
   See [docs/productivity.md](docs/productivity.md).
+- **Tool servers (MCP)**: bind a server to a workspace and its tools join the
+  chat there. Anything that could change data shows an approval card with the
+  exact arguments first; type `/approve` or `/deny`. Servers with a browser
+  sign-in get **Sign in with browser...** in Settings. See
+  [docs/mcp.md](docs/mcp.md).
+- **Jobs and scripts**: `/job add every weekday at 9:00 : /agenda`, prompt jobs
+  that ask the model on a schedule, and approved PowerShell or Python scripts
+  from folders you list. See [docs/scheduler.md](docs/scheduler.md) and
+  [docs/scripts.md](docs/scripts.md).
+- **Rewards**: finishing tasks and writing the journal earn XP; `/xp`,
+  `/achievements`, `/wardrobe` and `/wear party hat`. See
+  [docs/gamification.md](docs/gamification.md).
 - **Instructions**: put standing instructions in `AGENTS.md` in the data folder
   (Settings, "Edit instructions..." creates one and opens it in Notepad). See
   [docs/instructions.md](docs/instructions.md).
@@ -84,9 +97,15 @@ to `out-*.png` files and exits, to check the look without clicking.
 | `crates/core` | config, typed domain events, redaction wrappers, app paths, logging |
 | `crates/character` | pack loader and validation, animation player, behaviour state machine |
 | `crates/store` | SQLite with versioned migrations, inbox capture, settings, window state, backup |
-| `crates/desktop` | the `little-guy` exe: Win32 layered sprite window, chat bubble and settings (Direct2D, `src/ui`), tray |
+| `crates/work` | slash commands, local tasks/journal/inbox/memories, local model tools, reports |
+| `crates/agent` | OpenAI-compatible model client: streaming, tool loop, budgets, summaries |
+| `crates/mcp` | MCP client: transports, OAuth sign-in, policy, approvals, audit |
+| `crates/jobs` | scheduler and script runner |
+| `crates/rewards` | XP, achievements, wardrobe |
+| `crates/desktop` | the `little-guy` exe: Win32 layered sprite window, chat bubble and settings (Direct2D, `src/ui`), tray, UI Automation |
+| `installer/` | Inno Setup script and `build.ps1` |
 | `tools/packgen` | turns the text pixel art in `art/` into packs in `packs/` |
 | `docs/` | plan, architecture, decisions (ADRs), threat model, pack format |
 
-Later crates from the plan (`agent`, `tools`, `policy`, `scheduler`) arrive with
-their phases.
+The plan's `tools`, `policy` and `scheduler` crates became `mcp` (which holds
+the policy and approvals) and `jobs`.

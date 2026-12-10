@@ -378,6 +378,7 @@ fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         always_on_top: true,
         hide_in_fullscreen: true,
         launch_at_login: false,
+        workspace: ("general".into(), "General".into()),
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

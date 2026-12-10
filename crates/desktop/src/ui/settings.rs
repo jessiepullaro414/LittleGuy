@@ -99,6 +99,9 @@ pub enum SCtl {
     Token,
     RemoveToken,
     Remove,
+    Here,
+    Reads,
+    SignIn,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -553,6 +556,36 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                         true,
                     );
                 }
+                l.y += FIELD_H + ROW_GAP;
+                let ws = if f.companion.workspace.1.is_empty() {
+                    "this workspace".to_string()
+                } else {
+                    format!("the {} workspace", f.companion.workspace.1)
+                };
+                l.check(
+                    c(SCtl::Here),
+                    FIELD_X,
+                    CHECK_H,
+                    &format!("Use in {ws}"),
+                    true,
+                )?;
+                l.y += CHECK_H + 4.0;
+                l.check(
+                    c(SCtl::Reads),
+                    FIELD_X,
+                    CHECK_H,
+                    "Let it read without asking (changes always ask)",
+                    true,
+                )?;
+                l.y += CHECK_H + 10.0;
+                l.button(
+                    c(SCtl::SignIn),
+                    FIELD_X,
+                    170.0,
+                    sign_in_label(s),
+                    ButtonStyle::Secondary,
+                    s.saved,
+                );
                 l.y += FIELD_H;
             }
         }
@@ -892,6 +925,8 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::M(i, MCtl::AllowHttp) => f.models.get(i).is_some_and(|m| m.allow_http),
         Ctl::M(i, MCtl::Chat) => f.models.get(i).is_some_and(|m| m.chat),
         Ctl::S(i, SCtl::Enabled) => f.servers.get(i).is_some_and(|s| s.enabled),
+        Ctl::S(i, SCtl::Here) => f.servers.get(i).is_some_and(|s| s.here),
+        Ctl::S(i, SCtl::Reads) => f.servers.get(i).is_some_and(|s| s.allow_reads),
         Ctl::Quiet => c.quiet,
         Ctl::Reduced => c.reduced_motion,
         Ctl::OnTop => c.always_on_top,
@@ -1096,6 +1131,8 @@ pub struct OpenData {
     pub work: Rect,
     pub dpi: u32,
     pub topmost: bool,
+    /// Servers with a browser sign-in stored.
+    pub mcp_signed_in: Vec<String>,
 }
 
 /// The companion choices to apply after a successful Save.
@@ -1170,6 +1207,9 @@ struct ServerCtls {
     token: HWND,
     remove_token: HWND,
     remove: HWND,
+    here: HWND,
+    reads: HWND,
+    sign_in: HWND,
 }
 
 impl ServerCtls {
@@ -1181,9 +1221,12 @@ impl ServerCtls {
             SCtl::Token => self.token,
             SCtl::RemoveToken => self.remove_token,
             SCtl::Remove => self.remove,
+            SCtl::Here => self.here,
+            SCtl::Reads => self.reads,
+            SCtl::SignIn => self.sign_in,
         }
     }
-    fn all(&self) -> [HWND; 6] {
+    fn all(&self) -> [HWND; 9] {
         [
             self.id,
             self.url,
@@ -1191,6 +1234,9 @@ impl ServerCtls {
             self.token,
             self.remove_token,
             self.remove,
+            self.here,
+            self.reads,
+            self.sign_in,
         ]
     }
 }
@@ -1272,6 +1318,7 @@ enum Action {
     Save,
     Focus(HWND),
     Test(usize),
+    SignIn(usize),
     EditInstructions,
 }
 
@@ -1385,11 +1432,14 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
     let theme = Theme::system();
     set_style(theme);
     let s = data.dpi.max(96) as f32 / 96.0;
-    let form = Form::from_config(
+    let mut form = Form::from_config(
         &data.base,
         &|name| credentials::exists(name).unwrap_or(false),
         data.companion,
     );
+    for s in &mut form.servers {
+        s.signed_in = data.mcp_signed_in.contains(&s.id);
+    }
     let layout = build_layout(&gfx, &form)?;
     let warning = data.load_error.map(|e| {
         format!(
@@ -1746,6 +1796,9 @@ impl Settings {
             token: self.edit("", true, cue, true)?,
             remove_token: self.button(self.body, "Remove token", F_LINK | F_CARD, true)?,
             remove: self.button(self.body, "Remove", F_LINK | F_CARD, true)?,
+            here: self.check(s.here, true, true)?,
+            reads: self.check(s.allow_reads, true, true)?,
+            sign_in: self.button(self.body, sign_in_label(&s), 0, s.saved)?,
         })
     }
 
@@ -1826,13 +1879,16 @@ impl Settings {
             MCtl::Chat,
             MCtl::Test,
         ];
-        const S: [SCtl; 6] = [
+        const S: [SCtl; 9] = [
             SCtl::Id,
             SCtl::Url,
             SCtl::Enabled,
             SCtl::Token,
             SCtl::RemoveToken,
             SCtl::Remove,
+            SCtl::Here,
+            SCtl::Reads,
+            SCtl::SignIn,
         ];
         for (i, m) in self.models.iter().enumerate() {
             if let Some(c) = M.iter().find(|c| m.get(**c) == h) {
@@ -2269,6 +2325,7 @@ impl Settings {
             }
             Ctl::M(_, MCtl::RemoveKey) | Ctl::S(_, SCtl::RemoveToken) => self.toggle_key(ctl),
             Ctl::M(i, MCtl::Test) => return Action::Test(i),
+            Ctl::S(i, SCtl::SignIn) => return Action::SignIn(i),
             Ctl::M(i, MCtl::Chat) => {
                 // One chat profile: ticking this one unticks the others.
                 let on = self.models.get(i).is_some_and(|c| unsafe {
@@ -2316,6 +2373,8 @@ impl Settings {
             s.id = super::window_text(c.id);
             s.url = super::window_text(c.url);
             s.enabled = checked(c.enabled);
+            s.here = checked(c.here);
+            s.allow_reads = checked(c.reads);
         }
         let f = &self.fixed;
         let comp = &mut self.form.companion;
@@ -2570,6 +2629,69 @@ fn test_connection(i: usize) {
 }
 
 /// The app delivers a finished connection test here.
+fn sign_in_label(s: &super::form::ServerForm) -> &'static str {
+    match (s.saved, s.signed_in) {
+        (false, _) => "Save, then sign in",
+        (true, false) => "Sign in with browser...",
+        (true, true) => "Sign out",
+    }
+}
+
+/// Sign in (or out) for server `i`, which must be saved as shown.
+fn sign_in_clicked(i: usize) {
+    let target = with_settings(|s| {
+        s.read_controls();
+        let f = s.form.servers.get(i)?;
+        let id = f.id.trim().to_string();
+        let saved = s.base.mcp_servers.iter().find(|b| b.id == id);
+        if saved.is_none_or(|b| b.url.as_deref().map(str::trim) != Some(f.url.trim())) {
+            s.set_banner(
+                BannerKind::Error,
+                "Save the server first (its id and URL as shown), then sign in.",
+            );
+            return None;
+        }
+        Some((id, f.signed_in))
+    })
+    .flatten();
+    let Some((id, signed_in)) = target else {
+        return;
+    };
+    let started = if signed_in {
+        crate::app::mcp_sign_out(&id).map(|()| format!("Signing out of {id}..."))
+    } else {
+        crate::app::mcp_sign_in(&id).map(|()| format!("Starting sign-in to {id}..."))
+    };
+    with_settings(|s| match started {
+        Ok(msg) => s.set_banner(BannerKind::Info, &msg),
+        Err(e) => s.set_banner(BannerKind::Error, &e),
+    });
+}
+
+/// Sign-in news from the app: a banner, and the button's new label when the
+/// server's signed-in state changed.
+pub fn on_mcp_news(id: &str, msg: &str, signed_in: Option<bool>, failed: bool) {
+    with_settings(|s| {
+        if let Some(now) = signed_in {
+            for (f, c) in s.form.servers.iter_mut().zip(&s.servers) {
+                if f.id.trim() == id {
+                    f.signed_in = now;
+                    let t = HSTRING::from(sign_in_label(f));
+                    unsafe {
+                        let _ = SetWindowTextW(c.sign_in, &t);
+                    }
+                }
+            }
+        }
+        let kind = if failed {
+            BannerKind::Error
+        } else {
+            BannerKind::Info
+        };
+        s.set_banner(kind, msg);
+    });
+}
+
 pub fn on_test_result(
     job: littleguy_agent::JobId,
     result: std::result::Result<littleguy_agent::ConnectionReport, littleguy_agent::AgentError>,
@@ -2968,6 +3090,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     Action::Close => close(),
                     Action::Save => save(),
                     Action::Test(i) => test_connection(i),
+                    Action::SignIn(i) => sign_in_clicked(i),
                     Action::EditInstructions => crate::app::edit_instructions(),
                     Action::Focus(h) => {
                         if !h.is_invalid() {

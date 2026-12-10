@@ -76,6 +76,21 @@ the backup in its place, so a restore can itself be undone the same way.
 - Text follows the display's scaling (DPI), and the bubble's colours follow
   Windows' light or dark app mode.
 
+## Tool servers, jobs and the wardrobe
+
+- **Tool servers** ([mcp.md](mcp.md)): add a web server in Settings, tick
+  "Enabled" and "Use in the ... workspace", Save, then **Sign in with
+  browser...** if it uses a sign-in. When the model wants to change
+  something, the chat shows what it would send; type `/approve` or `/deny`.
+- **Jobs** ([scheduler.md](scheduler.md)): `/jobs` lists them; the model can
+  propose one and you confirm it. "Pause scheduled jobs" in the tray stops
+  them all.
+- **Scripts** ([scripts.md](scripts.md)): only from folders listed in
+  `[scripts] approved_dirs` in `config.toml`, and only after you approve
+  that exact file.
+- **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe`, `/wear`.
+  Tray > Character > Import character (.zip)... adds a character pack.
+
 ## Privacy, in one paragraph
 
 Everything stays on your PC except what you send to the model endpoint and

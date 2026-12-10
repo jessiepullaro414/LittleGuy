@@ -68,6 +68,10 @@ const TIMER_AGENT: usize = 3;
 const TIMER_JOBS: usize = 4;
 /// A script finished on its worker thread.
 const WM_SCRIPT_DONE: u32 = WM_APP + 6;
+/// An MCP tool call is waiting for approval (or stopped waiting).
+const WM_APPROVAL: u32 = WM_APP + 7;
+/// Sign-in news or a status change from the MCP hub.
+const WM_MCP: u32 = WM_APP + 8;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -155,6 +159,14 @@ struct App {
     jobs_paused: bool,
     /// Job and script results for the chat panel, not yet shown.
     job_notes: Vec<String>,
+    /// MCP servers, started with the model client when a workspace uses one.
+    mcp: Option<littleguy_mcp::McpHub>,
+    /// The tool call waiting for `/approve` or `/deny`, and the one on screen.
+    approval: crate::mcp_glue::Slot,
+    approval_shown: Option<String>,
+    /// Sign-in events from the hub, and sign-ins in progress (to cancel).
+    mcp_events: crate::mcp_glue::McpQueue,
+    sign_ins: std::collections::HashMap<String, littleguy_mcp::CancellationToken>,
 }
 
 /// A scheduled run in progress.
@@ -376,6 +388,11 @@ pub fn run() -> Result<(), BoxError> {
         script_done: Arc::new(Mutex::new(Vec::new())),
         jobs_paused: false,
         job_notes: Vec::new(),
+        mcp: None,
+        approval: Arc::new(Mutex::new(None)),
+        approval_shown: None,
+        mcp_events: Arc::new(Mutex::new(Vec::new())),
+        sign_ins: Default::default(),
     };
     app.load_workspace(&workspace);
     app.set_pack(current, false);
@@ -389,6 +406,13 @@ pub fn run() -> Result<(), BoxError> {
         .and_then(|s| s.get_setting("jobs_paused").ok().flatten())
         .is_some_and(|v| v == "true");
     app.start_jobs();
+    if let Some(store) = &app.store {
+        // Approvals left open by a crash can no longer be answered.
+        if let Err(e) = store.expire_pending_approvals(now_ms()) {
+            tracing::warn!(error = %e, "could not expire old approvals");
+        }
+    }
+    app.warm_mcp();
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -429,6 +453,16 @@ pub fn run() -> Result<(), BoxError> {
     }
     settings::close();
     chat::destroy();
+    // MCP servers first: their processes and readers live on the model
+    // client's runtime, which waits for them when it shuts down.
+    with_app(|a| {
+        if let Some(hub) = a.mcp.take() {
+            hub.shutdown();
+        }
+        if let Some(p) = a.approval.lock().ok().and_then(|mut s| s.take()) {
+            p.answer(false);
+        }
+    });
     APP.with(|a| a.borrow_mut().take());
     crate::ui::gfx::release_shared();
     tracing::info!("Little Guy stopped");
@@ -936,6 +970,11 @@ impl App {
         if text.eq_ignore_ascii_case("/new") {
             return self.new_chat();
         }
+        // Answers to an approval card work while a reply is streaming.
+        let lower = text.to_ascii_lowercase();
+        if lower == "/approve" || lower == "/deny" {
+            return Submitted::Reply(self.answer_approval(lower == "/approve"));
+        }
         if let Some(done) = self.run_command(text) {
             return done;
         }
@@ -960,7 +999,7 @@ impl App {
         // The conversation must exist before a tool call can be audited against it.
         let conversation = self.ensure_conversation(text);
         let tools: Option<Arc<dyn ToolExecutor>> = if profile.supports_tools {
-            match LocalTools::open(
+            let local: Option<Arc<dyn ToolExecutor>> = match LocalTools::open(
                 &self.paths.database(),
                 &self.workspace.0,
                 conversation.as_deref(),
@@ -972,7 +1011,8 @@ impl App {
                     tracing::warn!(error = %e, "local tools unavailable");
                     None
                 }
-            }
+            };
+            self.with_mcp_tools(local, conversation.as_deref())
         } else {
             None
         };
@@ -1091,6 +1131,7 @@ impl App {
             if let WorkAction::SwitchWorkspace { id, .. } = &a {
                 self.save_setting("workspace", id);
                 self.load_workspace(id);
+                self.warm_mcp();
                 switched = true;
             } else {
                 self.apply_action(a);
@@ -1268,6 +1309,275 @@ impl App {
         if let Some(input) = party {
             self.feed(input);
         }
+    }
+
+    // ---- MCP -----------------------------------------------------------------
+
+    /// True when a server is set up for the open workspace.
+    fn mcp_here(&self) -> bool {
+        self.cfg
+            .mcp_servers
+            .iter()
+            .any(|s| s.allowed_in(&self.workspace.0))
+    }
+
+    /// The hub, started (with the model client's runtime) on first use.
+    fn mcp_hub(&mut self) -> littleguy_mcp::McpHub {
+        if let Some(h) = &self.mcp {
+            return h.clone();
+        }
+        let rt = self.agent().runtime();
+        let hub = littleguy_mcp::McpHub::new(
+            rt,
+            self.cfg.mcp_servers.clone(),
+            littleguy_mcp::HubOptions::default(),
+        );
+        hub.set_on_change(|| post_to_sprite(WM_MCP));
+        tracing::info!(servers = self.cfg.mcp_servers.len(), "MCP hub started");
+        self.mcp = Some(hub.clone());
+        hub
+    }
+
+    /// Connect the open workspace's servers in the background, so their
+    /// tools are ready for the first message.
+    fn warm_mcp(&mut self) {
+        if self.mcp_here() {
+            let ws = self.workspace.0.clone();
+            self.mcp_hub().warm(&ws);
+        }
+    }
+
+    /// Settings were saved: new server list, and removed servers' sign-ins
+    /// deleted.
+    fn update_mcp(&mut self, removed: &[String]) {
+        if self.mcp.is_none() && removed.is_empty() {
+            self.warm_mcp();
+            return;
+        }
+        let hub = self.mcp_hub();
+        hub.update_servers(self.cfg.mcp_servers.clone());
+        for id in removed {
+            match hub.forget_server(id) {
+                Ok(true) => tracing::info!(server = %id, "removed server's sign-in deleted"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(server = %id, error = %e, "could not delete a sign-in"),
+            }
+        }
+        self.warm_mcp();
+    }
+
+    /// The chat's tools: Little Guy's own, plus the MCP servers this
+    /// workspace uses (writes ask first, through the chat card).
+    fn with_mcp_tools(
+        &mut self,
+        local: Option<Arc<dyn ToolExecutor>>,
+        conversation: Option<&str>,
+    ) -> Option<Arc<dyn ToolExecutor>> {
+        if !self.mcp_here() {
+            return local;
+        }
+        let audit = match littleguy_mcp::StoreAudit::open(&self.paths.database()) {
+            Ok(a) => Arc::new(a),
+            Err(e) => {
+                tracing::warn!(error = %e, "MCP audit unavailable; MCP tools left out");
+                return local;
+            }
+        };
+        let gate = Arc::new(crate::mcp_glue::ChatGate::new(
+            self.sprite,
+            WM_APPROVAL,
+            self.approval.clone(),
+        ));
+        let hub = self.mcp_hub();
+        Some(Arc::new(littleguy_mcp::McpExecutor::new(
+            hub,
+            local,
+            gate,
+            audit,
+            &self.workspace.0,
+            conversation,
+        )))
+    }
+
+    /// The gate posted: show the new card, or say the old one lapsed.
+    fn approval_changed(&mut self) -> Option<String> {
+        let current = self
+            .approval
+            .lock()
+            .ok()
+            .and_then(|s| s.as_ref().map(|p| p.req.clone()));
+        match current {
+            Some(req) if self.approval_shown.as_deref() != Some(&req.id) => {
+                self.approval_shown = Some(req.id.clone());
+                let at = Timestamp::from_millisecond(req.expires_ms)
+                    .map(|t| self.tz.to_datetime(t).strftime("%H:%M").to_string())
+                    .unwrap_or_else(|_| "in five minutes".into());
+                let card = crate::mcp_glue::card(&req, &at);
+                self.save_message(MessageRole::Note, &card, None);
+                if !chat::is_open() {
+                    self.tray
+                        .notify("Little Guy", "A tool call is waiting for your approval.");
+                }
+                Some(card)
+            }
+            None if self.approval_shown.take().is_some() => {
+                let note = "*That tool call wasn't approved in time (or the reply was stopped), so it didn't run.*";
+                self.save_message(MessageRole::Note, note, None);
+                Some(note.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// `/approve` or `/deny`.
+    fn answer_approval(&mut self, approve: bool) -> String {
+        let pending = self.approval.lock().ok().and_then(|mut s| s.take());
+        let Some(p) = pending else {
+            return "Nothing is waiting for your approval.".into();
+        };
+        self.approval_shown = None;
+        let tool = crate::mcp_glue::code(&p.req.tool);
+        tracing::info!(server = %p.req.server_id, tool = %p.req.tool, approve, "approval answered");
+        p.answer(approve);
+        if approve {
+            format!("Approved: running {tool} once, with exactly those arguments.")
+        } else {
+            format!("Denied: {tool} won't run.")
+        }
+    }
+
+    fn sign_in(&mut self, id: &str) -> Result<(), String> {
+        if !self.cfg.mcp_servers.iter().any(|s| s.id == id) {
+            return Err("Save the server first, then sign in.".into());
+        }
+        if let Some(old) = self.sign_ins.remove(id) {
+            old.cancel();
+        }
+        let hub = self.mcp_hub();
+        let queue = self.mcp_events.clone();
+        let sid = id.to_string();
+        let token = hub.start_sign_in(id, move |ev| {
+            if let Ok(mut q) = queue.lock() {
+                q.push((sid.clone(), crate::mcp_glue::McpUi::SignIn(ev)));
+            }
+            post_to_sprite(WM_MCP);
+        });
+        self.sign_ins.insert(id.to_string(), token);
+        tracing::info!(server = %id, "sign-in started");
+        Ok(())
+    }
+
+    fn sign_out(&mut self, id: &str) -> Result<(), String> {
+        let hub = self.mcp_hub();
+        let queue = self.mcp_events.clone();
+        let sid = id.to_string();
+        hub.start_sign_out(id, move |r| {
+            if let Ok(mut q) = queue.lock() {
+                q.push((sid, crate::mcp_glue::McpUi::SignedOut(r)));
+            }
+            post_to_sprite(WM_MCP);
+        });
+        Ok(())
+    }
+
+    /// Sign-in news for Settings: (server, message, signed in now?).
+    fn drain_mcp(&mut self) -> Vec<(String, String, Option<bool>, bool)> {
+        use crate::mcp_glue::McpUi;
+        use littleguy_mcp::SignInEvent;
+        let events =
+            std::mem::take(&mut *self.mcp_events.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut out = Vec::new();
+        for (id, ev) in events {
+            match ev {
+                McpUi::SignIn(SignInEvent::OpenBrowser { url }) => {
+                    if crate::mcp_glue::is_web_url(&url) {
+                        let u = wide(&url);
+                        unsafe {
+                            ShellExecuteW(
+                                None,
+                                w!("open"),
+                                PCWSTR(u.as_ptr()),
+                                None,
+                                None,
+                                SW_SHOWNORMAL,
+                            );
+                        }
+                        out.push((
+                            id.clone(),
+                            format!("Finish signing in to {id} in your browser."),
+                            None,
+                            false,
+                        ));
+                    } else {
+                        tracing::warn!(server = %id, "sign-in link was not a web address; not opened");
+                        out.push((
+                            id.clone(),
+                            "The server's sign-in link isn't a web address, so I didn't open it."
+                                .into(),
+                            None,
+                            true,
+                        ));
+                    }
+                }
+                McpUi::SignIn(SignInEvent::Finished(r)) => {
+                    self.sign_ins.remove(&id);
+                    match r {
+                        Ok(()) => {
+                            tracing::info!(server = %id, "signed in");
+                            out.push((
+                                id.clone(),
+                                format!("Signed in to {id}."),
+                                Some(true),
+                                false,
+                            ));
+                        }
+                        Err(e) => {
+                            tracing::warn!(server = %id, error = %e, "sign-in failed");
+                            out.push((
+                                id.clone(),
+                                format!("Signing in to {id} didn't finish: {e}"),
+                                None,
+                                true,
+                            ));
+                        }
+                    }
+                }
+                McpUi::SignedOut(r) => match r {
+                    Ok(_) => out.push((
+                        id.clone(),
+                        format!("Signed out of {id}."),
+                        Some(false),
+                        false,
+                    )),
+                    Err(e) => out.push((
+                        id.clone(),
+                        format!("Signing out of {id} failed: {e}"),
+                        None,
+                        true,
+                    )),
+                },
+            }
+        }
+        out
+    }
+
+    /// Whether each server has a sign-in stored (for Settings' buttons).
+    fn mcp_auth_states(&mut self) -> Vec<(String, bool)> {
+        if self.cfg.mcp_servers.is_empty() {
+            return Vec::new();
+        }
+        let hub = self.mcp_hub();
+        self.cfg
+            .mcp_servers
+            .iter()
+            .map(|s| {
+                let signed = matches!(
+                    hub.auth_status(&s.id),
+                    Ok(littleguy_mcp::AuthStatus::SignedIn { .. })
+                );
+                (s.id.clone(), signed)
+            })
+            .collect()
     }
 
     /// At start: runs left "running" by a crash are closed, then the due
@@ -2054,7 +2364,12 @@ impl App {
 
     /// What the settings window opens with: config.toml as it is on disk now
     /// (or, if it does not load, what the app runs with and why).
-    fn settings_data(&self) -> settings::OpenData {
+    fn settings_data(&mut self) -> settings::OpenData {
+        let mcp_signed_in = self
+            .mcp_auth_states()
+            .into_iter()
+            .filter_map(|(id, signed)| signed.then_some(id))
+            .collect();
         let path = self.paths.config_file();
         let (base, load_error) = match AppConfig::load(&path) {
             Ok(c) => (c, None),
@@ -2070,7 +2385,9 @@ impl App {
                 always_on_top: base.app.always_on_top,
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
+                workspace: self.workspace.clone(),
             },
+            mcp_signed_in,
             base,
             load_error,
             config_path: path,
@@ -2086,7 +2403,15 @@ impl App {
     fn apply_settings(&mut self, cfg: &AppConfig, applied: &settings::Applied) {
         let on_top = cfg.app.always_on_top;
         let on_top_changed = on_top != self.cfg.app.always_on_top;
+        let removed: Vec<String> = self
+            .cfg
+            .mcp_servers
+            .iter()
+            .filter(|old| !cfg.mcp_servers.iter().any(|s| s.id == old.id))
+            .map(|s| s.id.clone())
+            .collect();
         self.cfg = cfg.clone();
+        self.update_mcp(&removed);
         if cfg.app.launch_at_login != crate::startup::is_enabled() {
             match crate::startup::set(cfg.app.launch_at_login) {
                 Ok(()) => tracing::info!(on = cfg.app.launch_at_login, "launch at login changed"),
@@ -2318,6 +2643,25 @@ fn pump_agent(hwnd: HWND) {
     }
 }
 
+/// Settings' Sign in button for a saved server.
+pub fn mcp_sign_in(id: &str) -> Result<(), String> {
+    with_app(|a| a.sign_in(id)).unwrap_or_else(|| Err("Little Guy is busy; try again.".into()))
+}
+
+/// Settings' Sign out button.
+pub fn mcp_sign_out(id: &str) -> Result<(), String> {
+    with_app(|a| a.sign_out(id)).unwrap_or_else(|| Err("Little Guy is busy; try again.".into()))
+}
+
+fn post_to_sprite(msg: u32) {
+    let h = SPRITE_HWND.load(Ordering::Relaxed);
+    if h != 0 {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(h as *mut _)), msg, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 /// Run `f` on the app (a scheduler step), then show any results in the chat.
 fn jobs_tick(f: impl FnOnce(&mut App)) {
     let notes = with_app(|a| {
@@ -2483,6 +2827,19 @@ unsafe extern "system" fn sprite_proc(
             }
             WM_SCRIPT_DONE => {
                 jobs_tick(App::on_script_done);
+                After::Nothing
+            }
+            WM_APPROVAL => {
+                if let Some(Some(note)) = with_app(|a| a.approval_changed()) {
+                    chat::push_note(&note);
+                }
+                After::Nothing
+            }
+            WM_MCP => {
+                for (id, msg, signed_in, failed) in with_app(|a| a.drain_mcp()).unwrap_or_default()
+                {
+                    settings::on_mcp_news(&id, &msg, signed_in, failed);
+                }
                 After::Nothing
             }
             // Back from sleep, or the clock or time zone changed: look again.
