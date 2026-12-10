@@ -4,12 +4,35 @@
 
 Phase 1 foundation, the first phase 2 deliverable, and the start of phase 3.
 
+- Phase 4 in the app: everything happens in the chat bubble. Slash commands run
+  locally; a model with "Supports tools" uses the local tools (one-line notes
+  in the bubble, `/undo`), sees a compact summary of the workspace, and its
+  conversations are saved per workspace and reloaded at start. `/ws` switches
+  workspace, `/new` starts a fresh chat, old turns are folded into a summary
+  when the context fills up. Checked on screen against the LAN Qwen4 server.
+- "Use this profile for chat" picks the chat model when there are several
+  (`app.chat_model`; default the first profile).
+- Local productivity data layer (phase 4, `crates/work` and store migration
+  0002): tasks with per-workspace numbers, due
+  dates, priorities, tags and dependencies; inbox triage; work journal with
+  evidence (user, tool, inference); memories with pinning and Markdown export;
+  explicit time tracking that survives restarts; conversations and messages;
+  FTS5 search; workspaces. Slash commands (`/task`, `/agenda`, `/report`,
+  `/undo` and more, see docs/productivity.md) run offline. Ten local model
+  tools with strict argument validation, JSON results labelled as data, a
+  `tool_calls` audit and `/undo` that refuses to overwrite later user edits.
+  A size-bounded context block for the system prompt.
 - Model chat (`crates/agent`, ADR 0004): OpenAI-compatible chat completions
   with SSE streaming, separate reasoning text, cancellation, connect/first
   answer/idle timeouts, plain-language errors with keys scrubbed, no redirects,
   Windows' certificate store; context budgeting drops the oldest turns first.
   The bubble streams replies, shows Stop, and the character thinks while the
   model does. Tested against a real llama.cpp server (Qwen4-35B-A3B) on the LAN.
+- Tool calling and summaries in the model client (`crates/agent`, ADR 0005): a
+  tool loop (`ToolExecutor`, up to 6 steps, results capped at 8 KB and counted
+  against the context, bad calls answered as errors, Stop works mid-tool, tool
+  results and records are treated as data) and attributed summaries of turns
+  that no longer fit. Checked against the LAN Qwen4 server.
 - `allow_http = true` on a model profile permits plain HTTP to a private-network
   IP address (checkbox in Settings); hostnames and public addresses still need
   HTTPS.
@@ -50,5 +73,9 @@ Phase 1 foundation, the first phase 2 deliverable, and the start of phase 3.
   saves to the inbox, tray menu, quiet mode, reduced motion, full-screen hiding,
   single instance, embedded manifest (common controls v6, per-monitor DPI v2, asInvoker).
 - Walrus (full) and penguin (partial, to exercise fallback) packs, original art.
-- Maine Coon pack (`maine-coon`, all 12 animations): a silver tabby matched to the
-  owner's cat, original art; preview in `docs/art-preview-cat.png`.
+- Franklin pack (`franklin`, all 12 animations): a silver tabby Maine Coon
+  drawn from a photo of the owner's cat, original art; preview in
+  `docs/art-preview-franklin.png`. (Was `maine-coon`.)
+- Fiona pack (`fiona`, all 12 animations): a long-haired calico (white front,
+  black patch over one eye, orange and black back, big plumy tail) drawn from a
+  photo of the owner's cat, original art; preview in `docs/art-preview-fiona.png`.

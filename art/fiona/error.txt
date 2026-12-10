@@ -1,0 +1,90 @@
+# error: ears flatten back, the tail puffs up and stands straight up, worried
+# brows, a frown, a sweat drop runs down (one-shot, holds the last frame)
+@frame_ms 160
+@loop false
+
+@pose uhoh idle:notail
+# ears back: flat out to the sides
+@patch 3 2
+..........
+..........
+KK........
+.KOKKK....
+..KIIOOKKK
+@patch 23 2
+.........
+.........
+........K
+....KKKOK
+KKKOOIIK.
+# worried brows (pale on the black patch)
+@patch 12 8
+ww
+@patch 10 9
+ww
+@patch 22 8
+KK
+@patch 24 9
+KK
+# frown
+@patch 15 16
+WWKKWW
+WKWWKW
+KWWWWK
+# puffed-up tail held straight up like a bottle brush, in front of the left side
+@patch 0 5
+_K_K_K
+KXKXKXK
+_KXXxXK
+KXXxXXK
+_KxXxXKK
+KxXxxK
+_KxoxoK
+KoxoxoKK
+_KoxooK
+KooOoK
+_KOoOoKK
+KoOOoOK
+_KOoOOK
+KOOoOoKK
+_KoOOOK
+KOoOoOK
+_KOOoOKK
+KoOOOoK
+_KOoOOK
+KOOoOOKK
+_KoOOoK
+KOOoOOK
+_KoOOOKK
+KOoOoOK
+_KOOoOK
+KoOOOoK
+KKKKKKK
+@rows 0 25 1
+
+@frame uhoh
+
+@frame uhoh
+@patch 25 1
+__A__
+_AAA_
+AHAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@patch 25 3
+__A__
+_AAA_
+AHAAA
+AAAAA
+_AAA_
+
+@frame uhoh
+@ms 700
+@patch 25 5
+__A__
+_AAA_
+AHAAA
+AAAAA
+_AAA_

@@ -3,6 +3,7 @@
 
 mod app;
 mod geometry;
+mod local_tools;
 mod monitor;
 mod render;
 mod surface;

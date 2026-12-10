@@ -45,13 +45,21 @@ release install puts `packs/` next to `little-guy.exe`.
   `LittleGuy/mcp/<id>`); they are never written to `config.toml`, never shown
   again, and "Remove key" deletes them. Local (stdio) tool servers are set up
   in `config.toml` by hand.
-- **Chat** uses the first model profile. Replies stream into the bubble; the
-  character plays its think animation until the answer starts, and the send
-  button becomes **Stop**. The conversation lasts until you quit (saved
-  conversations come with workspaces, phase 4); when it outgrows the model's
-  context the oldest messages stop being sent, and the chat says so once.
+- **Chat** uses the model profile ticked "Use this profile for chat" (or the
+  first). Replies stream into the bubble; the character plays its think
+  animation until the answer starts, and the send button becomes **Stop**.
+  With "Supports tools" on, the model can use Little Guy's own task, journal,
+  memory, inbox and search tools (only in the current workspace, never
+  deleting anything); each tool call shows as a one-line note, and `/undo`
+  reverses its last change. Conversations are saved per workspace and come
+  back after a restart; `/new` starts a fresh one. When one outgrows the
+  model's context, its oldest messages are folded into a short summary.
   "Test connection" in Settings checks the profile as typed, saved or not.
-  With no profile, messages go to the inbox in the local database instead.
+  With no profile, messages go to the inbox instead.
+- **Commands** start with `/` and work without a model: `/task Renew cert due
+  fri !high`, `/done 3`, `/agenda`, `/journal decision ...`, `/remember ...`,
+  `/search ...`, `/report week`, `/ws <name>` and more; `/help` lists them.
+  See [docs/productivity.md](docs/productivity.md).
 - **Instructions**: put standing instructions in `AGENTS.md` in the data folder
   (Settings, "Edit instructions..." creates one and opens it in Notepad). See
   [docs/instructions.md](docs/instructions.md).

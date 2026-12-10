@@ -12,7 +12,15 @@ use littleguy_core::{Secret, UserText};
 use tokio::io::AsyncReadExt;
 
 fn request(p: &littleguy_core::config::ModelProfile, stream: bool) -> Request {
-    let mut r = build_request(p, "You are a test.", None, &[], &UserText::new("hello")).unwrap();
+    let mut r = build_request(
+        p,
+        "You are a test.",
+        None,
+        None,
+        &[],
+        &UserText::new("hello"),
+    )
+    .unwrap();
     r.stream = stream;
     r
 }
@@ -523,11 +531,7 @@ async fn facade_end_to_end_and_coalescing() {
         w.fetch_add(1, Ordering::SeqCst);
     });
     let req = request(&p, true);
-    let job = h.send_chat(ChatJob {
-        profile: p,
-        key: None,
-        request: req,
-    });
+    let job = h.send_chat(ChatJob::new(p, None, req));
     // Do not drain for a moment, as a busy UI would not.
     std::thread::sleep(Duration::from_millis(600));
     let evs = drain_until_end(&h, &wakes, job);
@@ -550,12 +554,13 @@ async fn facade_end_to_end_and_coalescing() {
         evs.len()
     );
     assert!(matches!(
-        evs[evs.len() - 2],
+        evs[evs.len() - 3],
         AgentEvent::Delta {
             delta: Delta::Done { .. },
             ..
         }
     ));
+    assert!(matches!(evs[evs.len() - 2], AgentEvent::Transcript { .. }));
     assert!(matches!(evs.last().unwrap(), AgentEvent::Finished { .. }));
     drop(h); // clean shutdown
 }
@@ -573,11 +578,7 @@ async fn facade_cancel_and_failure_and_drop() {
         w.fetch_add(1, Ordering::SeqCst);
     });
     let req = request(&p, true);
-    let job = h.send_chat(ChatJob {
-        profile: p.clone(),
-        key: None,
-        request: req.clone(),
-    });
+    let job = h.send_chat(ChatJob::new(p.clone(), None, req.clone()));
     let t = Instant::now();
     while wakes.load(Ordering::SeqCst) == 0 && t.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(10));
@@ -598,11 +599,7 @@ async fn facade_cancel_and_failure_and_drop() {
     assert!(closed_at.load(Ordering::SeqCst) > 0);
 
     // A second job left running when the handle is dropped must not hang the drop.
-    let _job2 = h.send_chat(ChatJob {
-        profile: p,
-        key: None,
-        request: req,
-    });
+    let _job2 = h.send_chat(ChatJob::new(p, None, req));
     std::thread::sleep(Duration::from_millis(200));
     let t = Instant::now();
     drop(h);
@@ -638,11 +635,7 @@ async fn facade_test_connection_and_bad_profile() {
 
     let bad = profile("ftp://nope/v1");
     let req = request(&bad, true);
-    let job = h.send_chat(ChatJob {
-        profile: bad,
-        key: None,
-        request: req,
-    });
+    let job = h.send_chat(ChatJob::new(bad, None, req));
     let evs = drain_until_end(&h, &wakes, job);
     assert!(matches!(
         evs.last().unwrap(),

@@ -1,0 +1,13 @@
+# Fiona - the owner's cat, a long-haired calico. Pack metadata; packgen copies it into character.toml.
+id = "fiona"
+name = "Fiona"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Oh, hello. Do sit down."
+done = "There. Neat and tidy, as it should be."

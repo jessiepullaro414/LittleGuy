@@ -1,4 +1,4 @@
-# Maine Coon palette: one entry per line, `<char> <#RRGGBB>` or `<char> transparent`.
+# Franklin palette (silver tabby Maine Coon): one entry per line, `<char> <#RRGGBB>` or `<char> transparent`.
 # Matched to the owner's silver tabby. Every colour of the cat lives here:
 # change a line, rerun packgen.
 .  transparent

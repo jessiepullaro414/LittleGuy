@@ -5,7 +5,8 @@ Status: phase 1-2. Updated 2026-12-09.
 ```
 desktop (exe, UI thread)
   |- character  (packs, player, behaviour: pure, no clock, no I/O except pack loading)
-  |- store      (SQLite)
+  |- work       (slash commands, local model tools, agenda, reports: pure over store, time injected)
+  |    '- store (SQLite)
   '- core       (config, events, paths, logging, redaction)
 ```
 
@@ -40,7 +41,7 @@ think > work > wake (one-shot) > idle family (idle, blink, shuffle, sleep).
 Time and randomness are injected (ms since start, seeded SplitMix64), so every
 rule is unit-tested deterministically. No model calls drive animation.
 
-## Persistence
+## Persistence (`crates/store`)
 
 `%LOCALAPPDATA%\LittleGuy\littleguy.db`. Migrations are embedded SQL files,
 tracked by `PRAGMA user_version`, one transaction each; a database newer than the
@@ -50,6 +51,31 @@ reduced motion) live in the `settings` table, which stays their source of truth.
 window (atomically, after `AppConfig::validate`); character, quiet mode and
 reduced motion in the file are left as they were and go to the `settings`
 table through the same code paths as the tray.
+
+Migration 0002 adds the phase 4 tables: conversations and messages, tasks and
+task dependencies, journal entries, memories, time entries, the model
+tool-call audit (`tool_calls`, with an undo payload per write), per-workspace
+counters for the short numbers users type (`#3`, `J3`, `M3`, `I3`), inbox
+triage columns, and FTS5 search (rusqlite's bundled SQLite has FTS5) kept in
+sync by triggers. Every project table carries `workspace_id`; every `Store`
+method for project records takes one and filters on it; triggers refuse
+cross-workspace links and changes of `workspace_id`. Phase 4 methods take
+`now_ms` from the caller. Multi-row writes use named savepoints, and
+`Store::atomically` lets the domain layer group writes (a model's write and
+its audit row commit together). The FTS indexes are keyed on rowid, so run
+`Store::rebuild_search_index` after any `VACUUM`. `rusqlite::Connection` is
+`Send` but not `Sync`: a worker thread that runs tools needs its own `Store`
+(WAL allows it) or a mutex.
+
+## Local productivity (`crates/work`)
+
+Commands, tools, agenda, reports and the prompt context block are synchronous
+functions over `&Store` with `now` and a `jiff` time zone passed in (jiff reads
+Windows' zone and ships the IANA database). `run_command` returns `None` for
+text that is not a slash command, so the app sends it to the model. Replies
+are short Markdown with user text escaped, plus actions for the app
+(switch workspace, task completed, file written). See
+[productivity.md](productivity.md).
 
 ## Chat bubble and settings window (`crates/desktop/src/ui`)
 
@@ -102,7 +128,28 @@ new wake would come for a queue that is already non-empty.
 
 Reasoning deltas keep the character in its think state and are not shown;
 the first answer text ends it. Stop cancels the job's token (the socket is
-closed). The conversation is kept in memory for the session; persistence
-comes with workspaces (phase 4). Settings' "Test connection" uses the same
-handle and reports back through `settings::on_test_result`. See ADR 0004 and
+closed). Settings' "Test connection" uses the same handle and reports back
+through `settings::on_test_result`. See ADR 0004 and
 [instructions.md](instructions.md).
+
+Phase 4 glue (all in `app.rs` plus `local_tools.rs`):
+
+- Text starting with `/` goes to `littleguy_work::run_command` on the UI
+  thread's `Store` (`/new` is the app's own). The command and its reply are
+  saved as messages (the command with `meta = {"kind":"command"}`), so they
+  come back in the transcript but are never sent to the model.
+- Otherwise the system message is `SYSTEM_POLICY` plus
+  `littleguy_work::context_block` (the workspace summary, labelled as data),
+  then `AGENTS.md`, the conversation's summary and the turns that fit. The
+  history budget is reduced by `estimate_tools_tokens`.
+- With "Supports tools", the job carries a `LocalTools` executor: its own
+  SQLite connection (WAL) behind a mutex, bound to the current workspace and
+  conversation. Tool notes go into the bubble above the streaming reply and
+  are saved as `note` messages; follow-up actions (a completed task) are
+  handed back through a shared `Vec` and applied when the job ends.
+- The current workspace is the `workspace` setting; at start, and on `/ws`,
+  the app loads that workspace's latest conversation: turns after its
+  summary become the model history, the last 60 messages the transcript.
+- When `build_request` drops turns, the app folds about half of the history
+  (ending on an assistant turn) with `send_summary` after the reply finishes,
+  and saves the result with `set_conversation_summary`.

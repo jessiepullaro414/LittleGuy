@@ -23,7 +23,8 @@ pub enum Delta {
     /// Thinking-model reasoning (`reasoning_content`); show a "thinking" state, not this text.
     Reasoning(String),
     /// A fully accumulated tool call. Emitted once, at the end of the stream,
-    /// before `Done`. Nothing executes it in this crate (phase 5).
+    /// before `Done`. The job runner collects these and runs them (ADR 0005);
+    /// a job without tools passes them through to the UI untouched.
     ToolCall {
         index: u32,
         id: Option<String>,

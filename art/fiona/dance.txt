@@ -1,0 +1,76 @@
+# dance: one paw up (toe beans out), sway and bob, then the other paw with the
+# tail tip curling in (loops)
+@frame_ms 230
+@loop true
+
+@pose groove_l idle:noleg_l
+@patch 10 10
+XXXX
+XXXX
+XwwX
+wXXw
+XXXX
+@patch 22 10
+OOOO
+OOOO
+OKKO
+KOOK
+OOOO
+@patch 16 16
+WKKW
+KPPK
+_KK_
+@patch 4 14
+.KKKK.
+KPWWPK
+KWPPWK
+KWWWWK
+.KWWK.
+KWWWWK
+KWWWWK
+
+@pose groove_r idle:noleg_r
+@patch 0 15
+__KKK
+_KxXxK
+KXXXxK
+KXXxxK
+@patch 10 10
+XXXX
+XXXX
+XwwX
+wXXw
+XXXX
+@patch 22 10
+OOOO
+OOOO
+OKKO
+KOOK
+OOOO
+@patch 16 16
+WKKW
+KPPK
+_KK_
+@patch 26 14
+.KKKK.
+KPWWPK
+KWPPWK
+KWWWWK
+.KWWK.
+KWWWWK
+KWWWWK
+
+# lean away from the raised paw, bob on the second beat
+@frame groove_l
+@shift 1 0
+
+@frame groove_l
+@shift 1 0
+@rows 0 25 1
+
+@frame groove_r
+@shift -1 0
+
+@frame groove_r
+@shift -1 0
+@rows 0 25 1

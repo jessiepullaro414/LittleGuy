@@ -37,6 +37,9 @@ pub struct AppSection {
     pub launch_at_login: bool,
     /// Integer pixel scale; 0 = choose from monitor DPI.
     pub scale: u32,
+    /// Id of the model profile the chat uses; unset = the first profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_model: Option<String>,
 }
 
 impl Default for AppSection {
@@ -49,6 +52,7 @@ impl Default for AppSection {
             hide_in_fullscreen: true,
             launch_at_login: false,
             scale: 0,
+            chat_model: None,
         }
     }
 }
@@ -141,6 +145,14 @@ impl AppConfig {
         Ok(cfg)
     }
 
+    /// The profile the chat uses: `app.chat_model`, or else the first one.
+    pub fn chat_profile(&self) -> Option<&ModelProfile> {
+        match &self.app.chat_model {
+            Some(id) => self.models.iter().find(|m| &m.id == id),
+            None => self.models.first(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), ConfigError> {
         let bad = |m: String| Err(ConfigError::Invalid(m));
         if !is_id(&self.app.character) {
@@ -179,6 +191,13 @@ impl AppConfig {
             }
             if m.timeout_secs == 0 || m.timeout_secs > 3600 {
                 return bad(format!("models.{}.timeout_secs must be 1 to 3600", m.id));
+            }
+        }
+        if let Some(id) = &self.app.chat_model {
+            if !self.models.iter().any(|m| &m.id == id) {
+                return bad(format!(
+                    "app.chat_model {id:?} is not one of the model profiles"
+                ));
             }
         }
         let mut ids = BTreeSet::new();
@@ -394,6 +413,25 @@ mod tests {
         assert!(AppConfig::parse(&model("https://user:pw@gw.example.invalid/v1")).is_err());
         assert!(AppConfig::parse(&model("ftp://x")).is_err());
         assert!(AppConfig::parse(&model("https:///v1")).is_err());
+    }
+
+    #[test]
+    fn chat_profile_is_named_or_first() {
+        let two = |chat: &str| {
+            format!(
+                "[app]
+{chat}
+{}{}",
+                model("https://a.example/v1"),
+                model("https://b.example/v1").replace("id = \"m\"", "id = \"b\"")
+            )
+        };
+        let c = AppConfig::parse(&two("")).unwrap();
+        assert_eq!(c.chat_profile().unwrap().id, "m");
+        let c = AppConfig::parse(&two("chat_model = \"b\"")).unwrap();
+        assert_eq!(c.chat_profile().unwrap().id, "b");
+        assert!(AppConfig::parse(&two("chat_model = \"gone\"")).is_err());
+        assert!(AppConfig::default().chat_profile().is_none());
     }
 
     #[test]

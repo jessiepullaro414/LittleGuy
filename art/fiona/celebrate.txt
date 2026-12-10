@@ -1,0 +1,66 @@
+# celebrate: crouch, hop with the tail tip up and sparkles, land (one-shot)
+@frame_ms 140
+@loop false
+
+@pose cheer idle:tip_up
+@patch 10 10
+XXXX
+XXXX
+XwwX
+wXXw
+XXXX
+@patch 22 10
+OOOO
+OOOO
+OKKO
+KOOK
+OOOO
+@patch 16 16
+WKKW
+KPPK
+_KK_
+
+# 0 - crouch
+@frame idle:0
+@patch 10 11
+XXXX
+XXXX
+XwwX
+wXXw
+XXXX
+@patch 22 11
+OOOO
+OOOO
+OKKO
+KOOK
+OOOO
+@rows 0 25 1
+
+# 1 - hop
+@frame cheer
+@shift 0 -1
+
+# 2 - top of the hop, sparkles
+@frame cheer
+@ms 220
+@shift 0 -2
+@patch 13 1
+_Y_
+YHY
+_Y_
+@patch 20 0
+_Y_
+YHY
+_Y_
+@patch 31 8
+Y
+
+# 3 - land, still cheering
+@frame cheer
+@ms 400
+@patch 14 3
+_Y_
+YHY
+_Y_
+@patch 20 2
+Y

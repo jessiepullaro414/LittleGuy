@@ -1,6 +1,6 @@
-# Maine Coon - a silver tabby Maine Coon cat, matched to the owner's cat. Pack metadata; packgen copies it into character.toml.
-id = "maine-coon"
-name = "Maine Coon"
+# Franklin - the owner's cat, a silver tabby Maine Coon. Pack metadata; packgen copies it into character.toml.
+id = "franklin"
+name = "Franklin"
 version = "0.1.0"
 author = "Little Guy project"
 license = "CC0-1.0"

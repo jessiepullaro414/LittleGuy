@@ -23,10 +23,12 @@ use littleguy_core::config::ModelProfile;
 use littleguy_core::Secret;
 use tokio_util::sync::CancellationToken;
 
-use crate::budget::Request;
+use crate::budget::{ChatMessage, Request};
 use crate::client::{Client, ConnectionReport};
 use crate::error::AgentError;
+use crate::runner;
 use crate::sse::Delta;
+use crate::tools::{ToolExecutor, DEFAULT_MAX_TOOL_RESULT_BYTES, DEFAULT_MAX_TOOL_STEPS};
 
 pub const QUEUE_CAP: usize = 256;
 pub const MAX_CONCURRENT_JOBS: usize = 8;
@@ -41,6 +43,41 @@ pub struct ChatJob {
     pub profile: ModelProfile,
     pub key: Option<Secret>,
     pub request: Request,
+    /// Tools the model may call. Offered only if `profile.supports_tools`.
+    pub tools: Option<Arc<dyn ToolExecutor>>,
+    /// Most tool rounds one job may run (default 6); 0 turns tools off.
+    pub max_tool_steps: u32,
+    /// Cap on one tool result's content sent to the model (default 8 KB).
+    pub max_tool_result_bytes: usize,
+}
+
+impl ChatJob {
+    /// A job without tools; add them with [`ChatJob::with_tools`].
+    pub fn new(profile: ModelProfile, key: Option<Secret>, request: Request) -> Self {
+        Self {
+            profile,
+            key,
+            request,
+            tools: None,
+            max_tool_steps: DEFAULT_MAX_TOOL_STEPS,
+            max_tool_result_bytes: DEFAULT_MAX_TOOL_RESULT_BYTES,
+        }
+    }
+
+    pub fn with_tools(mut self, tools: Arc<dyn ToolExecutor>) -> Self {
+        self.tools = Some(tools);
+        self
+    }
+
+    pub fn with_max_tool_steps(mut self, n: u32) -> Self {
+        self.max_tool_steps = n;
+        self
+    }
+
+    pub fn with_max_tool_result_bytes(mut self, n: usize) -> Self {
+        self.max_tool_result_bytes = n;
+        self
+    }
 }
 
 #[derive(Debug)]
@@ -49,7 +86,29 @@ pub enum AgentEvent {
         job: JobId,
         delta: Delta,
     },
-    /// The job ended successfully (after `Delta::Done`).
+    /// A tool call is about to run ("Looking up tasks...").
+    ToolStarted {
+        job: JobId,
+        name: String,
+    },
+    /// A tool call ended. `user_note` is one line for the UI.
+    ToolFinished {
+        job: JobId,
+        name: String,
+        user_note: Option<String>,
+        is_error: bool,
+    },
+    /// The messages this job added after the request's own, for the app to
+    /// persist: assistant tool-call messages, tool results and the final answer.
+    /// Sent once, just before `Finished`, only for a job that succeeded.
+    Transcript {
+        job: JobId,
+        messages: Vec<ChatMessage>,
+        /// The job stopped at `max_tool_steps`; the last message says so.
+        step_limit_reached: bool,
+    },
+    /// The job ended successfully (after `Delta::Done`). Always the last event
+    /// of a job.
     Finished {
         job: JobId,
     },
@@ -60,6 +119,12 @@ pub enum AgentEvent {
     ConnectionTested {
         job: JobId,
         result: Result<ConnectionReport, AgentError>,
+    },
+    /// The answer to [`AgentHandle::send_summary`]: the summary text (thinking
+    /// text excluded).
+    Summary {
+        job: JobId,
+        result: Result<String, AgentError>,
     },
 }
 
@@ -203,18 +268,80 @@ impl AgentHandle {
         };
         let shared = self.shared.clone();
         self.rt.as_ref().unwrap().spawn(async move {
+            let sh = shared.clone();
+            let emit = move |ev: AgentEvent| sh.push(ev);
             let result = async {
                 let client = Client::new(&job.profile, job.key)?;
-                let sh = shared.clone();
-                let mut sink = move |d: Delta| sh.push(AgentEvent::Delta { job: id, delta: d });
-                client.chat(&job.request, &tok, &mut sink).await
+                runner::run(
+                    &client,
+                    runner::Params {
+                        profile: job.profile,
+                        request: job.request,
+                        tools: job.tools,
+                        max_tool_steps: job.max_tool_steps,
+                        max_tool_result_bytes: job.max_tool_result_bytes,
+                    },
+                    id,
+                    &tok,
+                    &emit,
+                )
+                .await
             }
             .await;
             shared.jobs.lock().unwrap().remove(&id);
-            shared.push(match result {
-                Ok(()) => AgentEvent::Finished { job: id },
-                Err(error) => AgentEvent::Failed { job: id, error },
-            });
+            match result {
+                Ok(o) => {
+                    shared.push(AgentEvent::Transcript {
+                        job: id,
+                        messages: o.transcript,
+                        step_limit_reached: o.step_limit_reached,
+                    });
+                    shared.push(AgentEvent::Finished { job: id });
+                }
+                Err(error) => shared.push(AgentEvent::Failed { job: id, error }),
+            }
+        });
+        id
+    }
+
+    /// Ask the model for a summary (see `build_summary_request`); the answer
+    /// arrives as `Summary`. Only the answer text is kept, never thinking text.
+    pub fn send_summary(
+        &self,
+        profile: ModelProfile,
+        key: Option<Secret>,
+        request: Request,
+    ) -> JobId {
+        let (id, tok) = match self.new_job() {
+            Ok(x) => x,
+            Err(id) => {
+                self.refuse(id);
+                return id;
+            }
+        };
+        let shared = self.shared.clone();
+        self.rt.as_ref().unwrap().spawn(async move {
+            let result = async {
+                let client = Client::new(&profile, key)?;
+                let mut text = String::new();
+                let mut sink = |d: Delta| {
+                    if let Delta::Text(t) = d {
+                        text.push_str(&t);
+                    }
+                };
+                client.chat(&request, &tok, &mut sink).await?;
+                let text = text.trim().to_string();
+                if text.is_empty() {
+                    Err(AgentError::Protocol(
+                        "the model sent no summary text".into(),
+                    ))
+                } else {
+                    Ok(text)
+                }
+            }
+            .await;
+            shared.jobs.lock().unwrap().remove(&id);
+            shared.push(AgentEvent::Summary { job: id, result });
         });
         id
     }

@@ -2,9 +2,10 @@
 
 Source art lives as text in `art/<character>/`; `packs/` is generated. After any
 edit run `cargo run -p packgen -- art packs`. To redraw a preview sheet (needs Python with Pillow):
-`python tools/preview/preview.py docs/art-preview-cat.png 6 packs/maine-coon`. The text format is documented at
+`python tools/preview/preview.py docs/art-preview-franklin.png 6 packs/franklin`. The text format is documented at
 the top of `tools/packgen/src/main.rs`. `docs/art-preview.png` shows every frame
-of the walrus and penguin packs at 6x; `docs/art-preview-cat.png` shows the Maine Coon.
+of the walrus and penguin packs at 6x; `docs/art-preview-franklin.png` and
+`docs/art-preview-fiona.png` show the two cats.
 
 All art is original to this project (CC0-1.0), not based on any game or mascot.
 
@@ -27,9 +28,10 @@ Deliberately partial so the "missing animation falls back to idle" path is
 tested. Eyes are 4x4 at 9,12 and 19,12 (highlight inside, since they sit on the
 white face), beak 14,15.
 
-## Maine Coon (all 12 animations)
+## Franklin (all 12 animations)
 
-Pack id `maine-coon`. A silver tabby Maine Coon, sitting and facing the viewer.
+Pack id `franklin`, display name "Franklin": the owner's cat, a silver tabby Maine
+Coon, sitting and facing the viewer. (Renamed from `maine-coon` on 2026-12-09.)
 
 **Matched to the owner's cat photo** (2026-12-09). From the photo: pale cool silver
 coat with crisp black tabby markings (no beige), bold black forehead "M" stripes,
@@ -43,7 +45,7 @@ tip), the chibi proportions (big head and eyes, like the walrus) and the poses.
 Long white whiskers were tried as white lines on the face but read as teeth at
 32 px, so the mascara lines and pad dots carry that area instead.
 
-- Every colour is one line in `art/maine-coon/palette.txt`, named there (coat,
+- Every colour is one line in `art/franklin/palette.txt`, named there (coat,
   stripes, ruff, muzzle, nose, inner ear, ear wisps `F`, eyes `E`...).
 - The cat is symmetric about x = 13.5 (columns 0-27), with the tail on the right.
   So the anchors sit at x 14 (head 14,7, face 14,14, waist 14,26, feet 14,30),
@@ -104,6 +106,72 @@ Long white whiskers were tried as white lines on the face but read as teeth at
 - `drag` shifts up 1, stretches the forelegs so the paws dangle (rows 28-31),
   hangs the tail straight down in front of the right haunch (patch at 22,15,
   dark tip at rows 29-31) and swings the paws.
+
+## Fiona (all 12 animations)
+
+Pack id `fiona`, display name "Fiona": the owner's second cat, a long-haired
+calico, matched to the owner's photo (viewed only, not copied into the
+project). Palette in `art/fiona/palette.txt`, one named line per colour; the
+base pose is `@pose notail` plus frame 0 of `art/fiona/idle.txt`.
+
+Matched to the photo:
+
+- White front: muzzle, chin, bib, belly, front legs and paws are white (`W`,
+  shade `w` only on the chest seam between the legs, x 17-18, rows 25-28), and a
+  white blaze runs up the middle of the face from row 8 (x 16-19) to the nose.
+- Orange head top and right side (`O`), black calico patch (`X`) over the
+  viewer-left eye that runs up over the forehead to the left ear (x 5-15,
+  rows 7-14); the eye sits inside it, so lids and brows drawn there use the pale
+  `w` instead of the outline colour.
+- Small dark smudge on the white cheek under the viewer-right eye, beside the
+  nose (x 20-21, rows 14-15).
+- Ears orange with pink insides (`I`, rows 4-6) and a single pale tuft pixel
+  each (9,5 and 26,5); no lynx tips, unlike Franklin.
+- Pale green eyes (`E`), 4 px wide at x 10-13 and 22-25, rows 10-14, highlight
+  top-left in both; pale pink nose (`N`) at x 17-18, row 15.
+- Back and sides: black flank patch on the left (x 6-10, rows 20-28, `x` at its
+  lower edge), orange on the right flank and haunch (x 26-30, rows 22-30), an
+  orange left haunch peeking out at x 5-9, rows 28-30.
+- Very big plumy tail (patch at 0,16 in idle frame 0, x 0-13, rows 16-31): dark
+  tip (`X`/`x`) up by the left cheek at rows 16-20, shading through `o` to an
+  orange base that sweeps along the floor in front of the left paw.
+
+Structure: the head and body are drawn symmetric about x 17.5 (columns 4-31),
+then the patches break the symmetry; x 0-3 are kept for the tail. Compared with
+Franklin she has a softer, rounder face with no cheek ruff spikes, short rounded
+ears, and a slimmer chest; she sits upright and still (the "lady" pose). The
+patches are painted into `notail`, so they stay put in every frame; poses only
+patch eyes, mouth, paws and tail.
+
+Anchors: head 18,7, face 18,14, waist 18,26, feet 18,30 (ground 16,31 like the
+other packs).
+
+Poses in `idle.txt`: `notail`, frame 0 (with tail), `tip_up` and `tip_curl`
+(the tail tip rises, then curls in: the idle swish), `noleg_l` / `noleg_r`
+(a front leg removed, white chest fur in its place, masked so the tail stays).
+
+- `idle` breathes with `@rows` and swishes the tail tip.
+- `blink` uses half-closed and closed lids (pale lid line on the black patch).
+- `shuffle` lifts each front paw in turn with a 1 px body rise.
+- `sleep` is a loaf: head sunk 3 px, eyes shut, paws tucked, the tail wrapped
+  across the front from the left (rows 21-31, dark tip on the right), z's
+  drifting up at the right ear. `wake` starts from it, then wide eyes and an
+  "o" mouth with the tail tip up.
+- `think` looks up with a paw raised under the chin (19,17) and thought dots
+  between the ears.
+- `work` hides the front legs behind the tiny laptop (heart sticker) and types
+  with two white paws, eyes down.
+- `celebrate` crouches, hops 2 px with the tail tip up, happy eyes, open mouth
+  and sparkles.
+- `dance` raises one paw then the other (toe beans out), swaying 1 px and
+  bobbing.
+- `notify` waves a raised paw beside the right cheek, wide eyes, a bobbing "!".
+- `error` flattens the ears out to the sides, stands the tail straight up and
+  puffed like a bottle brush on the left (x 0-7, rows 5-31), worried brows, a
+  frown and a sweat drop running down past the right ear.
+- `drag` shifts up 1, dangles both paws (rows 28-31, swinging), hangs the tail
+  straight down on the left with the dark tip at the bottom, wide eyes and an
+  "o" mouth.
 
 ## Anchors
 

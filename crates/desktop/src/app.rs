@@ -8,14 +8,15 @@
 //! nothing borrowed.
 
 use crate::geometry::{self, Corner, Rect};
+use crate::local_tools::LocalTools;
 use crate::monitor;
 use crate::surface::Surface;
 use crate::tray::{self, MenuState, Tray};
 use crate::ui::{chat, settings, tail};
 use crate::win::{wide, LOWORD};
 use littleguy_agent::{
-    build_request, AgentError, AgentEvent, AgentHandle, ChatJob, ConnectionReport, Delta, JobId,
-    Role, Turn, SYSTEM_POLICY,
+    build_request, build_summary_request, estimate_tools_tokens, AgentError, AgentEvent,
+    AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role, ToolExecutor, Turn, SYSTEM_POLICY,
 };
 use littleguy_character::{
     AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, Input, Output,
@@ -23,11 +24,14 @@ use littleguy_character::{
 use littleguy_core::config::{model_credential_ref, ModelProfile};
 use littleguy_core::instructions::{self, InstructionsCache};
 use littleguy_core::{credentials, AppConfig, AppPaths, Secret, UserText, GENERAL_WORKSPACE};
-use littleguy_store::Store;
+use littleguy_store::{MessageRole, Store};
+use littleguy_work::jiff::{tz::TimeZone, Timestamp};
+use littleguy_work::{Action as WorkAction, Ctx};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
@@ -59,6 +63,10 @@ const TIMER_ANIM: usize = 1;
 const TIMER_FULLSCREEN: usize = 2;
 /// Retry draining agent events when the app was busy at WM_AGENT time.
 const TIMER_AGENT: usize = 3;
+/// `meta` of a saved slash command: shown in the transcript, never sent to the model.
+const COMMAND_META: &str = r#"{"kind":"command"}"#;
+/// How many saved messages the panel shows when a conversation is opened.
+const TRANSCRIPT_MESSAGES: u32 = 60;
 /// How long a looping animation previewed from the tray menu plays.
 const PREVIEW_MS: u64 = 4000;
 
@@ -104,16 +112,38 @@ struct App {
     agent: Option<AgentHandle>,
     /// The reply being streamed, if any.
     chat_turn: Option<ChatTurn>,
-    /// This session's conversation (kept in memory until workspaces, phase 4).
+    /// The model's view of the open conversation: turns not yet folded into
+    /// `summary`, oldest first.
     history: Vec<Turn>,
+    /// Saved message id of each turn in `history` ("" when not saved).
+    history_ids: Vec<String>,
     next_turn_id: u64,
     instructions: InstructionsCache,
     told_dropped: bool,
+    /// Current workspace (id, name).
+    workspace: (String, String),
+    /// Its open conversation; created with the first saved message.
+    conversation: Option<String>,
+    /// Summary of the turns folded out of `history`.
+    summary: Option<String>,
+    /// The last request dropped old turns: fold them once the reply is done.
+    fold_wanted: bool,
+    /// A summary being written: (job, conversation, turns it folds).
+    summary_job: Option<(JobId, String, usize)>,
+    /// Follow-ups from the model's tool calls (filled on the agent's thread).
+    tool_actions: Arc<Mutex<Vec<WorkAction>>>,
+    tz: TimeZone,
+    /// The chat panel still shows another conversation (or nothing yet).
+    transcript_stale: bool,
 }
 
 struct ChatTurn {
     job: JobId,
     user: String,
+    /// Saved message id of the user's text.
+    user_id: String,
+    /// One-line notes from tool calls, saved before the reply.
+    notes: Vec<String>,
     reply: String,
     thinking: bool,
     cut_off: bool,
@@ -125,6 +155,12 @@ pub enum Submitted {
     Reply(String),
     /// A reply is streaming; show these notes first.
     Streaming { notes: Vec<String> },
+    /// Show this transcript instead of the current one, then the reply (a new
+    /// chat or another workspace).
+    Reset {
+        transcript: Vec<(bool, String)>,
+        reply: String,
+    },
 }
 
 /// Panel updates from agent events, applied after the app's borrow is released.
@@ -132,6 +168,8 @@ enum UiOp {
     Append(String),
     End,
     Reply(String),
+    /// A tool's one-line note, shown above the streaming reply.
+    Note(String),
     Tested(JobId, Result<ConnectionReport, AgentError>),
 }
 
@@ -194,6 +232,17 @@ pub fn run() -> Result<(), BoxError> {
         .map(|v| v == "true")
         .unwrap_or(cfg.app.reduced_motion);
     let wanted = setting("character").unwrap_or_else(|| cfg.app.character.clone());
+    let workspace = setting("workspace")
+        .filter(|id| {
+            store
+                .as_ref()
+                .is_some_and(|s| s.get_workspace(id).ok().flatten().is_some())
+        })
+        .unwrap_or_else(|| GENERAL_WORKSPACE.to_string());
+    let tz = TimeZone::try_system().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "system time zone unknown, using UTC");
+        TimeZone::UTC
+    });
     let current = packs
         .iter()
         .position(|p| p.id() == wanted)
@@ -256,10 +305,20 @@ pub fn run() -> Result<(), BoxError> {
         agent: None,
         chat_turn: None,
         history: Vec::new(),
+        history_ids: Vec::new(),
         next_turn_id: 1,
         instructions: InstructionsCache::new(),
         told_dropped: false,
+        workspace: (String::new(), String::new()),
+        conversation: None,
+        summary: None,
+        fold_wanted: false,
+        summary_job: None,
+        tool_actions: Arc::new(Mutex::new(Vec::new())),
+        tz,
+        transcript_stale: true,
     };
+    app.load_workspace(&workspace);
     app.set_pack(current, false);
     app.place_initial();
     app.draw();
@@ -308,6 +367,10 @@ pub fn run() -> Result<(), BoxError> {
     crate::ui::gfx::release_shared();
     tracing::info!("Little Guy stopped");
     Ok(())
+}
+
+fn now_ms() -> i64 {
+    Timestamp::now().as_millisecond()
 }
 
 fn seed() -> u64 {
@@ -756,7 +819,13 @@ impl App {
 
     fn submit_chat(&mut self, text: &str) -> Submitted {
         let text = text.trim();
-        let Some(profile) = self.cfg.models.first().cloned() else {
+        if text.eq_ignore_ascii_case("/new") {
+            return self.new_chat();
+        }
+        if let Some(done) = self.run_command(text) {
+            return done;
+        }
+        let Some(profile) = self.cfg.chat_profile().cloned() else {
             return Submitted::Reply(self.capture_to_inbox(text));
         };
         if self.chat_turn.is_some() {
@@ -774,10 +843,37 @@ impl App {
                 None
             }
         };
+        // The conversation must exist before a tool call can be audited against it.
+        let conversation = self.ensure_conversation(text);
+        let tools: Option<Arc<dyn ToolExecutor>> = if profile.supports_tools {
+            match LocalTools::open(
+                &self.paths.database(),
+                &self.workspace.0,
+                conversation.as_deref(),
+                self.tz.clone(),
+                self.tool_actions.clone(),
+            ) {
+                Ok(t) => Some(Arc::new(t)),
+                Err(e) => {
+                    tracing::warn!(error = %e, "local tools unavailable");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        // Leave room for the tool definitions and the workspace summary.
+        let mut budget = profile.clone();
+        let tools_tokens = tools
+            .as_ref()
+            .map_or(0, |t| estimate_tools_tokens(&t.specs()));
+        budget.context_tokens = budget.context_tokens.saturating_sub(tools_tokens);
+        let system = self.system_prompt(&profile);
         let request = match build_request(
-            &profile,
-            SYSTEM_POLICY,
+            &budget,
+            &system,
             instr.as_deref(),
+            self.summary.as_deref(),
             &self.history,
             &UserText::new(text),
         ) {
@@ -787,9 +883,12 @@ impl App {
                 return Submitted::Reply(format!("I can't send that: {e}"));
             }
         };
-        if !request.dropped_turn_ids.is_empty() && !self.told_dropped {
-            self.told_dropped = true;
-            notes.push("This chat is now longer than the model's context, so I can no longer see its oldest messages.".into());
+        if !request.dropped_turn_ids.is_empty() {
+            self.fold_wanted = true;
+            if !self.told_dropped {
+                self.told_dropped = true;
+                notes.push("This chat is getting long, so I'll fold its oldest messages into a short summary.".into());
+            }
         }
         let key = match load_key(&profile) {
             Ok(k) => k,
@@ -798,20 +897,24 @@ impl App {
                 return Submitted::Reply(msg);
             }
         };
+        let user_id = self.save_message(MessageRole::User, text, None);
         tracing::info!(
             profile = %profile.id,
             prompt_tokens = request.estimated_prompt_tokens,
             instructions = instr.is_some(),
+            tools = tools.is_some(),
             "sending chat"
         );
-        let job = self.agent().send_chat(ChatJob {
-            profile,
-            key,
-            request,
-        });
+        let mut job = ChatJob::new(profile, key, request);
+        if let Some(t) = tools {
+            job = job.with_tools(t);
+        }
+        let job = self.agent().send_chat(job);
         self.chat_turn = Some(ChatTurn {
             job,
             user: text.to_string(),
+            user_id,
+            notes: Vec::new(),
             reply: String::new(),
             thinking: true,
             cut_off: false,
@@ -820,10 +923,251 @@ impl App {
         Submitted::Streaming { notes }
     }
 
+    /// The policy plus a compact, data-labelled summary of this workspace.
+    fn system_prompt(&self, profile: &ModelProfile) -> String {
+        let max_chars = (profile.context_tokens as usize * 3 / 8).min(6000);
+        let block = self.store.as_ref().map_or(String::new(), |s| {
+            littleguy_work::context_block(
+                s,
+                &self.workspace.0,
+                Timestamp::now(),
+                &self.tz,
+                max_chars,
+            )
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = ?e, "workspace context unavailable");
+                String::new()
+            })
+        });
+        if block.is_empty() {
+            SYSTEM_POLICY.to_string()
+        } else {
+            format!("{SYSTEM_POLICY}\n\n{block}")
+        }
+    }
+
+    /// A slash command, run locally (no model needed). `None` when `text` is
+    /// not a command.
+    fn run_command(&mut self, text: &str) -> Option<Submitted> {
+        // Not a command: it goes to the model (or the inbox).
+        littleguy_work::parse_command(text)?.ok();
+        let Some(store) = &self.store else {
+            self.feed(Input::Error);
+            return Some(Submitted::Reply(
+                "Commands need the local database, and it isn't available.".into(),
+            ));
+        };
+        let export_dir = self.paths.root.join("exports");
+        let ctx = Ctx {
+            workspace_id: &self.workspace.0,
+            now: Timestamp::now(),
+            tz: &self.tz,
+            export_dir: Some(&export_dir),
+        };
+        let reply = littleguy_work::run_command(store, &ctx, text)?;
+        tracing::info!(error = reply.is_error, "command ran");
+        self.save_message(MessageRole::User, text, Some(COMMAND_META));
+        self.save_message(MessageRole::Note, &reply.markdown, None);
+        if reply.is_error {
+            self.feed(Input::Error);
+        }
+        let mut switched = false;
+        for a in reply.actions {
+            if let WorkAction::SwitchWorkspace { id, .. } = &a {
+                self.save_setting("workspace", id);
+                self.load_workspace(id);
+                switched = true;
+            } else {
+                self.apply_action(a);
+            }
+        }
+        Some(if switched {
+            Submitted::Reset {
+                transcript: self.take_transcript(),
+                reply: reply.markdown,
+            }
+        } else {
+            Submitted::Reply(reply.markdown)
+        })
+    }
+
+    /// `/new`: start an empty conversation; the old one stays saved.
+    fn new_chat(&mut self) -> Submitted {
+        if self.chat_turn.is_some() {
+            return Submitted::Reply("I'm still answering. Press Stop first.".into());
+        }
+        self.reset_conversation();
+        self.transcript_stale = false;
+        Submitted::Reset {
+            transcript: Vec::new(),
+            reply: format!(
+                "New chat in **{}**. The last one is still saved, and `/search` finds it.",
+                littleguy_work::fmt::md(&self.workspace.1)
+            ),
+        }
+    }
+
+    fn reset_conversation(&mut self) {
+        self.conversation = None;
+        self.history.clear();
+        self.history_ids.clear();
+        self.summary = None;
+        self.fold_wanted = false;
+        self.summary_job = None;
+        self.told_dropped = false;
+    }
+
+    /// Make `id` the current workspace and load its latest conversation.
+    fn load_workspace(&mut self, id: &str) {
+        self.reset_conversation();
+        self.transcript_stale = true;
+        let Some(store) = &self.store else {
+            self.workspace = (id.to_string(), "General".to_string());
+            return;
+        };
+        let name = store
+            .get_workspace(id)
+            .ok()
+            .flatten()
+            .map_or_else(|| "General".to_string(), |w| w.name);
+        self.workspace = (id.to_string(), name);
+        let latest = match store.list_conversations(id, 1) {
+            Ok(mut v) => v.pop(),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not list conversations");
+                None
+            }
+        };
+        let Some(conv) = latest else { return };
+        let msgs = store
+            .messages_after(id, &conv.id, conv.summary_upto_message_id.as_deref())
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "could not load messages");
+                Vec::new()
+            });
+        self.conversation = Some(conv.id);
+        self.summary = conv.summary;
+        for m in msgs {
+            let role = match m.role {
+                MessageRole::User if m.meta.as_deref() != Some(COMMAND_META) => Role::User,
+                MessageRole::Assistant => Role::Assistant,
+                _ => continue,
+            };
+            self.push_turn(role, m.text, m.id);
+        }
+        tracing::info!(
+            turns = self.history.len(),
+            summary = self.summary.is_some(),
+            "conversation loaded"
+        );
+    }
+
+    /// The open conversation as the panel shows it (recent messages only).
+    fn take_transcript(&mut self) -> Vec<(bool, String)> {
+        self.transcript_stale = false;
+        let (Some(store), Some(conv)) = (&self.store, &self.conversation) else {
+            return Vec::new();
+        };
+        store
+            .recent_messages(&self.workspace.0, conv, TRANSCRIPT_MESSAGES)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|m| match m.role {
+                MessageRole::User => Some((true, m.text)),
+                MessageRole::Assistant | MessageRole::Note => Some((false, m.text)),
+                MessageRole::Tool => None,
+            })
+            .collect()
+    }
+
+    /// The open conversation's id, creating it (titled from `first`) if needed.
+    fn ensure_conversation(&mut self, first: &str) -> Option<String> {
+        if self.conversation.is_none() {
+            let store = self.store.as_ref()?;
+            let title = littleguy_work::fmt::clip(first.lines().next().unwrap_or(""), 60);
+            match store.create_conversation(&self.workspace.0, &title, now_ms()) {
+                Ok(c) => self.conversation = Some(c.id),
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not start a conversation");
+                    return None;
+                }
+            }
+        }
+        self.conversation.clone()
+    }
+
+    /// Save a message in the open conversation; returns its id ("" if not saved).
+    fn save_message(&mut self, role: MessageRole, text: &str, meta: Option<&str>) -> String {
+        let Some(conv) = self.ensure_conversation(text) else {
+            return String::new();
+        };
+        let Some(store) = &self.store else {
+            return String::new();
+        };
+        match store.add_message(&self.workspace.0, &conv, role, text, meta, now_ms()) {
+            Ok(m) => m.id,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not save a message");
+                String::new()
+            }
+        }
+    }
+
+    /// A follow-up from a command or a tool call.
+    fn apply_action(&mut self, a: WorkAction) {
+        match a {
+            WorkAction::TaskCompleted { task_id } => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                task_id.hash(&mut h);
+                self.feed(Input::Celebrate {
+                    event_id: h.finish(),
+                });
+            }
+            WorkAction::SwitchWorkspace { .. } => {
+                // Only `/ws` switches; a tool never does.
+            }
+            WorkAction::FileWritten { path } => {
+                tracing::info!(path = %path.display(), "file written");
+            }
+        }
+    }
+
+    /// Fold the oldest turns into the summary once a reply has finished.
+    fn maybe_fold(&mut self) {
+        if !self.fold_wanted || self.summary_job.is_some() || self.chat_turn.is_some() {
+            return;
+        }
+        self.fold_wanted = false;
+        let Some(conv) = self.conversation.clone() else {
+            return;
+        };
+        let Some(profile) = self.cfg.chat_profile().cloned() else {
+            return;
+        };
+        // Fold about half, ending on an assistant turn, so this is not needed
+        // again on the very next message.
+        let mut n = self.history.len() / 2;
+        while n > 0 && self.history[n - 1].role != Role::Assistant {
+            n -= 1;
+        }
+        if n == 0 || self.history_ids[..n].iter().any(String::is_empty) {
+            return;
+        }
+        let key = match load_key(&profile) {
+            Ok(k) => k,
+            Err(_) => return,
+        };
+        let request = build_summary_request(&profile, self.summary.as_deref(), &self.history[..n]);
+        let job = self.agent().send_summary(profile, key, request);
+        tracing::info!(turns = n, "folding old turns into a summary");
+        self.summary_job = Some((job, conv, n));
+    }
+
     /// No model configured: keep the phase-1 behaviour and save the text.
     fn capture_to_inbox(&mut self, text: &str) -> String {
         let reply = match &self.store {
-            Some(store) => match store.capture_inbox(GENERAL_WORKSPACE, text, "chat") {
+            Some(store) => match store.capture_inbox(&self.workspace.0, text, "chat") {
                 Ok(_) => {
                     tracing::info!(bytes = text.len(), "captured to inbox");
                     return "Saved to your inbox. No model is set up yet: add one in Settings (the gear above).".into();
@@ -859,13 +1203,31 @@ impl App {
         }
     }
 
-    fn push_turn(&mut self, role: Role, text: String) {
+    fn push_turn(&mut self, role: Role, text: String, saved_id: String) {
         self.history.push(Turn {
             id: self.next_turn_id,
             role,
             text,
         });
+        self.history_ids.push(saved_id);
         self.next_turn_id += 1;
+    }
+
+    /// The reply ended (finished or stopped): save it and add it to the history.
+    fn finish_turn(&mut self, t: ChatTurn) {
+        for n in &t.notes {
+            self.save_message(MessageRole::Note, n, None);
+        }
+        self.push_turn(Role::User, t.user, t.user_id);
+        if !t.reply.trim().is_empty() {
+            let id = self.save_message(MessageRole::Assistant, &t.reply, None);
+            self.push_turn(Role::Assistant, t.reply, id);
+        }
+        let actions =
+            std::mem::take(&mut *self.tool_actions.lock().unwrap_or_else(|e| e.into_inner()));
+        for a in actions {
+            self.apply_action(a);
+        }
     }
 
     /// Take every queued agent event and turn it into panel updates.
@@ -894,9 +1256,7 @@ impl App {
                         ops.push(UiOp::Append(t));
                     }
                     Delta::Reasoning(_) => {}
-                    Delta::ToolCall { name, .. } => {
-                        tracing::info!(tool = %name, "model asked for a tool; tools are not connected yet");
-                    }
+                    Delta::ToolCall { .. } => {}
                     Delta::Done {
                         finish_reason,
                         usage,
@@ -928,10 +1288,8 @@ impl App {
                             "(Cut off at the Max output tokens limit.)".into(),
                         ));
                     }
-                    self.push_turn(Role::User, t.user);
-                    if !t.reply.trim().is_empty() {
-                        self.push_turn(Role::Assistant, t.reply);
-                    }
+                    self.finish_turn(t);
+                    self.maybe_fold();
                 }
                 AgentEvent::Failed { job, error } if Some(job) == chat_job => {
                     let Some(t) = self.chat_turn.take() else {
@@ -947,14 +1305,77 @@ impl App {
                             ops.push(UiOp::Reply("Stopped.".into()));
                         }
                         // Keep what arrived so the conversation still makes sense.
-                        self.push_turn(Role::User, t.user);
-                        if !t.reply.trim().is_empty() {
-                            self.push_turn(Role::Assistant, t.reply);
-                        }
+                        self.finish_turn(t);
+                        self.maybe_fold();
                     } else {
                         tracing::warn!(error = %error, "chat failed");
-                        ops.push(UiOp::Reply(format!("Sorry, that didn't work: {error}")));
+                        let msg = format!("Sorry, that didn't work: {error}");
+                        self.save_message(MessageRole::Note, &msg, None);
+                        ops.push(UiOp::Reply(msg));
                         self.feed(Input::Error);
+                        // A tool may have run before the failure.
+                        let actions = std::mem::take(
+                            &mut *self.tool_actions.lock().unwrap_or_else(|e| e.into_inner()),
+                        );
+                        for a in actions {
+                            self.apply_action(a);
+                        }
+                    }
+                }
+                AgentEvent::ToolStarted { job, name } if Some(job) == chat_job => {
+                    tracing::info!(tool = %name, "tool started");
+                }
+                AgentEvent::ToolFinished {
+                    job,
+                    name,
+                    user_note,
+                    is_error,
+                } if Some(job) == chat_job => {
+                    tracing::info!(tool = %name, is_error, "tool finished");
+                    if let Some(n) = user_note.filter(|n| !n.trim().is_empty()) {
+                        let note = format!("*{}*", littleguy_work::fmt::md(n.trim()));
+                        if let Some(c) = &mut self.chat_turn {
+                            c.notes.push(note.clone());
+                        }
+                        ops.push(UiOp::Note(note));
+                    }
+                }
+                AgentEvent::Transcript {
+                    step_limit_reached, ..
+                } => {
+                    if step_limit_reached {
+                        tracing::info!("tool step limit reached");
+                    }
+                }
+                AgentEvent::Summary { job, result } => {
+                    let Some((want, conv, n)) = self.summary_job.take() else {
+                        continue;
+                    };
+                    if want != job {
+                        self.summary_job = Some((want, conv, n));
+                        continue;
+                    }
+                    match result {
+                        Ok(text) if self.conversation.as_deref() == Some(conv.as_str()) => {
+                            let upto = self.history_ids[n - 1].clone();
+                            if let Some(store) = &self.store {
+                                if let Err(e) = store.set_conversation_summary(
+                                    &self.workspace.0,
+                                    &conv,
+                                    &text,
+                                    &upto,
+                                    now_ms(),
+                                ) {
+                                    tracing::warn!(error = %e, "could not save the summary");
+                                }
+                            }
+                            self.summary = Some(text);
+                            self.history.drain(..n);
+                            self.history_ids.drain(..n);
+                            tracing::info!(folded = n, "summary saved");
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!(error = %e, "summary failed"),
                     }
                 }
                 AgentEvent::ConnectionTested { job, result } => {
@@ -1122,16 +1543,20 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 fn show_chat() {
-    let Some((p, topmost)) = with_app(|app| {
+    let Some((p, topmost, transcript)) = with_app(|app| {
         if app.hidden_by_user {
             app.hidden_by_user = false;
             app.update_visibility();
         }
-        (app.chat_placement(), app.cfg.app.always_on_top)
+        let transcript = app.transcript_stale.then(|| app.take_transcript());
+        (app.chat_placement(), app.cfg.app.always_on_top, transcript)
     }) else {
         return;
     };
     chat::show(&p, topmost);
+    if let Some(t) = transcript {
+        chat::set_transcript(&t);
+    }
 }
 
 fn toggle_chat() {
@@ -1227,6 +1652,7 @@ fn pump_agent(hwnd: HWND) {
                 chat::end_reply();
             }
             UiOp::Reply(t) => chat::push_reply(&t),
+            UiOp::Note(t) => chat::push_note(&t),
             UiOp::Tested(job, result) => settings::on_test_result(job, result),
         }
     }

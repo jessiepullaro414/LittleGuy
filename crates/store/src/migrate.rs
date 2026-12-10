@@ -13,11 +13,18 @@ pub struct Migration {
 }
 
 /// All migrations this build knows, in order.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "productivity",
+        sql: include_str!("../migrations/0002_productivity.sql"),
+    },
+];
 
 fn validate(list: &[Migration]) -> Result<()> {
     for (i, m) in list.iter().enumerate() {

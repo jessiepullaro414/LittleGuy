@@ -1,0 +1,20 @@
+# Fiona palette (long-haired calico): one entry per line, `<char> <#RRGGBB>` or
+# `<char> transparent`. Matched to the owner's photo. Every colour of the cat lives
+# here: change a line, rerun packgen.
+.  transparent
+K  #2b211d   outline, pupils, mouth
+W  #fbf8f3   white fur: chest, belly, front legs, paws, muzzle, chin, face blaze
+w  #ddd5cb   white fur shade: creases, between the legs
+O  #e0954c   orange / ginger patches: head top, ears, back and sides, tail base
+o  #b46a35   orange shade: fur strands in the orange patches, tail middle
+X  #3b302b   black calico patches: round the eye, forehead, flank, cheek smudge
+x  #6b5144   dark brown: tail tip fading to black, edges of the black patches
+I  #efb8bb   inner ear (pale pink)
+N  #f1b9b3   nose (pale pink)
+E  #b8dc92   eyes (pale green)
+H  #ffffff   eye highlight, thought dots, sparkle centres
+P  #f29a9a   toe beans, tongue, laptop heart
+Y  #ffd447   sparks, exclamation
+A  #5aa9e6   z's, sweat drop
+G  #8a93a6   laptop
+g  #c3cad6   laptop light edge

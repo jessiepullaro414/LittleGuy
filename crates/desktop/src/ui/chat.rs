@@ -427,6 +427,18 @@ pub fn push_reply(text: &str) {
     with_chat(|c| c.push(false, text));
 }
 
+/// Replace the whole transcript (a saved conversation, a new chat or another
+/// workspace). Each item is (sent by the user, text).
+pub fn set_transcript(items: &[(bool, String)]) {
+    with_chat(|c| c.set_transcript(items));
+}
+
+/// Show a note (a tool's one-line summary) just above the reply being
+/// streamed, or at the end when nothing is streaming.
+pub fn push_note(text: &str) {
+    with_chat(|c| c.push_note(text));
+}
+
 /// Start a streamed reply: an empty assistant bubble (three calm dots) and the
 /// send button turns into Stop. Returns false if the panel is busy or closed.
 pub fn begin_reply() -> bool {
@@ -757,6 +769,43 @@ impl Chat {
             tracing::warn!(error = %e, "message layout failed");
         }
         self.msgs.push(m);
+        self.stick = true;
+        self.relayout();
+    }
+
+    fn set_transcript(&mut self, items: &[(bool, String)]) {
+        self.streaming = None;
+        self.sel = None;
+        self.selecting = false;
+        self.copied = None;
+        self.hover = Hit::None;
+        self.pressed = Hit::None;
+        self.msgs.clear();
+        for (user, text) in items {
+            let mut m = Msg::new(*user, text.clone());
+            if let Err(e) = self.gfx.build(&mut m) {
+                tracing::warn!(error = %e, "message layout failed");
+            }
+            self.msgs.push(m);
+        }
+        self.scroll = 0.0;
+        self.stick = true;
+        self.relayout();
+    }
+
+    fn push_note(&mut self, text: &str) {
+        let Some(i) = self.streaming else {
+            self.push(false, text);
+            return;
+        };
+        let mut m = Msg::new(false, text.to_string());
+        if let Err(e) = self.gfx.build(&mut m) {
+            tracing::warn!(error = %e, "message layout failed");
+        }
+        self.msgs.insert(i, m);
+        self.streaming = Some(i + 1);
+        self.sel = None;
+        self.copied = None;
         self.stick = true;
         self.relayout();
     }
@@ -1221,6 +1270,10 @@ fn run_action(hwnd: HWND, a: Action) {
             }
             Action::Submit(text) => match crate::app::submit_chat(&text) {
                 crate::app::Submitted::Reply(reply) => push_reply(&reply),
+                crate::app::Submitted::Reset { transcript, reply } => {
+                    set_transcript(&transcript);
+                    push_reply(&reply);
+                }
                 crate::app::Submitted::Streaming { notes } => {
                     for n in notes {
                         push_reply(&n);

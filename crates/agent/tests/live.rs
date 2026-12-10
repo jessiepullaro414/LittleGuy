@@ -55,6 +55,7 @@ async fn live() {
         &p,
         "You are a concise assistant.",
         None,
+        None,
         &[],
         &UserText::new("In one short sentence, what is a walrus?"),
     )
@@ -159,6 +160,7 @@ async fn live_instructions() {
         &p,
         littleguy_agent::SYSTEM_POLICY,
         Some(&instr),
+        None,
         &[],
         &UserText::new("In one short sentence, what is a walrus?"),
     )
@@ -180,4 +182,102 @@ async fn live_instructions() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(text.contains("Ahoy"), "instruction not followed: {text:?}");
+}
+
+struct SecretNumber(std::sync::atomic::AtomicUsize);
+
+impl ToolExecutor for SecretNumber {
+    fn specs(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "get_secret_number".into(),
+            description: "Returns the secret number. Takes no arguments.".into(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        }]
+    }
+
+    fn call(&self, name: &str, _args: &serde_json::Value) -> ToolResult {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(name, "get_secret_number");
+        ToolResult::ok("42").with_note("Looked up the secret number")
+    }
+}
+
+/// One tiny tool exchange: the model must call `get_secret_number` and use its
+/// answer. The server needs tool support (llama.cpp: `--jinja`).
+#[tokio::test]
+#[ignore]
+async fn live_tool_call() {
+    let Ok(base) = std::env::var("LITTLEGUY_LIVE_BASE_URL") else {
+        eprintln!("LITTLEGUY_LIVE_BASE_URL not set; skipping");
+        return;
+    };
+    let mut p = ModelProfile {
+        id: "live".into(),
+        base_url: base,
+        model: std::env::var("LITTLEGUY_LIVE_MODEL").unwrap_or_default(),
+        credential_ref: None,
+        context_tokens: 8192,
+        max_output_tokens: 700,
+        temperature: 0.2,
+        timeout_secs: 240,
+        supports_tools: true,
+        supports_streaming: true,
+        allow_http: true,
+    };
+    if p.model.is_empty() {
+        let c = Client::new(&p, None).unwrap();
+        p.model = c.list_models().await.expect("list models").remove(0);
+    }
+    println!("model: {}", p.model);
+    let req = build_request(
+        &p,
+        SYSTEM_POLICY,
+        None,
+        None,
+        &[],
+        &UserText::new("What is the secret number? Use the tool."),
+    )
+    .unwrap();
+    let tool = std::sync::Arc::new(SecretNumber(Default::default()));
+    let h = AgentHandle::spawn(|| {});
+    let start = Instant::now();
+    let _job = h.send_chat(ChatJob::new(p, None, req).with_tools(tool.clone()));
+    let (mut text, mut failed) = (String::new(), None);
+    let mut log = Vec::new();
+    'outer: loop {
+        while let Some(ev) = h.try_recv() {
+            match ev {
+                AgentEvent::Delta {
+                    delta: Delta::Text(t),
+                    ..
+                } => text.push_str(&t),
+                AgentEvent::Delta { .. } => {}
+                AgentEvent::Finished { .. } => break 'outer,
+                AgentEvent::Failed { error, .. } => {
+                    failed = Some(error);
+                    break 'outer;
+                }
+                AgentEvent::Transcript { messages, .. } => log.push(format!("{messages:?}")),
+                other => log.push(format!("{other:?}")),
+            }
+        }
+        assert!(start.elapsed() < Duration::from_secs(400), "timed out");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    println!(
+        "events: {log:#?}\nreply: {text}\ntotal: {:?}",
+        start.elapsed()
+    );
+    if let Some(e) = failed {
+        panic!("job failed: {e}");
+    }
+    assert_eq!(
+        tool.0.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the model should call the tool exactly once"
+    );
+    assert!(
+        text.contains("42"),
+        "answer does not use the tool result: {text:?}"
+    );
 }

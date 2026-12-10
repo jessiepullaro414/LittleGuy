@@ -1,0 +1,72 @@
+# drag: scruffed and lifted - wide eyes, "o" mouth, paws and tail dangling, paws swinging (loops)
+@frame_ms 200
+@loop true
+
+@pose held idle:notail
+@patch 10 9
+XEEX
+EHKE
+EKKE
+EKKE
+EKKE
+XEEX
+@patch 22 9
+OEEO
+EHKE
+EKKE
+EKKE
+EKKE
+OEEO
+@patch 16 16
+WKKW
+KPPK
+WKKW
+@shift 0 -1
+# legs stretch down, paws dangle below the body
+@patch 9 28
+KWWWWWWWKKWWWWWWWK
+KWWWWWWWKKWWWWWWWK
+KWWKWWKWKKWKWWKWWK
+_KKKKKKK__KKKKKKK_
+# the big tail hangs straight down on the left, dark tip at the bottom
+@patch 0 13
+_KKKK
+KOOoOK
+KOoOOK
+KOOOoK
+KoOOOK
+KOOoOK
+KOoOOOK
+KoOOOoK
+KOOoOOK
+KoOOOOK
+KooOOoK
+KoooOOK
+KxooOoK
+KxxooxK
+KXxxxxK
+KXXxXXK
+_KXXXK
+__KXK
+___K
+@anchor feet 18 31
+
+# 0
+@frame held
+
+# 1 - paws swing right
+@frame held
+@patch 9 29
+_KWWWWWWWK_KWWWWWWWK
+_KWWKWWKWK_KWWKWWKWK
+__KKKKKKK___KKKKKKK_
+
+# 2
+@frame held
+
+# 3 - paws swing left
+@frame held
+@patch 8 29
+KWWWWWWWK_KWWWWWWWK_
+KWWKWWKWK_KWWKWWKWK_
+_KKKKKKK___KKKKKKK__

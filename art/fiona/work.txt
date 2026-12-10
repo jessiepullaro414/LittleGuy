@@ -1,0 +1,83 @@
+# work: typing on a tiny laptop, eyes down on the screen (loops)
+@frame_ms 160
+@loop true
+
+@pose desk idle:0
+@patch 10 10
+XXXX
+XXXX
+XKKX
+EKKE
+XEEX
+@patch 22 10
+OOOO
+OOOO
+OKKO
+EKKE
+OEEO
+# front legs go behind the laptop: white chest fur down to the floor (the tail stays in front)
+@patch 10 25
+WWWWWWwwWWWWWWWW
+WWWWWWwwWWWWWWWW
+__WWWWWWWWWWWWWW
+___WWWWWWWWWWWWW
+____WWWWWWWWWWWWWK
+___KKKKKKKKKKKKKKK
+# laptop lid, seen from behind (heart sticker), standing on the floor
+@patch 12 24
+KKKKKKKKKKKK
+KggggggggggK
+KGGPPGGPPGGK
+KGGPPPPPPGGK
+KGGGPPPPGGGK
+KGGGGPPGGGGK
+KGGGGGGGGGGK
+KKKKKKKKKKKK
+
+# 0 - left paw down on the keys, right paw up
+@frame desk
+@patch 8 20
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+@patch 21 18
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+
+# 1 - both down
+@frame desk
+@patch 8 20
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+@patch 21 20
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+
+# 2 - right down, left up
+@frame desk
+@patch 21 20
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+@patch 8 18
+.KWWWK.
+.KWWWK.
+KWWWWWK
+KWKWKWK
+.KKKKK.
+
+# 3 - both down
+@frame 1

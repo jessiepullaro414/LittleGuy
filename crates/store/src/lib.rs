@@ -1,12 +1,20 @@
 //! SQLite persistence for Little Guy.
 //!
 //! [`Store`] owns one connection, applies ordered migrations tracked with
-//! `PRAGMA user_version`, and exposes a small typed API over the Phase 1
-//! foundation tables: workspaces, settings, window state, inbox and the
-//! append-only domain event log.
+//! `PRAGMA user_version`, and exposes a typed API over: workspaces,
+//! settings, window state, inbox (capture and triage), the append-only domain
+//! event log, and (phase 4) conversations, tasks and their dependencies, the
+//! work journal, memories, time entries, the model tool-call audit and
+//! full-text search.
 //!
 //! Design notes:
-//! - Timestamps are unix milliseconds (`INTEGER`).
+//! - Timestamps are unix milliseconds (`INTEGER`). Phase 4 methods take the
+//!   time as a `now_ms` argument so callers (and tests) control the clock.
+//! - Every method that reads or writes project records takes a
+//!   `workspace_id` and never touches another workspace's rows; references
+//!   between records are checked to stay inside one workspace (SQL triggers).
+//! - Multi-row writes run in one transaction (a savepoint, so they also
+//!   compose inside [`Store::atomically`]).
 //! - A database written by a newer build is refused and left untouched.
 //! - Row contents (inbox text, event payloads, setting values) are never
 //!   logged; only ids and counts.
@@ -14,11 +22,23 @@
 //!   (user-only ACL under `%LOCALAPPDATA%\LittleGuy`) and evaluate encryption
 //!   at rest. Nothing special is done today.
 
+mod audit;
+mod convo;
 mod error;
+mod journal;
 mod migrate;
+mod model;
+mod search;
+mod tasks;
+mod time;
 
 pub use error::{Result, StoreError};
 pub use migrate::{Migration, MIGRATIONS};
+pub use model::{
+    Conversation, Due, Evidence, JournalEntry, JournalKind, Memory, MemorySource, Message,
+    MessageRole, NewTask, Priority, SearchHit, SearchKind, Task, TaskDep, TaskFilter, TaskPatch,
+    TaskStatus, TimeEntry, ToolCallRecord, TriageTarget,
+};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -70,6 +90,32 @@ pub struct InboxItem {
     pub created_ms: i64,
     /// Whether it has been triaged.
     pub triaged: bool,
+    /// Per-workspace number shown as `In`.
+    pub seq: i64,
+    /// What it became, once triaged.
+    pub triaged_as: Option<TriageTarget>,
+    /// Id of the record it became (task or journal entry), if any.
+    pub triaged_ref: Option<String>,
+    /// When it was triaged, unix ms.
+    pub triaged_ms: Option<i64>,
+}
+
+const INBOX_COLS: &str =
+    "id, workspace_id, raw_text, source, created_ms, triaged, seq, triaged_as, triaged_ref, triaged_ms";
+
+fn inbox_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItem> {
+    Ok(InboxItem {
+        id: r.get(0)?,
+        workspace_id: r.get(1)?,
+        raw_text: r.get(2)?,
+        source: r.get(3)?,
+        created_ms: r.get(4)?,
+        triaged: r.get::<_, i64>(5)? != 0,
+        seq: r.get::<_, Option<i64>>(6)?.unwrap_or(0),
+        triaged_as: r.get(7)?,
+        triaged_ref: r.get(8)?,
+        triaged_ms: r.get(9)?,
+    })
 }
 
 /// Handle to the local database.
@@ -79,7 +125,29 @@ pub struct Store {
     path: Option<PathBuf>,
 }
 
-fn now_ms() -> i64 {
+/// Rolls a savepoint back unless released; see [`Store::atomically`].
+struct Savepoint<'a> {
+    conn: &'a Connection,
+    done: bool,
+}
+
+impl Savepoint<'_> {
+    fn release(mut self) -> Result<()> {
+        self.conn.execute_batch("RELEASE lg_sp")?;
+        self.done = true;
+        Ok(())
+    }
+}
+
+impl Drop for Savepoint<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = self.conn.execute_batch("ROLLBACK TO lg_sp; RELEASE lg_sp");
+        }
+    }
+}
+
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -129,6 +197,44 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         migrate::run(&mut conn, list)?;
         Ok(Store { conn, path })
+    }
+
+    /// Run `f` as one transaction: everything it writes commits together,
+    /// or (on `Err` or panic) nothing does. Nests: store methods that write
+    /// several rows use the same mechanism (named savepoints).
+    ///
+    /// The error type is the caller's, so domain code can abort with its own
+    /// errors; it only has to accept [`StoreError`].
+    pub fn atomically<T, E: From<StoreError>>(
+        &self,
+        f: impl FnOnce(&Store) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        self.conn
+            .execute_batch("SAVEPOINT lg_sp")
+            .map_err(StoreError::from)?;
+        let sp = Savepoint {
+            conn: &self.conn,
+            done: false,
+        };
+        let out = f(self)?;
+        sp.release()?;
+        Ok(out)
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// Next per-workspace number for `kind` (task, journal, memory, inbox).
+    /// Numbers are never reused. Call inside a transaction with the insert.
+    pub(crate) fn next_seq(&self, workspace_id: &str, kind: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "INSERT INTO counters (workspace_id, kind, last) VALUES (?1, ?2, 1)
+             ON CONFLICT (workspace_id, kind) DO UPDATE SET last = last + 1
+             RETURNING last",
+            params![workspace_id, kind],
+            |r| r.get(0),
+        )?)
     }
 
     /// Current schema version (`PRAGMA user_version`).
@@ -240,9 +346,48 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// One workspace by id.
+    pub fn get_workspace(&self, id: &str) -> Result<Option<Workspace>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, name, created_ms, archived FROM workspaces WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(Workspace {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        created_ms: r.get(2)?,
+                        archived: r.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// One workspace by name, ignoring ASCII case.
+    pub fn find_workspace_by_name(&self, name: &str) -> Result<Option<Workspace>> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM workspaces WHERE name = ?1 COLLATE NOCASE ORDER BY name LIMIT 1",
+                [name],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get_workspace(&id),
+            None => Ok(None),
+        }
+    }
+
     /// Create a workspace. Fails on duplicate id or name.
     pub fn create_workspace(&self, id: &str, name: &str) -> Result<Workspace> {
-        let created_ms = now_ms();
+        self.create_workspace_at(id, name, now_ms())
+    }
+
+    /// [`Store::create_workspace`] with an explicit creation time.
+    pub fn create_workspace_at(&self, id: &str, name: &str, created_ms: i64) -> Result<Workspace> {
         self.conn.execute(
             "INSERT INTO workspaces (id, name, created_ms, archived) VALUES (?1, ?2, ?3, 0)",
             params![id, name, created_ms],
@@ -267,26 +412,44 @@ impl Store {
         raw_text: &str,
         source: &str,
     ) -> Result<InboxItem> {
-        let item = InboxItem {
-            id: self.new_id()?,
-            workspace_id: workspace_id.to_owned(),
-            raw_text: raw_text.to_owned(),
-            source: source.to_owned(),
-            created_ms: now_ms(),
-            triaged: false,
-        };
-        // Single statement in autocommit mode: committed on return.
-        self.conn.execute(
-            "INSERT INTO inbox (id, workspace_id, raw_text, source, created_ms, triaged)
-             VALUES (?1, ?2, ?3, ?4, ?5, 0)",
-            params![
-                item.id,
-                item.workspace_id,
-                item.raw_text,
-                item.source,
-                item.created_ms
-            ],
-        )?;
+        self.capture_inbox_at(workspace_id, raw_text, source, now_ms())
+    }
+
+    /// [`Store::capture_inbox`] with an explicit capture time.
+    pub fn capture_inbox_at(
+        &self,
+        workspace_id: &str,
+        raw_text: &str,
+        source: &str,
+        now_ms: i64,
+    ) -> Result<InboxItem> {
+        let item = self.atomically(|s| -> Result<InboxItem> {
+            let item = InboxItem {
+                id: s.new_id()?,
+                workspace_id: workspace_id.to_owned(),
+                raw_text: raw_text.to_owned(),
+                source: source.to_owned(),
+                created_ms: now_ms,
+                triaged: false,
+                seq: s.next_seq(workspace_id, "inbox")?,
+                triaged_as: None,
+                triaged_ref: None,
+                triaged_ms: None,
+            };
+            s.conn.execute(
+                "INSERT INTO inbox (id, workspace_id, raw_text, source, created_ms, triaged, seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+                params![
+                    item.id,
+                    item.workspace_id,
+                    item.raw_text,
+                    item.source,
+                    item.created_ms,
+                    item.seq
+                ],
+            )?;
+            Ok(item)
+        })?;
         tracing::debug!(id = %item.id, workspace = workspace_id, "inbox captured");
         Ok(item)
     }
@@ -294,27 +457,95 @@ impl Store {
     /// Untriaged inbox items of one workspace, oldest first. Never returns
     /// other workspaces' rows.
     pub fn list_untriaged_inbox(&self, workspace_id: &str) -> Result<Vec<InboxItem>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, workspace_id, raw_text, source, created_ms, triaged FROM inbox
-             WHERE workspace_id = ?1 AND triaged = 0 ORDER BY created_ms, rowid",
-        )?;
-        let rows = stmt.query_map([workspace_id], |r| {
-            Ok(InboxItem {
-                id: r.get(0)?,
-                workspace_id: r.get(1)?,
-                raw_text: r.get(2)?,
-                source: r.get(3)?,
-                created_ms: r.get(4)?,
-                triaged: r.get::<_, i64>(5)? != 0,
-            })
-        })?;
-        let items: Vec<InboxItem> = rows.collect::<std::result::Result<_, _>>()?;
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {INBOX_COLS} FROM inbox
+             WHERE workspace_id = ?1 AND triaged = 0 ORDER BY created_ms, rowid"
+        ))?;
+        let items: Vec<InboxItem> = stmt
+            .query_map([workspace_id], inbox_row)?
+            .collect::<std::result::Result<_, _>>()?;
         tracing::debug!(
             workspace = workspace_id,
             count = items.len(),
             "inbox listed"
         );
         Ok(items)
+    }
+
+    /// Number of untriaged items in a workspace.
+    pub fn count_untriaged_inbox(&self, workspace_id: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM inbox WHERE workspace_id = ?1 AND triaged = 0",
+            [workspace_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// One inbox item by id, within a workspace.
+    pub fn get_inbox_item(&self, workspace_id: &str, id: &str) -> Result<Option<InboxItem>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {INBOX_COLS} FROM inbox WHERE workspace_id = ?1 AND id = ?2"),
+                params![workspace_id, id],
+                inbox_row,
+            )
+            .optional()?)
+    }
+
+    /// One inbox item by its per-workspace number.
+    pub fn get_inbox_by_seq(&self, workspace_id: &str, seq: i64) -> Result<Option<InboxItem>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {INBOX_COLS} FROM inbox WHERE workspace_id = ?1 AND seq = ?2"),
+                params![workspace_id, seq],
+                inbox_row,
+            )
+            .optional()?)
+    }
+
+    /// Mark an item triaged as `target`, optionally naming the record it
+    /// became. Fails with `NotFound` if the item is not in this workspace and
+    /// `Invalid` if it was already triaged.
+    pub fn mark_inbox_triaged(
+        &self,
+        workspace_id: &str,
+        id: &str,
+        target: TriageTarget,
+        triaged_ref: Option<&str>,
+        now_ms: i64,
+    ) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE inbox SET triaged = 1, triaged_as = ?3, triaged_ref = ?4, triaged_ms = ?5
+             WHERE workspace_id = ?1 AND id = ?2 AND triaged = 0",
+            params![workspace_id, id, target, triaged_ref, now_ms],
+        )?;
+        if n == 0 {
+            return match self.get_inbox_item(workspace_id, id)? {
+                None => Err(StoreError::NotFound("inbox item")),
+                Some(_) => Err(model::invalid("that inbox item is already triaged")),
+            };
+        }
+        Ok(())
+    }
+
+    /// Put a triaged item back in the inbox (undo). Returns whether it was
+    /// triaged.
+    pub fn untriage_inbox(&self, workspace_id: &str, id: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE inbox SET triaged = 0, triaged_as = NULL, triaged_ref = NULL, triaged_ms = NULL
+             WHERE workspace_id = ?1 AND id = ?2 AND triaged = 1",
+            params![workspace_id, id],
+        )? > 0)
+    }
+
+    /// Permanently delete an inbox item. Returns whether it existed.
+    pub fn delete_inbox_item(&self, workspace_id: &str, id: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM inbox WHERE workspace_id = ?1 AND id = ?2",
+            params![workspace_id, id],
+        )? > 0)
     }
 
     // ---- events ----

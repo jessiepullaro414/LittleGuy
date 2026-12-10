@@ -1,0 +1,109 @@
+# idle: slow breathing and a slow swish of the tail tip. Frame 0 is THE base pose
+# every other animation starts from (coordinates in docs/art-notes.md, "Fiona").
+@frame_ms 450
+@loop true
+
+# base body without the tail (hand drawn); sleep, error and drag start from it
+# and draw their own tail
+@pose notail
+................................
+................................
+........KK................KK....
+.......KOOK..............KOOK...
+.......KOIOK............KOIOK...
+......KOIHOK............KOHIOK..
+......KOIIIOKKKKKKKKKKKKOIIIOK..
+.....KOOXXXXXOOOOOOOOOOOOOIIOOK.
+.....KXXXXXXXXXOOWWOOOOOOOOOOOK.
+.....KXXXXXXXXXXWWWWOOOOOOOOOOK.
+....KOOXXXXKKXXXWWWWOOOKKOOOOOOK
+....KOOOXXEHKEXXWWWWWOEHKEOOOOOK
+....KOOOXXEKKEXWWWWWWOEKKEOOOOOK
+....KWOOOXEKKEXWWWWWWWEKKEOOOOWK
+....KWWOOOXEEXWWWWWWXWOEEOOOOWWK
+.....KWWWWWWWWWWWNNWXXWWWWWWWWK.
+....KWWWWWWWWWWKWKKWKWWWWWWWWWWK
+.....KWWWWWWWWWWKWWKWWWWWWWWWWK.
+....KWWWWWWWWWWWWWWWWWWWWWWWWWWK
+.....KWWWWWWWWWWWWWWWWWWWWWWWWK.
+......KXXWWWWWWWWWWWWWWWWWWWKK..
+......KXXXWWWWWWWWWWWWWWWWWWK...
+......KXXXXWWWWWWWWWWWWWWWWWOK..
+......KXXXXWWWWWWWWWWWWWWWWOOK..
+......KXXXXWWWWWWWWWWWWWWWOOOK..
+......KXXXKWWWWWKwwKWWWWWKOOOK..
+......KxXXKWWWWWKwwKWWWWWKOOOK..
+.....KKxxXKWWWWWKwwKWWWWWKOOOOK.
+.....KOOOOKWWWWWKwwKWWWWWKOOOOK.
+.....KOOOKWWWWWWWKKWWWWWWWKOOOK.
+.....KOOOKWWKWWKWKKWKWWKWWKOOOK.
+......KKKKKKKKKKKKKKKKKKKKKKKK..
+
+@anchor head 18 7
+@anchor face 18 14
+@anchor waist 18 26
+@anchor feet 18 30
+
+# 0 - base pose: the body plus the big plumy tail on the left - dark tip up by the
+# cheek, orange base sweeping along the floor in front of the left paw
+@frame notail
+@patch 0 16
+_KKK
+KxXxK
+KXXxxK
+KXXxxK
+KxXxoK
+_KxooOK
+_KooOOK
+KooOOOK
+KoOOOOK
+KoOOOoOK
+KooOOOOOK
+KoOOOOoOOKKK
+KooOOOOOOOOOK
+_KooOOOOoOOOOK
+__KKooOOOOOOK
+____KKKKKKKK
+
+# tail swish: the tip rises one pixel, then curls in towards the body
+@pose tip_up 0
+@patch 0 15
+_KKK
+KxXxK
+KXXxxK
+KXXxxK
+@pose tip_curl 0
+@patch 0 15
+__KKK
+_KxXxK
+KXXXxK
+KXXxxK
+
+# a front leg lifted away (for raised-paw poses): white chest fur where it stood
+@pose noleg_l 0
+@patch 10 25
+WWWWWWWw
+WWWWWWWw
+__WWWWWw
+___WWWWw
+____WWWW
+___WWWWW
+@pose noleg_r 0
+@patch 18 25
+wWWWWWWW
+wWWWWWWW
+wWWWWWWW
+wWWWWWWW
+WWWWWWWW
+WWWWWWWW
+
+# 1 - breathe in, tail tip up
+@frame tip_up
+@rows 0 25 -1
+
+# 2 - rest, tail tip curls in
+@frame tip_curl
+
+# 3 - breathe out
+@frame 0
+@rows 0 25 1

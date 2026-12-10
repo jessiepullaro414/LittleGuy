@@ -87,6 +87,7 @@ pub enum MCtl {
     Tools,
     Streaming,
     AllowHttp,
+    Chat,
     Test,
 }
 
@@ -411,6 +412,15 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                 FIELD_X + (w + 28.0).max(150.0),
                 CHECK_H,
                 "Supports streaming",
+                true,
+            )?;
+            l.y += CHECK_H + 4.0;
+            l.label("Chat", CHECK_H)?;
+            l.check(
+                c(MCtl::Chat),
+                FIELD_X,
+                CHECK_H,
+                "Use this profile for chat",
                 true,
             )?;
             l.y += CHECK_H + 4.0;
@@ -884,6 +894,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::M(i, MCtl::Tools) => f.models.get(i).is_some_and(|m| m.supports_tools),
         Ctl::M(i, MCtl::Streaming) => f.models.get(i).is_some_and(|m| m.supports_streaming),
         Ctl::M(i, MCtl::AllowHttp) => f.models.get(i).is_some_and(|m| m.allow_http),
+        Ctl::M(i, MCtl::Chat) => f.models.get(i).is_some_and(|m| m.chat),
         Ctl::S(i, SCtl::Enabled) => f.servers.get(i).is_some_and(|s| s.enabled),
         Ctl::Quiet => c.quiet,
         Ctl::Reduced => c.reduced_motion,
@@ -1111,6 +1122,7 @@ struct ModelCtls {
     tools: HWND,
     streaming: HWND,
     allow_http: HWND,
+    chat: HWND,
     test: HWND,
 }
 
@@ -1129,10 +1141,11 @@ impl ModelCtls {
             MCtl::Tools => self.tools,
             MCtl::Streaming => self.streaming,
             MCtl::AllowHttp => self.allow_http,
+            MCtl::Chat => self.chat,
             MCtl::Test => self.test,
         }
     }
-    fn all(&self) -> [HWND; 13] {
+    fn all(&self) -> [HWND; 14] {
         [
             self.id,
             self.base_url,
@@ -1146,6 +1159,7 @@ impl ModelCtls {
             self.tools,
             self.streaming,
             self.allow_http,
+            self.chat,
             self.test,
         ]
     }
@@ -1713,6 +1727,7 @@ impl Settings {
             tools: self.check(m.supports_tools, true, false)?,
             streaming: self.check(m.supports_streaming, true, false)?,
             allow_http: self.check(m.allow_http, true, false)?,
+            chat: self.check(m.chat, true, false)?,
             test: self.button(self.body, "Test connection", 0, true)?,
         })
     }
@@ -1798,7 +1813,7 @@ impl Settings {
                 return Some(ctl);
             }
         }
-        const M: [MCtl; 13] = [
+        const M: [MCtl; 14] = [
             MCtl::Id,
             MCtl::BaseUrl,
             MCtl::Model,
@@ -1811,6 +1826,7 @@ impl Settings {
             MCtl::Tools,
             MCtl::Streaming,
             MCtl::AllowHttp,
+            MCtl::Chat,
             MCtl::Test,
         ];
         const S: [SCtl; 6] = [
@@ -2256,6 +2272,22 @@ impl Settings {
             }
             Ctl::M(_, MCtl::RemoveKey) | Ctl::S(_, SCtl::RemoveToken) => self.toggle_key(ctl),
             Ctl::M(i, MCtl::Test) => return Action::Test(i),
+            Ctl::M(i, MCtl::Chat) => {
+                // One chat profile: ticking this one unticks the others.
+                let on = self.models.get(i).is_some_and(|c| unsafe {
+                    SendMessageW(c.chat, BM_GETCHECK, None, None).0 == BST_CHECKED.0 as isize
+                });
+                if on {
+                    for (j, c) in self.models.iter().enumerate() {
+                        if j != i {
+                            unsafe {
+                                SendMessageW(c.chat, BM_SETCHECK, Some(WPARAM(0)), None);
+                            }
+                        }
+                    }
+                }
+                self.read_controls();
+            }
             Ctl::EditInstructions => return Action::EditInstructions,
             _ => {}
         }
@@ -2278,6 +2310,7 @@ impl Settings {
             m.supports_tools = checked(c.tools);
             m.supports_streaming = checked(c.streaming);
             m.allow_http = checked(c.allow_http);
+            m.chat = checked(c.chat);
         }
         for (s, c) in self.form.servers.iter_mut().zip(&self.servers) {
             if s.is_local() {

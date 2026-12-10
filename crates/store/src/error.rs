@@ -30,6 +30,16 @@ pub enum StoreError {
         /// Cause.
         source: rusqlite::Error,
     },
+    /// A record the caller named does not exist in this workspace.
+    #[error("{0} not found")]
+    NotFound(&'static str),
+    /// The request breaks a rule of the data model (empty title, a
+    /// dependency cycle, ...). The message is safe to show to the user.
+    #[error("{0}")]
+    Invalid(String),
+    /// JSON (de)serialisation of a stored column failed.
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
     /// The migration list itself is malformed (not contiguous from 1).
     #[error("invalid migration list: {0}")]
     InvalidMigrations(String),

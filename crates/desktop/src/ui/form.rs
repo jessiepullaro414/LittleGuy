@@ -35,6 +35,8 @@ pub struct ModelForm {
     pub supports_tools: bool,
     pub supports_streaming: bool,
     pub allow_http: bool,
+    /// This profile is the one the chat uses (at most one is).
+    pub chat: bool,
     pub key: KeyState,
     /// Where the key was stored when the window opened.
     pub old_ref: Option<String>,
@@ -173,6 +175,7 @@ impl Form {
                     supports_tools: m.supports_tools,
                     supports_streaming: m.supports_streaming,
                     allow_http: m.allow_http,
+                    chat: cfg.chat_profile().is_some_and(|c| c.id == m.id),
                     key,
                     old_ref: if key == KeyState::Stored { at } else { None },
                 }
@@ -241,6 +244,7 @@ impl Form {
             supports_tools: false,
             supports_streaming: true,
             allow_http: false,
+            chat: self.models.is_empty(),
             key: KeyState::Missing,
             old_ref: None,
         });
@@ -339,6 +343,11 @@ impl Form {
                 id,
             });
         }
+        cfg.app.chat_model = self
+            .models
+            .iter()
+            .find(|m| m.chat)
+            .map(|m| m.id.trim().to_string());
         cfg.mcp_servers = self
             .servers
             .iter()
@@ -551,6 +560,8 @@ mod tests {
         let mut want = cfg.clone();
         want.models[0].credential_ref = Some("LittleGuy/model/work".into());
         want.mcp_servers[0].credential_ref = Some("LittleGuy/mcp/jira".into());
+        // Saving names the chat profile explicitly (it was the implicit first).
+        want.app.chat_model = Some("work".into());
         assert_eq!(out, want);
     }
 
@@ -646,6 +657,24 @@ mod tests {
         f.servers[0].url = "https://mcp.invalid".into();
         f.servers[0].id = "".into();
         check(&f, Field::Server(0, SField::Id));
+    }
+
+    #[test]
+    fn chat_profile_flows_through() {
+        let cfg = base();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        // Unset in the file: the first profile is the chat profile.
+        assert!(f.models[0].chat);
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!(out.app.chat_model.as_deref(), Some(f.models[0].id.as_str()));
+        // A new profile is not the chat profile when one exists already.
+        let i = f.add_model();
+        assert!(!f.models[i].chat);
+        // None ticked: nothing written, and the app falls back to the first.
+        f.models[0].chat = false;
+        f.remove_model(i);
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!(out.app.chat_model, None);
     }
 
     #[test]

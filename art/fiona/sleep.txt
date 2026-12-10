@@ -1,0 +1,86 @@
+# sleep: curled up as a loaf - head sunk into the white bib, paws tucked, the big
+# tail wrapped round the front from the left, eyes shut, z's drifting up (loops)
+@frame_ms 650
+@loop true
+
+@pose asleep idle:notail
+@patch 10 10
+XXXX
+XXXX
+XXXX
+wXXw
+XwwX
+@patch 22 10
+OOOO
+OOOO
+OOOO
+KOOK
+OKKO
+# head sinks 3 px into the shoulders
+@rows 0 25 3
+# the shift repeats row 0 into rows 0-2: clear them
+@patch 0 0
+................................
+................................
+................................
+# the tail comes round from behind on the left and wraps across the front under
+# the tucked white paws; orange base, dark tip on the right
+@patch 0 21
+__KKK
+_KOOOK
+KOoOOK
+KOOoOOK
+KOOOoOK___KKKKK_____KKKKK
+KOOOOOK__KWWWWWK___KWWWWWK
+KoOOOOOKKWKWKWKKKKKWKWKWKKKKKK
+KoOOOoOOOOooOOOOoOOOooxxxXXXXK
+KooOOOOOOOOOoOOOOOOOoxxXXXXXK.
+.KooOOOoOOOOOOoOOOOOxxXXXXXK..
+..KKKKKKKKKKKKKKKKKKKKKKKKKK...
+@anchor waist 18 27
+
+# 0
+@frame asleep
+@patch 26 4
+AAAA
+__A_
+_A__
+AAAA
+
+# 1 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 27 3
+AAAA
+__A_
+_A__
+AAAA
+
+# 2
+@frame asleep
+@patch 27 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 26 4
+AAAA
+__A_
+_A__
+AAAA
+
+# 3 - breathe in
+@frame asleep
+@rows 0 26 -1
+@patch 27 0
+AAAAA
+___A_
+__A__
+_A___
+AAAAA
+@patch 27 3
+AAAA
+__A_
+_A__
+AAAA

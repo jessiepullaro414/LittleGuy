@@ -58,6 +58,7 @@ async fn main() {
         &p,
         littleguy_agent::SYSTEM_POLICY,
         None,
+        None,
         &[],
         &UserText::new(prompt.join(" ")),
     ) {

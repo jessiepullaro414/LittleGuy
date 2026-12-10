@@ -1,0 +1,64 @@
+# think: eyes up, a paw raised under the chin (pads out), thought dots appear one
+# by one between the ears (loops)
+@frame_ms 380
+@loop true
+
+@pose ponder idle:noleg_r
+@patch 10 10
+XKKX
+EKKE
+EKKE
+EEEE
+XEEX
+@patch 22 10
+OKKO
+EKKE
+EKKE
+EEEE
+OEEO
+# the right front paw comes up under the chin
+@patch 19 17
+.KKKK.
+KPWWPK
+KWPPWK
+KWWWWK
+.KWWK.
+KWWWWK
+KWWWWK
+
+@frame ponder
+@patch 13 4
+_K_
+KHK
+_K_
+
+@frame ponder
+@patch 13 4
+_K_
+KHK
+_K_
+@patch 16 1
+.KK.
+KHHK
+KHHK
+.KK.
+
+@frame ponder
+@ms 600
+@patch 13 4
+_K_
+KHK
+_K_
+@patch 16 1
+.KK.
+KHHK
+KHHK
+.KK.
+@patch 20 0
+.KK.
+KHHK
+KHHK
+.KK.
+
+@frame ponder
+@ms 300

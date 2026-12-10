@@ -185,3 +185,53 @@ pub fn chunk_json(content: &str) -> String {
 }
 
 pub const FINISH_AND_DONE: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}\n\ndata: [DONE]\n\n";
+
+/// One SSE body in which the model asks for tools. Each call is (id, name, arguments).
+pub fn sse_tool_calls(calls: &[(&str, &str, &str)]) -> String {
+    let mut out = String::new();
+    for (i, (id, name, args)) in calls.iter().enumerate() {
+        // The name and id first, then the arguments in two pieces, as real servers do.
+        out.push_str(&format!(
+            "data: {}\n\n",
+            serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":i,"id":id,"type":"function","function":{"name":name,"arguments":""}}]}}]})
+        ));
+        let mid = args.len() / 2;
+        let mid = (0..=mid).rev().find(|m| args.is_char_boundary(*m)).unwrap();
+        for part in [&args[..mid], &args[mid..]] {
+            out.push_str(&format!(
+                "data: {}\n\n",
+                serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":i,"function":{"arguments":part}}]}}]})
+            ));
+        }
+    }
+    out.push_str(
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+    );
+    out
+}
+
+/// One SSE body with a plain text answer.
+pub fn sse_text(text: &str) -> String {
+    format!("{}{}", chunk_json(text), FINISH_AND_DONE)
+}
+
+/// Send a whole SSE body.
+pub async fn send_sse(sock: &mut TcpStream, body: &str) {
+    sse_headers(sock).await;
+    let _ = sock.write_all(body.as_bytes()).await;
+    let _ = sock.shutdown().await;
+}
+
+/// The `messages` array of a recorded request body.
+pub fn messages_of(req: &Req) -> Vec<serde_json::Value> {
+    let v: serde_json::Value = serde_json::from_str(&req.body).unwrap();
+    v["messages"].as_array().cloned().unwrap_or_default()
+}
+
+/// How many tool-role messages a recorded request carries.
+pub fn tool_messages(req: &Req) -> usize {
+    messages_of(req)
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .count()
+}

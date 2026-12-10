@@ -1,5 +1,5 @@
 # idle: slow breathing and a slow tail swish. Frame 0 is THE base pose every other
-# animation starts from (coordinates in docs/art-notes.md, "Maine Coon").
+# animation starts from (coordinates in docs/art-notes.md, "Franklin").
 @frame_ms 450
 @loop true
 
