@@ -1,0 +1,14 @@
+# Party hat: a striped cone with a pompom. Unlocked by the first completed task.
+id = "party_hat"
+name = "Party hat"
+slot = "head"
+pivot = [4, 8]   # middle of the base row
+
+[packs.kerrigan]
+offset = [0, 2]   # sink onto the tall head
+
+[packs.franklin]
+offset = [0, 1]   # keeps the pompom inside the frame
+
+[packs.fiona]
+offset = [0, 1]

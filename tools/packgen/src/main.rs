@@ -4,6 +4,8 @@
 //! Every folder `ART_DIR/<name>/` holding a `meta.toml` becomes the pack
 //! `PACKS_DIR/<id>/` (format: docs/character-packs.md): `character.toml`, one
 //! horizontal-strip PNG per animation and `LICENSE.txt`.
+//! `ART_DIR/items/` (wardrobe items, format in `src/items.rs`) becomes
+//! `PACKS_DIR/items/`.
 //!
 //! # Source art format
 //!
@@ -48,6 +50,8 @@
 //! character). Operations apply in file order to the current frame. If any
 //! frame of an animation has an anchor, every frame must have it. Errors name
 //! the file and line.
+
+mod items;
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -159,6 +163,14 @@ fn run(art: &Path, out: &Path) -> Result<usize> {
     }
     for dir in &dirs {
         build_pack(dir, out)?;
+    }
+    let art_items = art.join("items");
+    if art_items.join("palette.txt").is_file() {
+        let n = items::build_items(&art_items, &out.join("items"))?;
+        println!(
+            "packgen: wrote {n} item(s) to {}",
+            out.join("items").display()
+        );
     }
     Ok(dirs.len())
 }

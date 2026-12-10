@@ -1,0 +1,5 @@
+.KKKK......KKKK.
+K....KKKKKK....K
+K....K....K....K
+K....K....K....K
+.KKKK......KKKK.

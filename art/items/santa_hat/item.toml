@@ -1,0 +1,9 @@
+# Santa-style hat: red, white fur brim, the tip flopping over with a pompom.
+# In season in winter, December to 6 January.
+id = "santa_hat"
+name = "Winter hat"
+slot = "head"
+pivot = [7, 7]   # middle of the bottom of the brim
+
+[packs.kerrigan]
+offset = [0, 2]   # sink onto the tall head

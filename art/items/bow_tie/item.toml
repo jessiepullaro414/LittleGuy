@@ -1,0 +1,23 @@
+# Bow tie: red, under the chin. Unlocked by the first report. Neckwear uses
+# the face anchor so it moves with the head (breathing, sleep, dance); by
+# default the knot sits 6 px below it, and each pack nudges it to its chin.
+id = "bow_tie"
+name = "Bow tie"
+slot = "waist"
+anchor = "face"
+pivot = [4, -4]   # the knot (x 4, row 2) lands 6 px below the face anchor
+
+[packs.walrus]
+offset = [0, 4]   # between the tusks
+
+[packs.penguin]
+offset = [0, -2]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, -1]
+
+[packs.kerrigan]
+offset = [0, 1]

@@ -199,7 +199,7 @@ pub enum PackError {
     Zip(String),
     #[error("invalid path `{name}`: {reason}")]
     InvalidPath { name: String, reason: String },
-    #[error("file `{name}` is not allowed in a pack (only .toml, .png, .txt, .md)")]
+    #[error("file `{name}` is not allowed in a pack (only .toml, .png, .txt, .md and LICENSE)")]
     ForbiddenFile { name: String },
     #[error("`{name}` is a symlink or junction; links are not allowed in packs")]
     Symlink { name: String },
@@ -260,7 +260,7 @@ pub enum PackError {
     },
 }
 
-fn io_err(path: &Path) -> impl FnOnce(io::Error) -> PackError + '_ {
+pub(crate) fn io_err(path: &Path) -> impl FnOnce(io::Error) -> PackError + '_ {
     move |source| PackError::Io {
         path: path.display().to_string(),
         source,
@@ -332,13 +332,13 @@ struct RawAnimation {
 // Name / path validation
 // ---------------------------------------------------------------------------
 
-const RESERVED_STEMS: [&str; 22] = [
+pub(crate) const RESERVED_STEMS: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
 /// Checks a flat file name (no directories). Returns the reason when invalid.
-fn check_flat_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_flat_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("empty name".into());
     }
@@ -407,13 +407,25 @@ fn check_raw_zip_path(raw: &str) -> Result<(), PackError> {
     Ok(())
 }
 
-fn check_extension(name: &str) -> Result<(), PackError> {
+/// Which file types a pack may hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileTypes {
+    /// The loader: `.toml`, `.png`, `.txt`, `.md` and a bare `LICENSE`.
+    Loader,
+    /// Import: `.toml`, `.png`, `.txt` and a bare `LICENSE` only.
+    Import,
+}
+
+fn check_extension(name: &str, types: FileTypes) -> Result<(), PackError> {
+    if name.eq_ignore_ascii_case("license") {
+        return Ok(());
+    }
     let ext = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    match ext.as_str() {
-        "toml" | "png" | "txt" | "md" => Ok(()),
+    match (ext.as_str(), types) {
+        ("toml" | "png" | "txt", _) | ("md", FileTypes::Loader) => Ok(()),
         _ => Err(PackError::ForbiddenFile {
             name: name.to_string(),
         }),
@@ -424,9 +436,9 @@ fn check_extension(name: &str) -> Result<(), PackError> {
 // File collection: folder and zip
 // ---------------------------------------------------------------------------
 
-type Files = BTreeMap<String, Vec<u8>>;
+pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 
-fn is_link(meta: &fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
     }
@@ -441,13 +453,40 @@ fn is_link(meta: &fs::Metadata) -> bool {
     false
 }
 
-fn read_limited(reader: &mut impl Read, limit: u64) -> io::Result<Vec<u8>> {
+/// Reads a `.zip` file from disk, refusing files over the archive size limit.
+pub(crate) fn read_zip_file(path: &Path) -> Result<Vec<u8>, PackError> {
+    let meta = fs::symlink_metadata(path).map_err(io_err(path))?;
+    if is_link(&meta) {
+        return Err(PackError::Symlink {
+            name: path.display().to_string(),
+        });
+    }
+    if meta.len() > MAX_ZIP_FILE_BYTES {
+        return Err(PackError::EntryTooLarge {
+            name: path.display().to_string(),
+            size: meta.len(),
+            max: MAX_ZIP_FILE_BYTES,
+        });
+    }
+    let mut file = fs::File::open(path).map_err(io_err(path))?;
+    let bytes = read_limited(&mut file, MAX_ZIP_FILE_BYTES).map_err(io_err(path))?;
+    if bytes.len() as u64 > MAX_ZIP_FILE_BYTES {
+        return Err(PackError::EntryTooLarge {
+            name: path.display().to_string(),
+            size: bytes.len() as u64,
+            max: MAX_ZIP_FILE_BYTES,
+        });
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn read_limited(reader: &mut impl Read, limit: u64) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     reader.take(limit.saturating_add(1)).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
-fn collect_dir(path: &Path) -> Result<Files, PackError> {
+pub(crate) fn collect_dir(path: &Path, types: FileTypes) -> Result<Files, PackError> {
     let root_meta = fs::symlink_metadata(path).map_err(io_err(path))?;
     if is_link(&root_meta) {
         return Err(PackError::Symlink {
@@ -486,7 +525,7 @@ fn collect_dir(path: &Path) -> Result<Files, PackError> {
             return Err(PackError::NestedDirectories);
         }
         check_flat(&name)?;
-        check_extension(&name)?;
+        check_extension(&name, types)?;
         let canonical = fs::canonicalize(&file_path).map_err(io_err(&file_path))?;
         if !canonical.starts_with(&root) {
             return Err(PackError::Symlink { name });
@@ -529,7 +568,7 @@ fn zip_err(e: zip::result::ZipError) -> PackError {
     PackError::Zip(e.to_string())
 }
 
-fn collect_zip(bytes: &[u8]) -> Result<Files, PackError> {
+pub(crate) fn collect_zip(bytes: &[u8], types: FileTypes) -> Result<Files, PackError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(zip_err)?;
     let count = archive.len();
     if count > MAX_ENTRIES {
@@ -599,7 +638,7 @@ fn collect_zip(bytes: &[u8]) -> Result<Files, PackError> {
             None => m.raw.clone(),
         };
         check_flat(&name)?;
-        check_extension(&name)?;
+        check_extension(&name, types)?;
         if !seen.insert(name.to_ascii_lowercase()) {
             return Err(PackError::InvalidPath {
                 name,
@@ -638,9 +677,17 @@ fn collect_zip(bytes: &[u8]) -> Result<Files, PackError> {
     let mut total = 0u64;
     for (m, name) in file_metas.iter().zip(names) {
         let mut entry = archive.by_index(m.index).map_err(zip_err)?;
-        let data = read_limited(&mut entry, MAX_FILE_BYTES)
+        // Never inflate more than the smaller of the per-file and the
+        // remaining total budget (plus one byte to notice the overrun).
+        let budget = MAX_FILE_BYTES.min(MAX_TOTAL_BYTES - total);
+        let data = read_limited(&mut entry, budget)
             .map_err(|e| PackError::Zip(format!("reading `{name}`: {e}")))?;
         let actual = data.len() as u64;
+        if actual > budget && budget < MAX_FILE_BYTES {
+            return Err(PackError::TotalTooLarge {
+                max: MAX_TOTAL_BYTES,
+            });
+        }
         if actual > MAX_FILE_BYTES {
             return Err(PackError::EntryTooLarge {
                 name,
@@ -686,26 +733,17 @@ impl CharacterPack {
             });
         }
         if meta.is_dir() {
-            return Self::from_files(collect_dir(path)?);
+            return Self::from_files(collect_dir(path, FileTypes::Loader)?);
         }
-        if meta.len() > MAX_ZIP_FILE_BYTES {
-            return Err(PackError::EntryTooLarge {
-                name: path.display().to_string(),
-                size: meta.len(),
-                max: MAX_ZIP_FILE_BYTES,
-            });
-        }
-        let mut file = fs::File::open(path).map_err(io_err(path))?;
-        let bytes = read_limited(&mut file, MAX_ZIP_FILE_BYTES).map_err(io_err(path))?;
-        Self::from_zip_bytes(&bytes)
+        Self::from_zip_bytes(&read_zip_file(path)?)
     }
 
     /// Loads a pack from the bytes of a `.zip` archive.
     pub fn from_zip_bytes(bytes: &[u8]) -> Result<Self, PackError> {
-        Self::from_files(collect_zip(bytes)?)
+        Self::from_files(collect_zip(bytes, FileTypes::Loader)?)
     }
 
-    fn from_files(files: Files) -> Result<Self, PackError> {
+    pub(crate) fn from_files(files: Files) -> Result<Self, PackError> {
         let manifest_bytes = files
             .get("character.toml")
             .ok_or(PackError::ManifestMissing)?;

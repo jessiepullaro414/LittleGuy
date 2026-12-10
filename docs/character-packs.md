@@ -81,8 +81,10 @@ The loader rejects the whole pack (with a reason) if any rule fails:
 - manifest is UTF-8 TOML, at most 64 KiB, unknown keys rejected;
 - every file referenced is a plain relative name: no `..`, no absolute path,
   no drive letter, no `\`, no leading `/`, no NUL, at most 64 bytes;
-- only `.toml`, `.png`, `.txt` and `.md` files may exist in the pack (folder or zip);
-  anything else (`.exe`, `.dll`, `.ps1`, `.js`, ...) rejects the pack;
+- only `.toml`, `.png`, `.txt` and `.md` files and a bare `LICENSE` may exist in
+  the pack (folder or zip); anything else (`.exe`, `.dll`, `.ps1`, `.js`, ...)
+  rejects the pack. Importing a pack is stricter (no `.md`), see
+  [gamification.md](gamification.md);
 - folder packs: no symlinks or junctions; every path resolves inside the pack root;
 - zip packs: at most 64 entries, each at most 4 MiB uncompressed, at most 16 MiB in
   total, compression ratio at most 100:1, no encrypted entries, no nested directories

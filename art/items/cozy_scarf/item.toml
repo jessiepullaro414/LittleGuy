@@ -1,0 +1,19 @@
+# Cozy scarf: red and white stripes, one end hanging down. Unlocked by a
+# five-day streak. Anchored like the bow tie (face anchor, 6 px below by
+# default). The walrus has its own drawing with gaps so the tusks stay in
+# front of the scarf.
+id = "cozy_scarf"
+name = "Cozy scarf"
+slot = "waist"
+anchor = "face"
+pivot = [8, -5]   # middle of the band (row 1) lands 6 px below the face anchor
+
+[packs.walrus]
+art = "walrus.txt"
+pivot = [9, -8]
+
+[packs.penguin]
+offset = [0, -2]
+
+[packs.fiona]
+offset = [0, -2]

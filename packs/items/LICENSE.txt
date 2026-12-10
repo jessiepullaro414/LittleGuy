@@ -1,0 +1,7 @@
+Little Guy wardrobe items - art by the Little Guy project
+
+The pixel art in this folder is original to the Little Guy project. It is
+not based on any existing game, mascot or franchise.
+
+License: CC0-1.0 (Creative Commons Zero v1.0 Universal).
+Full text: https://creativecommons.org/publicdomain/zero/1.0/legalcode

@@ -1,0 +1,24 @@
+# Wardrobe item palette, shared by every item in art/items/. Same syntax as a
+# character palette: `<char> <#RRGGBB> [comment]` or `<char> transparent`.
+.  transparent
+K  #1e1b24   outline, glasses frames
+W  #fffaf0   white: pompoms, fur brims, scarf stripes, mug
+w  #d9d6e0   white shade
+R  #d9413a   red: party hat, bow tie, Santa hat, cozy scarf
+r  #a12a2a   red shade
+Y  #ffd447   yellow / gold: stripes, flower centres, band
+y  #d9a21f   gold shade
+B  #3d7dd8   blue: beanie, Hanukkah scarf, dreidel
+b  #2a5aa8   blue shade
+L  #9cc8f5   light blue: Hanukkah scarf, glass glint
+G  #4caf50   green: leaves, scarf stripe
+g  #2e7d32   green shade
+P  #f28cb1   pink: party hat, flowers
+p  #c95f8a   pink shade
+O  #f08a24   orange: witch hat band
+N  #3a2856   witch hat (deep purple, so it shows on black fur)
+n  #5b4486   witch hat sheen
+V  #8a5cc7   purple: witch hat buckle, flowers
+C  #6b4226   coffee
+c  #a8714a   coffee crema
+S  #c3cad6   silver: dreidel handle, glasses glint

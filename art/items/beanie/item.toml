@@ -1,0 +1,11 @@
+# Beanie: a knitted blue hat with a white cuff and pompom. Unlocked at level 3.
+id = "beanie"
+name = "Beanie"
+slot = "head"
+pivot = [7, 6]   # middle of the bottom of the cuff
+
+[packs.kerrigan]
+offset = [0, 2]   # sink onto the tall head
+
+[packs.walrus]
+offset = [0, 1]

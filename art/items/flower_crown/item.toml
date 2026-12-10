@@ -1,0 +1,9 @@
+# Flower crown: pink, yellow and lilac flowers on a green vine. In season in
+# spring, March to May.
+id = "flower_crown"
+name = "Flower crown"
+slot = "head"
+pivot = [8, 2]   # middle of the vine
+
+[packs.kerrigan]
+offset = [0, 2]   # sink onto the tall head

@@ -1,0 +1,6 @@
+# Dreidel: a little blue and white top standing by the feet. In season in
+# December (see docs/gamification.md).
+id = "dreidel"
+name = "Dreidel"
+slot = "feet"
+pivot = [3, 7]   # the point it spins on

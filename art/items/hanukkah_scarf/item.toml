@@ -1,0 +1,17 @@
+# Hanukkah scarf: blue and white stripes with a light-blue fringe. In season in
+# December (see docs/gamification.md). Placed like the cozy scarf.
+id = "hanukkah_scarf"
+name = "Hanukkah scarf"
+slot = "waist"
+anchor = "face"
+pivot = [8, -5]
+
+[packs.walrus]
+art = "walrus.txt"
+pivot = [9, -8]
+
+[packs.penguin]
+offset = [0, -2]
+
+[packs.fiona]
+offset = [0, -2]

@@ -9,3 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+littleguy-character = { version = "0.1.0", path = "../character" }
+littleguy-store = { version = "0.1.0", path = "../store" }
+littleguy-work = { version = "0.1.0", path = "../work" }
+tracing = "0.1.44"

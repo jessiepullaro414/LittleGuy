@@ -1,0 +1,12 @@
+# Witch hat: tall, pointed, orange band with a purple buckle. In season in
+# October. Kerrigan's head reaches row 3, so he gets a shorter drawing with
+# the tip flopped over instead of losing the point at the frame's top edge.
+id = "witch_hat"
+name = "Witch hat"
+slot = "head"
+pivot = [8, 8]   # middle of the brim's bottom edge
+
+[packs.kerrigan]
+offset = [0, 2]   # sink onto the tall head
+art = "bent.txt"
+pivot = [8, 7]

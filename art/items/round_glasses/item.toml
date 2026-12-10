@@ -1,0 +1,21 @@
+# Round glasses: two rings around the eyes and a bridge. Unlocked by the first
+# journal decision. Eye spacing differs per character: the walrus and penguin
+# use item.txt (eyes 10 px apart), the cats a wider pair with taller lenses
+# (12 px apart, 5 rows), and Kerrigan a narrow silver pair (7 px apart; dark
+# frames vanish on his black coat).
+id = "round_glasses"
+name = "Round glasses"
+slot = "face"
+pivot = [8, 3]   # between the lenses, on the eyes' lowest row
+
+[packs.franklin]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.fiona]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.kerrigan]
+art = "narrow.txt"
+pivot = [6, 3]
