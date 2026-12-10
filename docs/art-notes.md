@@ -341,7 +341,7 @@ anchors, which all sit half a pixel right of each body's mirror axis.
     frames vanish on his black coat);
   - neckwear: knot or band at the walrus +3 (between the tusks), penguin -2
     (under the beak), Franklin +1, Fiona -1/-2, Kerrigan +1, Kirby +2 (bow
-    tie) and +1 (scarves, on his collar, under the tongue) relative to the
+    tie) and +1 (scarves, on the collar, under the tongue) relative to the
     6 px default; the walrus gets its own scarf drawings with gaps where the
     tusks are, so the tusks stay in front of the scarf;
   - hats: Kerrigan +2 (his head reaches row 3, so a hat on his anchor sat in
