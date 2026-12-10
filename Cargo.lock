@@ -1554,6 +1554,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "littleguy-jobs"
+version = "0.1.0"
+
+[[package]]
+name = "littleguy-mcp"
+version = "0.1.0"
+
+[[package]]
+name = "littleguy-rewards"
+version = "0.1.0"
+
+[[package]]
 name = "littleguy-store"
 version = "0.1.0"
 dependencies = [

@@ -24,6 +24,21 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "productivity",
         sql: include_str!("../migrations/0002_productivity.sql"),
     },
+    Migration {
+        version: 3,
+        name: "mcp",
+        sql: include_str!("../migrations/0003_mcp.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "jobs",
+        sql: include_str!("../migrations/0004_jobs.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "rewards",
+        sql: include_str!("../migrations/0005_rewards.sql"),
+    },
 ];
 
 fn validate(list: &[Migration]) -> Result<()> {

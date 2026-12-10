@@ -25,9 +25,12 @@
 mod audit;
 mod convo;
 mod error;
+mod jobs;
 mod journal;
+mod mcp;
 mod migrate;
 mod model;
+mod rewards;
 mod search;
 mod tasks;
 mod time;
