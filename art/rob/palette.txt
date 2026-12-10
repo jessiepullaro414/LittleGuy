@@ -1,0 +1,22 @@
+# Rob palette (a friendly little robot, original to this project): one entry
+# per line, `<char> <#RRGGBB> <name>` or `<char> transparent`.
+# Every colour of Rob lives here: change a line, rerun packgen.
+. transparent
+K #1a1d26 outline, visor rim, pupils
+M #8fb1c9 steel body
+m #6b8aa3 steel shade
+H #dcebf5 steel highlight, sparkle centres, thought dots
+G #4c5666 joints, neck, hands
+g #7a8494 joint sheen
+D #1f2b3a dark visor
+d #31435a visor sheen
+E #6ff2ff LED eyes and smile
+e #2a9fc0 dim LED
+O #ff9a3c antenna bulb, core light
+o #c8662a bulb and core shade
+R #ff4f5e error LEDs
+Y #ffd447 sparks, "!", bright bulb
+B #5aa9e6 z's, sweat
+L #8a93a6 laptop
+l #c3cad6 laptop light edge
+P #ea7389 laptop heart

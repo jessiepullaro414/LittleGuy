@@ -6,7 +6,7 @@ edit run `cargo run -p packgen -- art packs`. To redraw a preview sheet (needs P
 the top of `tools/packgen/src/main.rs`. `docs/art-preview.png` shows every frame
 of the walrus and penguin packs at 6x; `docs/art-preview-franklin.png` and
 `docs/art-preview-fiona.png` show the two cats, `docs/art-preview-kerrigan.png` and
-`docs/art-preview-kirby.png` the dogs.
+`docs/art-preview-kirby.png` the dogs, and `docs/art-preview-rob.png` Rob the robot.
 
 All art is original to this project (CC0-1.0), not based on any game or mascot.
 
@@ -298,6 +298,59 @@ waist 16,25, feet 16,30.
 - `drag`: carried by the scruff, 2 px up, airplane ears, half-lidded eyes, an
   "o" mouth, the short legs dangling and swinging.
 
+## Rob (all 12 animations)
+
+Pack id `rob`, display name "Rob": a friendly little robot, original to this
+project (not based on any film, game or toy robot). Palette in
+`art/rob/palette.txt`, one named line per colour.
+
+- Big rounded steel head (`M`, highlight `H` on the top rows, shade `m` under
+  the chin), rows 7-20, x 4-27, with grey bolt "ears" (`G`/`g`) at x 1-3 and
+  28-30, rows 11-15.
+- Dark visor (`D`, sheen `d` at the sides) x 7-24, rows 10-17, with the face
+  in LEDs: 3x3 cyan eyes (`E`, glint `H`) at x 9-11 and 20-22, rows 12-14, and
+  an LED smile at x 13-18, rows 15-16. Expressions are the LEDs changing
+  shape: `^ ^` when happy, a line when blinking, a dim low line asleep, red
+  X's (`R`) on an error.
+- Antenna: an orange bulb (`O`, shade `o`) x 13-18, rows 0-4, on a short
+  stem and collar (rows 5-6). It brightens (`Y`, with little rays) when
+  excited, dims when thinking or asleep, goes red on an error.
+- Neck row 21; chunky body x 6-25, rows 22-28, with a round orange core light
+  in the middle and two small status lights; grey arms at the sides with
+  round hands (rows 27-28); short legs and block feet x 8-14 and 17-23,
+  rows 29-31.
+
+Structure: half rows mirrored about x 15.5, then the bulb glint, core light
+and status lights painted on (`art/rob/*.txt` are written out in full by a
+one-off script, then kept as plain art). Raised arms go up behind the head
+with the hands above its top corners. Anchors: head 16,8 (on top of the head,
+so hats sit over the antenna's base), face 16,14 (eyes' lowest row),
+waist 16,27, feet 16,30.
+
+- `idle`: stands smiling, the head bobs up a pixel (frame 1), the bulb glows
+  brighter (frame 3).
+- `blink`: the eyes dim to a half, a line, a half.
+- `shuffle`: each foot lifts 1 px in turn.
+- `sleep`: powered down - sitting on the floor (everything above the feet
+  2 px lower, feet out in front), eyes a dim line, the antenna drooped over to
+  the right with its bulb fading dim and off, z's at the right.
+- `wake`: from the sleep pose the eyes flicker on, then up with wide eyes, an
+  "o" mouth and the bulb flashing, then a flat mouth, then the smile.
+- `think`: the head leans 1 px right, eyes glance up and over, a flat mouth,
+  the bulb blinking, thought dots at the top left.
+- `work`: tiny laptop (heart sticker) in front, eyes down, hands typing.
+- `celebrate`: crouch, a 1-2 px jump with both arms up, happy eyes, a big
+  grin, the bulb flashing and sparkles; the antenna springs down into its
+  stem in the air so the bulb stays inside the frame.
+- `dance`: the robot - lean left with the left arm up, hop, lean right with
+  the right arm up, hop.
+- `notify`: wide eyes, an "o" mouth, the bulb flashing, a bobbing "!" at the
+  top right.
+- `error`: red X eyes, a jagged red mouth, a red bulb, a spark off the right
+  ear bolt and a puff of smoke.
+- `drag`: picked up - wide eyes, an "o" mouth, both arms up, the feet
+  dangling and swinging.
+
 ## Anchors
 
 head = where a hat brim centre sits, face = between the eyes at nose height,
@@ -315,7 +368,7 @@ format is documented at the top of `tools/packgen/src/items.rs`: `item.toml`
 `item.txt` (pixel rows). Preview of every item on every pack, on frames that
 move the anchors (idle and its breath, sleep, the celebrate jump, dance, work,
 drag) plus one outfit row: `docs/art-preview-wardrobe.png`, drawn by
-`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan packs/kirby`.
+`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan packs/kirby packs/rob`.
 
 Same 8-bit style as the packs: dark `K` outline, two tones per colour, no
 anti-aliasing. Items are small (3 to 10 rows, at most 20 px wide) so they sit
@@ -342,8 +395,9 @@ anchors, which all sit half a pixel right of each body's mirror axis.
   - neckwear: knot or band at the walrus +3 (between the tusks), penguin -2
     (under the beak), Franklin +1, Fiona -1/-2, Kerrigan +1, Kirby +2 (bow
     tie) and +1 (scarves, on the collar, under the tongue) relative to the
-    6 px default; the walrus gets its own scarf drawings with gaps where the
-    tusks are, so the tusks stay in front of the scarf;
+    6 px default (Rob uses the default: the knot lands on the neck); the walrus
+    gets its own scarf drawings with gaps where the tusks are, so the tusks
+    stay in front of the scarf;
   - hats: Kerrigan +2 (his head reaches row 3, so a hat on his anchor sat in
     the air and lost its top), the beanie +1 on the walrus, the party hat +1
     on the cats (pompom inside the frame), and a shorter witch hat with the tip

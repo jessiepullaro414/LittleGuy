@@ -1,0 +1,14 @@
+# Rob - a friendly little robot, original to this project. Pack metadata; packgen copies it into character.toml.
+id = "rob"
+name = "Rob"
+version = "0.1.0"
+author = "Little Guy project"
+license = "CC0-1.0"
+frame_width = 32
+frame_height = 32
+ground = { x = 16, y = 31 }
+
+[personality]
+greeting = "Beep boop! Systems online. Hello, friend!"
+done = "Task complete. My circuits feel warm and fuzzy."
+treat = "A fresh battery? Charging to one hundred and ten percent!"

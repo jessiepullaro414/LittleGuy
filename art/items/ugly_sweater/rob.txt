@@ -1,0 +1,6 @@
+# Ugly Christmas sweater on rob: idle frame 0 rows 23-27, columns 2-29.
+..Gg.gGgGgGgG..gGgGgGgG.Gg..
+..Gr.rGRRRGr.rG.rRGRRRG.rr..
+..rG.GRGRGRG.Gr.rGRGRGr.rG..
+..rr.rRRGRRRG..rGRRRGRr.Gr..
+.gGg.gGgGgGgGgGgGgGgGgG.GgG.

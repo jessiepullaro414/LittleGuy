@@ -6,6 +6,12 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Rob pack (`rob`, all 12 animations): a friendly little robot with a big
+  steel head, a dark visor with LED eyes and an LED smile that change shape
+  with the mood (`^ ^` happy, red X's on an error), an antenna bulb that
+  flashes, dims and droops, bolt ears and a glowing core; original art,
+  preview in `docs/art-preview-rob.png`. Every wardrobe item fits (a sweater
+  drawing of its own).
 - `/treat` (or `/treat a biscuit`): give the character a treat for a job well
   done. It celebrates, thanks you in its own words (a new `treat` personality
   line in every bundled pack) and counts its treats. No XP.
