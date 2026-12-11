@@ -823,7 +823,8 @@ fn sync() {
 fn create(data: Data, at: Place) -> Result<HWND> {
     let gfx = gfx::shared()?;
     let theme = Theme::system();
-    let n = data.most();
+    // Whole rows: a cheat code can add an item while this is open.
+    let n = data.most().div_ceil(COLS) * COLS;
     let own = at.dpi.max(96) as f32;
     let room = (at.work.bottom - at.work.top) as f32 * 96.0 / height(n);
     let room = room.min((at.work.right - at.work.left) as f32 * 96.0 / W);
@@ -1607,7 +1608,10 @@ mod tests {
             dpi,
             topmost: false,
         };
-        let h = create(still(&[]), at).unwrap();
+        // Opened without the secret items; they come when it's first refreshed.
+        let mut without = still(&[]);
+        without.tiles.retain(|t| !t.id.starts_with("pixel_"));
+        let h = create(without, at).unwrap();
         unsafe {
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
         }
@@ -1641,6 +1645,10 @@ mod tests {
         }
         refresh(still(&["santa_hat", "ugly_sweater", "round_glasses"]));
         check("dressing");
+        let shown = tiles
+            .iter()
+            .filter(|h| unsafe { IsWindowVisible(**h) }.as_bool());
+        assert_eq!(shown.count(), with_win(|w| w.data.tab(0).count()).unwrap());
         let label = super::super::window_text(tiles[2]);
         assert_eq!(label, "Winter hat, Wearing");
         let (clear, done) = with_win(|w| (w.clear, w.done)).unwrap();
