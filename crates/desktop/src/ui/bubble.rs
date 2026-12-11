@@ -235,8 +235,9 @@ impl Gfx {
     /// (Re)build a message's blocks. Blocks whose Markdown is unchanged keep their
     /// layouts, so a streaming message only re-lays its last block or two.
     /// Returns the index of the first block that was laid out anew, if any.
-    pub fn build(&self, m: &mut Msg) -> Result<Option<usize>> {
-        let inner = (PANEL_W - 2.0 * LIST_PAD_X) * MAX_FRAC - 2.0 * BUBBLE_PAD_X;
+    /// For a panel `panel_w` wide; after a change of that, clear `m.blocks`.
+    pub fn build(&self, m: &mut Msg, panel_w: f32) -> Result<Option<usize>> {
+        let inner = (panel_w - 2.0 * LIST_PAD_X) * MAX_FRAC - 2.0 * BUBBLE_PAD_X;
         let specs = if m.user {
             vec![md::Block {
                 kind: Kind::Text { heading: 0 },
@@ -593,6 +594,8 @@ pub struct View<'a> {
     pub suggest_sel: Option<usize>,
     pub level: Option<Level>,
     pub context: Option<Context>,
+    /// The corner to drag for another size, as (left, top).
+    pub grip: Option<(bool, bool)>,
 }
 
 /// The user's level: the first circle after the title.
@@ -803,7 +806,29 @@ fn draw_rings(rt: &ID2D1RenderTarget, g: &Gfx, b: &ID2D1SolidColorBrush, v: &Vie
                 x: left.right + 10.0,
                 y: (HEADER_H - m.height) / 2.0,
             };
+            // Not over the gear, in a narrow panel.
+            let end = geo(v.w, v.h, v.pill_h).gear.left - 4.0;
+            let clip = rect(at.x, 0.0, end.max(at.x), HEADER_H);
+            rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
             rt.DrawTextLayout(at, &lay, b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            rt.PopAxisAlignedClip();
+        }
+    }
+}
+
+/// Two short lines across the corner that can be dragged.
+fn draw_grip(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
+    let Some((left, top)) = v.grip else { return };
+    let x = |d: f32| if left { d } else { v.w - d };
+    let y = |d: f32| if top { d } else { v.h - d };
+    unsafe {
+        b.SetColor(&col(v.theme.text2, 0.7));
+        for d in [9.0, 13.0] {
+            let (p, q) = (
+                Vector2 { x: x(4.0), y: y(d) },
+                Vector2 { x: x(d), y: y(4.0) },
+            );
+            rt.DrawLine(p, q, b, 1.3, None);
         }
     }
 }
@@ -1289,6 +1314,7 @@ pub fn paint(rt: &ID2D1RenderTarget, g: &Gfx, r: &Res, v: &View) {
                 }
             }
         }
+        draw_grip(rt, b, v);
         if v.clip.is_some() {
             rt.PopAxisAlignedClip();
         }

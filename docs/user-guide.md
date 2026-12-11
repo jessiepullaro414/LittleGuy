@@ -75,6 +75,12 @@ the backup in its place, so a restore can itself be undone the same way.
   idle changes. Until you use that switch, Little Guy follows Windows'
   "Animation effects" setting (Accessibility > Visual effects).
 - **Quiet mode** (tray menu) stops anything Little Guy would start on its own.
+- **Text size**: Ctrl and + or - in the chat (or Ctrl and the mouse wheel,
+  `/text 150`, or Settings, Companion) makes the text and everything around
+  it up to twice as big, in the chat, Settings and the wardrobe. At first it
+  follows Windows' own text size (Settings > Accessibility > Text size).
+- **Chat size**: drag the chat's edges that face away from the character, or
+  the corner with the two little lines. Ctrl+0 puts both sizes back.
 - Text follows the display's scaling (DPI), and the bubble's colours follow
   Windows' light or dark app mode.
 

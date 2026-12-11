@@ -43,7 +43,6 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::*;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -136,6 +135,7 @@ pub enum Ctl {
     /// A character tile, by index into `CompanionForm::characters`.
     Char(usize),
     Hotkey,
+    TextSize,
     Quiet,
     Reduced,
     OnTop,
@@ -702,6 +702,16 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         Tone::Muted,
     )?;
     l.y += h + 10.0;
+    l.labelled("Text size", Ctl::TextSize, 220.0, FieldKind::Combo)?;
+    let h = l.text(
+        "Makes the chat and these windows bigger. In the chat: Ctrl and + or -, or drag its edges for more room.",
+        &g.small,
+        FIELD_X,
+        l.y - 6.0,
+        full,
+        Tone::Muted,
+    )?;
+    l.y += h + 10.0;
     l.label("Behaviour", CHECK_H)?;
     for (ctl, text, enabled) in [
         (Ctl::Quiet, "Quiet mode", true),
@@ -1021,6 +1031,18 @@ pub fn paint_body(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, v: &View) {
     }
 }
 
+/// The text sizes to pick from; Windows' own first.
+fn text_size_labels(c: &super::form::CompanionForm) -> Vec<String> {
+    let mut out = vec![format!("Same as Windows ({}%)", c.windows_text_size)];
+    out.extend(super::TEXT_SIZES.iter().map(|s| format!("{s}%")));
+    out
+}
+
+fn text_size_index(percent: u32) -> usize {
+    let at = super::TEXT_SIZES.iter().position(|s| *s == percent);
+    at.map_or(0, |i| i + 1)
+}
+
 fn checked(f: &Form, ctl: Ctl) -> bool {
     let c = &f.companion;
     match ctl {
@@ -1052,6 +1074,10 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
         Ctl::Hotkey => (
             f.companion.hotkey.clone(),
             Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
+        ),
+        Ctl::TextSize => (
+            text_size_labels(&f.companion)[text_size_index(f.companion.text_size)].clone(),
+            None,
         ),
         Ctl::ProfileCombo => (
             f.selected
@@ -1382,6 +1408,8 @@ pub struct Applied {
     pub character: Option<String>,
     pub quiet: bool,
     pub reduced_motion: bool,
+    /// In percent; 0 for Windows' own.
+    pub text_size: u32,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -1494,6 +1522,7 @@ struct Fixed {
     add_server: HWND,
     instructions: HWND,
     hotkey: HWND,
+    text_size: HWND,
     quiet: HWND,
     reduced: HWND,
     on_top: HWND,
@@ -1517,6 +1546,8 @@ thread_local! {
     static STYLE: Cell<Option<Style>> = const { Cell::new(None) };
     static DCRT: RefCell<Option<ID2D1DCRenderTarget>> = const { RefCell::new(None) };
     static HWND_CELL: Cell<isize> = const { Cell::new(0) };
+    /// The window's `Settings::dpi`, for messages that come while it is in use.
+    static DPI: Cell<u32> = const { Cell::new(96) };
     /// For the tiles' owner-draw: each character's picture, which one is
     /// selected, and the selected one's animation frame.
     static PORTRAITS: RefCell<Vec<Arc<Portrait>>> = const { RefCell::new(Vec::new()) };
@@ -1695,6 +1726,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
     let theme = Theme::system();
     set_style(theme);
     let s = data.dpi.max(96) as f32 / 96.0;
+    DPI.set(data.dpi);
     let mut form = Form::from_config(
         &data.base,
         &|name| credentials::exists(name).unwrap_or(false),
@@ -1805,6 +1837,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
             st.servers.push(c);
         }
         st.fill_profile_combo();
+        st.fill_text_sizes();
         st.place_body();
         st.apply_layout();
         st.start_anim();
@@ -1999,6 +2032,7 @@ impl Settings {
                 Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
                 false,
             )?,
+            text_size: self.combo()?,
             quiet: self.check(quiet, true, false)?,
             reduced: self.check(reduced, true, false)?,
             on_top: self.check(on_top, true, false)?,
@@ -2204,6 +2238,25 @@ impl Settings {
         }
     }
 
+    fn fill_text_sizes(&self) {
+        let c = &self.form.companion;
+        for label in text_size_labels(c) {
+            let t = HSTRING::from(label);
+            unsafe {
+                SendMessageW(
+                    self.fixed.text_size,
+                    CB_ADDSTRING,
+                    None,
+                    Some(LPARAM(t.as_ptr() as isize)),
+                );
+            }
+        }
+        let sel = WPARAM(text_size_index(c.text_size));
+        unsafe {
+            SendMessageW(self.fixed.text_size, CB_SETCURSEL, Some(sel), None);
+        }
+    }
+
     fn hwnd_of(&self, ctl: Ctl) -> Option<HWND> {
         let f = &self.fixed;
         let h = match ctl {
@@ -2214,6 +2267,7 @@ impl Settings {
             Ctl::EditInstructions => f.instructions,
             Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Hotkey => f.hotkey,
+            Ctl::TextSize => f.text_size,
             Ctl::Quiet => f.quiet,
             Ctl::Reduced => f.reduced,
             Ctl::OnTop => f.on_top,
@@ -2234,6 +2288,7 @@ impl Settings {
             (Ctl::AddServer, f.add_server),
             (Ctl::EditInstructions, f.instructions),
             (Ctl::Hotkey, f.hotkey),
+            (Ctl::TextSize, f.text_size),
             (Ctl::Quiet, f.quiet),
             (Ctl::Reduced, f.reduced),
             (Ctl::OnTop, f.on_top),
@@ -2425,6 +2480,7 @@ impl Settings {
                 self.fixed.remove_profile,
                 self.fixed.add_server,
                 self.fixed.hotkey,
+                self.fixed.text_size,
                 self.fixed.quiet,
                 self.fixed.reduced,
                 self.fixed.on_top,
@@ -2550,6 +2606,7 @@ impl Settings {
 
     fn apply_dpi(&mut self, dpi: u32) {
         self.dpi = dpi;
+        DPI.set(dpi);
         let (font, line) = super::control_font(dpi, 13.5, self.hwnd);
         let old = std::mem::replace(&mut self.font, font);
         self.line_px = line;
@@ -2562,6 +2619,7 @@ impl Settings {
             .chain([
                 self.fixed.profile,
                 self.fixed.hotkey,
+                self.fixed.text_size,
                 self.fixed.save,
                 self.fixed.cancel,
                 self.fixed.add_profile,
@@ -2873,6 +2931,14 @@ impl Settings {
         // The character is already in the form: tiles set it when picked.
         let comp = &mut self.form.companion;
         comp.hotkey = super::window_text(f.hotkey);
+        let size = unsafe { SendMessageW(f.text_size, CB_GETCURSEL, None, None) }.0;
+        comp.text_size = match size {
+            1.. => super::TEXT_SIZES
+                .get(size as usize - 1)
+                .copied()
+                .unwrap_or(0),
+            _ => 0,
+        };
         comp.quiet = checked(f.quiet);
         comp.reduced_motion = checked(f.reduced);
         comp.always_on_top = checked(f.on_top);
@@ -2920,7 +2986,7 @@ impl Settings {
                     Some((0, Action::None))
                 }
                 WM_DPICHANGED if !is_body => {
-                    self.apply_dpi(crate::win::LOWORD(wp.0));
+                    self.apply_dpi(super::zoomed(crate::win::LOWORD(wp.0)));
                     // Apply Windows' suggested rect once the borrow is released
                     // (the move sends WM_SIZE, which needs the state).
                     let r = *(lp.0 as *const RECT);
@@ -3354,6 +3420,7 @@ fn save() {
                 character: c.characters.get(c.character).map(|c| c.0.clone()),
                 quiet: c.quiet,
                 reduced_motion: c.reduced_motion,
+                text_size: c.text_size,
             },
         })
     });
@@ -3509,7 +3576,7 @@ fn draw_item(di: &DRAWITEMSTRUCT) {
     let enabled = (di.itemState.0 & ODS_DISABLED.0) == 0;
     let focused = (di.itemState.0 & ODS_FOCUS.0) != 0;
     let pressed = (di.itemState.0 & ODS_SELECTED.0) != 0;
-    let dpi = unsafe { GetDpiForWindow(di.hwndItem) }.max(96) as f32;
+    let dpi = DPI.get().max(96) as f32;
     DCRT.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
@@ -3600,7 +3667,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 let _ = ScreenToClient(hwnd, &mut p);
                 let mut rc = RECT::default();
                 let _ = GetClientRect(hwnd, &mut rc);
-                let s = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+                let s = DPI.get().max(96) as f32 / 96.0;
                 let (dx, dy) = (p.x as f32 / s, p.y as f32 / s);
                 if dy < HEADER_H && !gfx::contains(&close_rect(rc.right as f32 / s), dx, dy) {
                     return LRESULT(HTCAPTION as isize);

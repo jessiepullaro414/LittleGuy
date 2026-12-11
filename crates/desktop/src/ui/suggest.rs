@@ -51,6 +51,7 @@ pub const COMMANDS: &[Command] = &[
     ("/quests", "today's three quests"),
     ("/achievements", "what's earned"),
     ("/context", "how full my memory is"),
+    ("/text", "bigger or smaller text"),
     ("/treat", "give a treat"),
     ("/dance", "dance!"),
     ("/pick", "choose for me: pizza, tacos"),

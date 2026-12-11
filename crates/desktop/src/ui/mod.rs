@@ -46,6 +46,66 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// The text sizes on offer, in percent.
+pub const TEXT_SIZES: [u32; 6] = [100, 110, 125, 150, 175, 200];
+
+/// The text size in use: everything in the app's windows is drawn this much
+/// bigger, buttons and all, as if on a display with a higher DPI.
+static TEXT_SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+pub fn text_size() -> u32 {
+    TEXT_SIZE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether it changed.
+pub fn set_text_size(percent: u32) -> bool {
+    let percent = percent.clamp(100, 200);
+    TEXT_SIZE.swap(percent, std::sync::atomic::Ordering::Relaxed) != percent
+}
+
+/// The next size on offer up or down from `now`.
+pub fn next_text_size(now: u32, bigger: bool) -> u32 {
+    let next = if bigger {
+        TEXT_SIZES.iter().find(|s| **s > now)
+    } else {
+        TEXT_SIZES.iter().rfind(|s| **s < now)
+    };
+    next.copied().unwrap_or(now)
+}
+
+/// A display's DPI, with the text size on top.
+pub fn zoomed(dpi: u32) -> u32 {
+    (dpi.max(96) * text_size() + 50) / 100
+}
+
+/// No higher a DPI than lets `w` x `h` DIP fit in `work` (but at least `own`).
+pub fn fit_dpi(dpi: u32, own: u32, w: f32, h: f32, work: crate::geometry::Rect) -> u32 {
+    let room = ((work.right - work.left) as f32 / w).min((work.bottom - work.top) as f32 / h);
+    dpi.min((room * 96.0) as u32).max(own.max(96).min(dpi))
+}
+
+/// Windows' Settings > Accessibility > Text size, in percent.
+pub fn windows_text_size() -> u32 {
+    let mut v = 100u32;
+    let mut sz = 4u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Accessibility"),
+            w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut sz),
+        )
+    };
+    if r.is_ok() {
+        v.clamp(100, 200)
+    } else {
+        100
+    }
+}
+
 pub fn colorref(rgb: u32) -> COLORREF {
     COLORREF(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff))
 }
@@ -243,5 +303,29 @@ pub fn take_secret(hwnd: HWND) -> littleguy_core::Secret {
         };
         let _ = SetWindowTextW(hwnd, w!(""));
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_sizes() {
+        assert_eq!(next_text_size(100, true), 110);
+        assert_eq!(next_text_size(100, false), 100);
+        assert_eq!(next_text_size(200, true), 200);
+        // From one of Windows' own.
+        assert_eq!(next_text_size(143, true), 150);
+        assert_eq!(next_text_size(143, false), 125);
+    }
+
+    #[test]
+    fn big_text_still_fits_the_screen() {
+        let work = |w, h| crate::geometry::Rect::new(0, 0, w, h);
+        assert_eq!(fit_dpi(192, 96, 560.0, 360.0, work(1920, 1040)), 192);
+        assert_eq!(fit_dpi(192, 96, 560.0, 360.0, work(1366, 500)), 133);
+        // Never smaller than without it.
+        assert_eq!(fit_dpi(192, 144, 560.0, 360.0, work(400, 400)), 144);
     }
 }

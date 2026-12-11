@@ -52,11 +52,18 @@ const WM_APP_SUGGEST: u32 = WM_APP + 6;
 const WM_APP_COPY_LAST: u32 = WM_APP + 7;
 /// Ctrl+N: a new chat.
 const WM_APP_NEW: u32 = WM_APP + 8;
+/// Ctrl with +, - or 0: bigger (1), smaller (2) or normal (0) text.
+const WM_APP_ZOOM: u32 = WM_APP + 9;
 const ID_EDIT: i32 = 100;
 const MAX_INPUT_LINES: i32 = 6;
 const MAX_INPUT_CHARS: usize = 8000;
 /// The panel is never shorter than this (DIP), even on a small screen.
 pub const MIN_H: f32 = 300.0;
+/// Nor made narrower.
+const MIN_W: f32 = 340.0;
+/// How near an edge the mouse drags it (DIP), and how near a corner both.
+const EDGE: f32 = 7.0;
+const CORNER: f32 = 18.0;
 /// Space between the tail's tip and the sprite (DIP).
 pub const GAP: f32 = 2.0;
 
@@ -66,16 +73,53 @@ pub struct Placement {
     pub bubble: BubblePlacement,
     pub w: i32,
     pub dpi: u32,
+    /// A wider panel reaches further left (else right): that side can be
+    /// dragged, and the other stays with the walrus.
+    pub grow_left: bool,
 }
 
-/// Panel size in px for a DPI, as (width, height, minimum height).
-pub fn panel_size(dpi: u32) -> (i32, i32, i32) {
+/// Panel size in px for a DPI, as (width, height, minimum height): `size`
+/// DIP, or the usual one, but no more than `room`.
+pub fn panel_size(dpi: u32, size: Option<(f32, f32)>, room: (i32, i32)) -> (i32, i32, i32) {
     let s = dpi.max(96) as f32 / 96.0;
+    let (w, h) = size.unwrap_or((bubble::PANEL_W, bubble::PANEL_H));
     (
-        (bubble::PANEL_W * s).round() as i32,
-        (bubble::PANEL_H * s).round() as i32,
+        ((w.max(MIN_W) * s).round() as i32).min(room.0),
+        ((h.max(MIN_H) * s).round() as i32).min(room.1),
         (MIN_H * s).round() as i32,
     )
+}
+
+/// An edge or corner being dragged.
+#[derive(Clone, Copy)]
+struct Resize {
+    /// Which ways.
+    x: bool,
+    y: bool,
+    /// Where the mouse and the window were, and the space there is.
+    from: POINT,
+    rc: RECT,
+    work: RECT,
+}
+
+impl Resize {
+    /// The window's rectangle with the mouse at `p`: the free edges follow
+    /// it, the others stay.
+    fn to(&self, p: POINT, left: bool, top: bool, min: (i32, i32)) -> RECT {
+        let mut r = self.rc;
+        let (dx, dy) = (p.x - self.from.x, p.y - self.from.y);
+        if self.x && left {
+            r.left = (r.left + dx).max(self.work.left).min(r.right - min.0);
+        } else if self.x {
+            r.right = (r.right + dx).min(self.work.right).max(r.left + min.0);
+        }
+        if self.y && top {
+            r.top = (r.top + dy).max(self.work.top).min(r.bottom - min.1);
+        } else if self.y {
+            r.bottom = (r.bottom + dy).min(self.work.bottom).max(r.top + min.1);
+        }
+        r
+    }
 }
 
 /// Work that must run with the panel's borrow released.
@@ -97,6 +141,12 @@ enum Action {
     Look(String),
     Stop,
     OpenSettings,
+    /// Text one size up, one down, or back to normal.
+    Zoom(i32),
+    /// An edge moves, to here.
+    Resize(RECT),
+    /// And is let go: the new width and height in DIP.
+    Resized(Option<f32>, Option<f32>),
 }
 
 /// The tail bitmap's identity: re-rendered only when one of these changes.
@@ -141,6 +191,11 @@ struct Chat {
     sel: Option<bubble::Sel>,
     selecting: bool,
     thumb_drag: Option<(f32, f32)>,
+    resize: Option<Resize>,
+    /// The width the messages are laid out for.
+    wrap_w: f32,
+    /// How far the wheel has turned with Ctrl held.
+    zoom_wheel: f32,
     /// A reply is streaming in (phase 3); the send button shows Stop.
     streaming: Option<usize>,
     wheel_lines: u32,
@@ -304,10 +359,13 @@ pub fn show(p: &Placement, topmost: bool) {
 
 /// Move the panel and its tail to `p` (no-op if it doesn't exist).
 pub fn place(p: &Placement) {
+    let mut zoomed = false;
     let Some(hwnd) = with_chat(|c| {
         if c.dpi != p.dpi {
             c.apply_dpi(p.dpi);
+            zoomed = true;
         }
+        c.resize = None;
         c.placement = Some(*p);
         c.render_tail();
         c.hwnd
@@ -325,6 +383,10 @@ pub fn place(p: &Placement) {
             p.bubble.h,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
+    }
+    if zoomed {
+        // The same pixels may now be another size.
+        with_chat(|c| c.resized());
     }
     move_tail(hwnd, None);
 }
@@ -391,7 +453,7 @@ fn create(dpi: u32, topmost: bool) -> Result<()> {
     unsafe {
         let instance: HINSTANCE =
             windows::Win32::System::LibraryLoader::GetModuleHandleW(None)?.into();
-        let (pw, ph, _) = panel_size(dpi);
+        let (pw, ph, _) = panel_size(dpi, None, (i32::MAX, i32::MAX));
         let mut ex = WS_EX_TOOLWINDOW;
         if topmost {
             ex |= WS_EX_TOPMOST;
@@ -484,6 +546,9 @@ fn create(dpi: u32, topmost: bool) -> Result<()> {
             sel: None,
             selecting: false,
             thumb_drag: None,
+            resize: None,
+            wrap_w: bubble::PANEL_W,
+            zoom_wheel: 0.0,
             streaming: None,
             wheel_lines,
             edit_font: HFONT::default(),
@@ -597,7 +662,119 @@ impl Chat {
             suggest_sel: self.suggest_sel,
             level: LEVEL.get(),
             context: CONTEXT.get(),
+            grip: self.placement.map(|_| self.free_corner()),
         }
+    }
+
+    /// The corner that isn't the walrus's, as (left, top).
+    fn free_corner(&self) -> (bool, bool) {
+        self.placement.map_or((true, true), |p| {
+            (p.grow_left, p.bubble.tail_edge == TailEdge::Bottom)
+        })
+    }
+
+    /// Whether the mouse at (`x`, `y`) DIP would drag the width and height.
+    fn edge_at(&self, x: f32, y: f32) -> (bool, bool) {
+        if self.placement.is_none() || bubble::hit_test(&self.view(), x, y) == Hit::Thumb {
+            return (false, false);
+        }
+        let (w, h) = self.size_dip();
+        let (left, top) = self.free_corner();
+        let (fx, fy) = (if left { x } else { w - x }, if top { y } else { h - y });
+        let (ex, ey) = (fx < EDGE, fy < EDGE);
+        (ex || ey && fx < CORNER, ey || ex && fy < CORNER)
+    }
+
+    /// The mouse at `lp` takes hold of an edge, if it is on one.
+    fn start_resize(&mut self, lp: LPARAM) -> bool {
+        let (x, y) = self.dip(lp);
+        let (x, y) = self.edge_at(x, y);
+        if !x && !y {
+            return false;
+        }
+        let mut rc = RECT::default();
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let _ = GetWindowRect(self.hwnd, &mut rc);
+            let m = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(m, &mut mi).as_bool() {
+                return false;
+            }
+            SetCapture(self.hwnd);
+        }
+        self.resize = Some(Resize {
+            x,
+            y,
+            from: self.on_screen(lp),
+            rc,
+            work: mi.rcWork,
+        });
+        true
+    }
+
+    fn on_screen(&self, lp: LPARAM) -> POINT {
+        let (x, y) = lparam_pt(lp);
+        let mut p = POINT { x, y };
+        unsafe {
+            let _ = ClientToScreen(self.hwnd, &mut p);
+        }
+        p
+    }
+
+    fn drag_edge(&mut self, r: Resize, lp: LPARAM) -> Action {
+        let (left, top) = self.free_corner();
+        let s = self.scale();
+        let min = ((MIN_W * s).round() as i32, (MIN_H * s).round() as i32);
+        let to = r.to(self.on_screen(lp), left, top, min);
+        if let Some(p) = &mut self.placement {
+            // The tail stays with the walrus.
+            let w = to.right - to.left;
+            if left {
+                p.bubble.tail_offset_from_left += w - p.w;
+            }
+            p.w = w;
+            p.bubble.h = to.bottom - to.top;
+            (p.bubble.x, p.bubble.y) = (to.left, to.top);
+        }
+        self.render_tail();
+        Action::Resize(to)
+    }
+
+    /// The edge is let go.
+    fn end_resize(&mut self) -> Option<Action> {
+        let r = self.resize.take()?;
+        let (w, h) = self.size_dip();
+        let s = self.scale();
+        let (w0, h0) = (
+            (r.rc.right - r.rc.left) as f32 / s,
+            (r.rc.bottom - r.rc.top) as f32 / s,
+        );
+        if (w, h) == (w0, h0) {
+            return Some(Action::None);
+        }
+        Some(Action::Resized(r.x.then_some(w), r.y.then_some(h)))
+    }
+
+    /// Lay the messages out again for a new width.
+    fn rewrap(&mut self) {
+        let (w, _) = self.size_dip();
+        if (w - self.wrap_w).abs() < 0.5 || w < 1.0 {
+            return;
+        }
+        self.wrap_w = w;
+        // Reading stays about where it was.
+        let part = self.scroll / self.max_scroll().max(1.0);
+        for m in &mut self.msgs {
+            m.blocks.clear();
+            if let Err(e) = self.gfx.build(m, w) {
+                tracing::warn!(error = %e, "message layout failed");
+            }
+        }
+        self.content_h = bubble::stack(&mut self.msgs);
+        self.scroll = part * self.max_scroll();
     }
 
     fn invalidate_header(&self) {
@@ -910,7 +1087,7 @@ impl Chat {
     fn push_with(&mut self, user: bool, text: &str, buttons: Vec<bubble::MsgButton>) {
         let mut m = Msg::new(user, text.to_string());
         m.buttons = buttons;
-        if let Err(e) = self.gfx.build(&mut m) {
+        if let Err(e) = self.gfx.build(&mut m, self.wrap_w) {
             tracing::warn!(error = %e, "message layout failed");
         }
         match self.streaming {
@@ -939,7 +1116,7 @@ impl Chat {
         self.msgs.clear();
         for (user, text) in items {
             let mut m = Msg::new(*user, text.clone());
-            if let Err(e) = self.gfx.build(&mut m) {
+            if let Err(e) = self.gfx.build(&mut m, self.wrap_w) {
                 tracing::warn!(error = %e, "message layout failed");
             }
             self.msgs.push(m);
@@ -967,7 +1144,7 @@ impl Chat {
             let before = m.buttons.len();
             m.buttons.retain(|b| !drop(&b.command));
             if m.buttons.len() != before {
-                if let Err(e) = self.gfx.build(m) {
+                if let Err(e) = self.gfx.build(m, self.wrap_w) {
                     tracing::warn!(error = %e, "message layout failed");
                 }
                 changed = true;
@@ -1000,7 +1177,7 @@ impl Chat {
         };
         let (w0, h0) = (m.w, m.h);
         m.source.push_str(text);
-        let first = self.gfx.build(m).ok().flatten();
+        let first = self.gfx.build(m, self.wrap_w).ok().flatten();
         let same_box = m.w == w0 && m.h == h0;
         let moved = self.restack();
         match (first, same_box && !moved) {
@@ -1238,7 +1415,7 @@ impl Chat {
                     return Action::None;
                 }
                 m.buttons.clear();
-                if let Err(e) = self.gfx.build(m) {
+                if let Err(e) = self.gfx.build(m, self.wrap_w) {
                     tracing::warn!(error = %e, "message layout failed");
                 }
                 self.hover = Hit::None;
@@ -1259,7 +1436,14 @@ impl Chat {
     }
 
     fn resized(&mut self) {
+        self.rewrap();
         self.update_pill();
+        // What is being typed may take more lines now, or fewer.
+        let lines = unsafe { SendMessageW(self.edit, EM_GETLINECOUNT, None, None) }.0 as i32;
+        if lines.max(1) != self.input_lines {
+            self.input_lines = lines.max(1);
+            self.update_pill();
+        }
         self.relayout();
     }
 
@@ -1287,8 +1471,8 @@ impl Chat {
                     // The app decides where the bubble goes (anchored to the
                     // walrus), so the suggested rect is not used: adopt the new
                     // DPI and ask the app to re-anchor.
-                    self.apply_dpi(crate::win::LOWORD(wp.0));
-                    self.relayout();
+                    self.apply_dpi(super::zoomed(crate::win::LOWORD(wp.0)));
+                    self.resized();
                     crate::app::request_chat_placement();
                     Some((0, Action::None))
                 }
@@ -1310,6 +1494,14 @@ impl Chat {
                     }
                     Some((0, Action::Submit("/new".into())))
                 }
+                WM_APP_ZOOM => Some((
+                    0,
+                    Action::Zoom(match wp.0 {
+                        1 => 1,
+                        2 => -1,
+                        _ => 0,
+                    }),
+                )),
                 WM_APP_COPY_LAST => {
                     let last = self.msgs.iter().rfind(|m| !m.user);
                     if let Some(m) = last.filter(|m| !m.source.trim().is_empty()) {
@@ -1328,6 +1520,11 @@ impl Chat {
                     self.set_scroll(self.scroll + d);
                     Some((0, Action::None))
                 }
+                WM_MOUSEMOVE if self.resize.is_some() => {
+                    let r = self.resize?;
+                    Some((0, self.drag_edge(r, lp)))
+                }
+                WM_CAPTURECHANGED => Some((0, self.end_resize()?)),
                 WM_MOUSEMOVE => {
                     let (x, y) = self.dip(lp);
                     if !self.tracking {
@@ -1380,6 +1577,10 @@ impl Chat {
                     }
                     Some((0, Action::None))
                 }
+                WM_LBUTTONDOWN if self.start_resize(lp) => {
+                    self.pressed = Hit::None;
+                    Some((0, Action::None))
+                }
                 WM_LBUTTONDOWN => {
                     let (x, y) = self.dip(lp);
                     let hit = bubble::hit_test(&self.view(), x, y);
@@ -1410,6 +1611,9 @@ impl Chat {
                 }
                 WM_LBUTTONUP => {
                     let _ = ReleaseCapture();
+                    if let Some(done) = self.end_resize() {
+                        return Some((0, done));
+                    }
                     let (x, y) = self.dip(lp);
                     let hit = bubble::hit_test(&self.view(), x, y);
                     let pressed = std::mem::take(&mut self.pressed);
@@ -1431,6 +1635,19 @@ impl Chat {
                 }
                 WM_MOUSEWHEEL => {
                     let delta = crate::win::HIWORD(wp.0) as u16 as i16 as f32 / 120.0;
+                    if wp.0 & 8 != 0 {
+                        // With Ctrl (MK_CONTROL). A notch is a size; a touchpad's many steps add up.
+                        self.zoom_wheel += delta;
+                        let step = self.zoom_wheel.trunc();
+                        self.zoom_wheel -= step;
+                        return Some((
+                            0,
+                            match step {
+                                0.0 => Action::None,
+                                d => Action::Zoom(d.signum() as i32),
+                            },
+                        ));
+                    }
                     let lines = if self.wheel_lines == u32::MAX {
                         10.0
                     } else {
@@ -1493,18 +1710,15 @@ impl Chat {
                     let _ = GetCursorPos(&mut p);
                     let _ = ScreenToClient(hwnd, &mut p);
                     let s = self.scale();
-                    let hit = bubble::hit_test(&self.view(), p.x as f32 / s, p.y as f32 / s);
-                    let cursor = match hit {
-                        Hit::Link { .. }
-                        | Hit::CodeCopy { .. }
-                        | Hit::Button { .. }
-                        | Hit::Gear
-                        | Hit::Level
-                        | Hit::Context
-                        | Hit::Close
-                        | Hit::Send => IDC_HAND,
-                        Hit::Bubble { block: Some(_), .. } => IDC_IBEAM,
-                        _ => IDC_ARROW,
+                    let (x, y) = (p.x as f32 / s, p.y as f32 / s);
+                    let hit = bubble::hit_test(&self.view(), x, y);
+                    let (left, top) = self.free_corner();
+                    let cursor = match self.edge_at(x, y) {
+                        (true, true) if left == top => IDC_SIZENWSE,
+                        (true, true) => IDC_SIZENESW,
+                        (true, false) => IDC_SIZEWE,
+                        (false, true) => IDC_SIZENS,
+                        (false, false) => cursor_for(hit),
                     };
                     if let Ok(c) = LoadCursorW(None, cursor) {
                         SetCursor(Some(c));
@@ -1549,6 +1763,21 @@ impl Chat {
                 _ => None,
             }
         }
+    }
+}
+
+fn cursor_for(hit: Hit) -> PCWSTR {
+    match hit {
+        Hit::Link { .. }
+        | Hit::CodeCopy { .. }
+        | Hit::Button { .. }
+        | Hit::Gear
+        | Hit::Level
+        | Hit::Context
+        | Hit::Close
+        | Hit::Send => IDC_HAND,
+        Hit::Bubble { block: Some(_), .. } => IDC_IBEAM,
+        _ => IDC_ARROW,
     }
 }
 
@@ -1631,6 +1860,21 @@ fn run_action(hwnd: HWND, a: Action) {
                 }
             }
             Action::OpenSettings => crate::app::open_settings(),
+            Action::Zoom(step) => crate::app::zoom_text(step),
+            Action::Resize(r) => {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    // What was on screen is at another place now.
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
+                );
+                let _ = UpdateWindow(hwnd);
+            }
+            Action::Resized(w, h) => crate::app::chat_resized(w, h),
             Action::OpenLink(url) => {
                 let text = HSTRING::from(format!("Open this link in your browser?\n\n{url}"));
                 let r = MessageBoxW(
@@ -1761,6 +2005,16 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
     }
 }
 
+/// What a key does with Ctrl held, if it changes the text's size.
+fn zoom_key(wp: WPARAM) -> Option<usize> {
+    match VIRTUAL_KEY(wp.0 as u16) {
+        VK_OEM_PLUS | VK_ADD => Some(1),
+        VK_OEM_MINUS | VK_SUBTRACT => Some(2),
+        VK_0 | VK_NUMPAD0 => Some(0),
+        _ => None,
+    }
+}
+
 unsafe extern "system" fn edit_proc(
     hwnd: HWND,
     msg: u32,
@@ -1818,8 +2072,15 @@ unsafe extern "system" fn edit_proc(
                 let _ = PostMessageW(Some(parent), WM_APP_NEW, WPARAM(0), LPARAM(0));
                 return LRESULT(0);
             }
+            WM_KEYDOWN if ctrl && zoom_key(wp).is_some() => {
+                let way = WPARAM(zoom_key(wp).unwrap_or(0));
+                let _ = PostMessageW(Some(parent), WM_APP_ZOOM, way, LPARAM(0));
+                return LRESULT(0);
+            }
             // The control characters those keys also type.
-            WM_CHAR if ctrl && (wp.0 == 0x03 && shift || wp.0 == 0x0E) => return LRESULT(0),
+            WM_CHAR if ctrl && (wp.0 == 0x03 && shift || wp.0 == 0x0E || wp.0 == 0x1F) => {
+                return LRESULT(0)
+            }
             WM_KEYDOWN if wp.0 == 'C' as usize && ctrl => {
                 // Nothing selected in the input: copy the chat selection instead.
                 let (mut s, mut e) = (0u32, 0u32);
@@ -1870,7 +2131,7 @@ unsafe extern "system" fn edit_proc(
                 let (x, y) = lparam_pt(lp);
                 let mut r = RECT::default();
                 let _ = GetWindowRect(hwnd, &mut r);
-                if !(x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+                if ctrl || !(x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
                     return SendMessageW(parent, msg, Some(wp), Some(lp));
                 }
             }
@@ -2053,6 +2314,113 @@ mod tests {
         assert_eq!(key(VK_UP), "/ta");
         assert_eq!(offered().0, 0);
         assert_eq!(key(VK_UP), "/wardrobe list");
+        destroy();
+    }
+
+    #[test]
+    fn a_dragged_edge_moves_alone() {
+        let rect = |l, t, r, b| RECT {
+            left: l,
+            top: t,
+            right: r,
+            bottom: b,
+        };
+        let mut z = Resize {
+            x: true,
+            y: true,
+            from: POINT { x: 500, y: 200 },
+            rc: rect(500, 200, 920, 748),
+            work: rect(0, 0, 1000, 800),
+        };
+        let to = |z: &Resize, x, y, left, top| z.to(POINT { x, y }, left, top, (340, 300));
+        assert_eq!(to(&z, 450, 180, true, true), rect(450, 180, 920, 748));
+        // Not off the screen, nor too small.
+        assert_eq!(to(&z, -900, -900, true, true), rect(0, 0, 920, 748));
+        assert_eq!(to(&z, 900, 700, true, true), rect(580, 448, 920, 748));
+        assert_eq!(to(&z, 900, 700, false, false), rect(500, 200, 1000, 800));
+        assert_eq!(to(&z, 0, 0, false, false), rect(500, 200, 840, 548));
+        z.y = false;
+        assert_eq!(to(&z, 520, 900, false, false), rect(500, 200, 940, 748));
+    }
+
+    #[test]
+    fn panel_sizes() {
+        let room = (1920, 1040);
+        assert_eq!(panel_size(96, None, room), (420, 548, 300));
+        assert_eq!(panel_size(192, None, room), (840, 1040, 600));
+        assert_eq!(panel_size(96, Some((700.0, 100.0)), room), (700, 300, 300));
+    }
+
+    /// The real panel, dragged by its corner and made bigger.
+    /// `cargo test -p little-guy chat_resizes -- --ignored`
+    #[test]
+    #[ignore = "opens a real window"]
+    fn chat_resizes() {
+        let _turn = alone();
+        unsafe {
+            // Once for both tests.
+            let _ = register(GetModuleHandleW(None).unwrap().into());
+        }
+        let long = "A message long enough to wrap on to several lines in any panel. ".repeat(8);
+        let place_at = |dpi| Placement {
+            bubble: BubblePlacement {
+                x: 400,
+                y: 100,
+                h: 500,
+                tail_edge: TailEdge::Bottom,
+                tail_offset_from_left: 380,
+                tail_leans_right: true,
+            },
+            w: 420,
+            dpi,
+            grow_left: true,
+        };
+        create(96, false).unwrap();
+        place(&place_at(96));
+        set_transcript(&[(true, "hi".into()), (false, long)]);
+        let panel = hwnd().unwrap();
+        unsafe {
+            let _ = ShowWindow(panel, SW_SHOWNOACTIVATE);
+        }
+        pump();
+        let rect = || {
+            let mut r = RECT::default();
+            unsafe {
+                let _ = GetWindowRect(panel, &mut r);
+            }
+            (r.left, r.top, r.right, r.bottom)
+        };
+        let mouse = |msg, x: i32, y: i32| unsafe {
+            let lp = LPARAM(((y as i16 as u16 as isize) << 16) | (x as i16 as u16 as isize));
+            SendMessageW(panel, msg, Some(WPARAM(1)), Some(lp));
+        };
+        let h = || with_chat(|c| c.msgs[1].h).unwrap();
+        let before = h();
+        assert_eq!(rect(), (400, 100, 820, 600));
+        // The walrus's side stays; a press inside drags nothing.
+        assert_eq!(with_chat(|c| c.edge_at(2.0, 2.0)), Some((true, true)));
+        assert_eq!(with_chat(|c| c.edge_at(2.0, 200.0)), Some((true, false)));
+        assert_eq!(with_chat(|c| c.edge_at(200.0, 2.0)), Some((false, true)));
+        assert_eq!(with_chat(|c| c.edge_at(418.0, 498.0)), Some((false, false)));
+        assert_eq!(with_chat(|c| c.edge_at(60.0, 60.0)), Some((false, false)));
+        mouse(WM_LBUTTONDOWN, 3, 3);
+        mouse(WM_MOUSEMOVE, -97, -47);
+        assert_eq!(rect(), (300, 50, 820, 600));
+        mouse(WM_MOUSEMOVE, -97, 3);
+        assert_eq!(rect(), (200, 50, 820, 600), "where the mouse is now");
+        mouse(WM_LBUTTONUP, 3, 3);
+        pump();
+        assert!(with_chat(|c| c.resize.is_none()).unwrap());
+        assert_eq!(with_chat(|c| c.wrap_w), Some(620.0));
+        assert!(h() < before, "wider, so shorter: {} {before}", h());
+        // Bigger text in the same window.
+        place(&place_at(96));
+        let one = h();
+        place(&place_at(192));
+        pump();
+        assert_eq!(rect(), (400, 100, 820, 600));
+        assert_eq!(with_chat(|c| c.wrap_w), Some(210.0));
+        assert!(h() > one, "narrower, so taller");
         destroy();
     }
 }

@@ -163,6 +163,7 @@ const HELP: &str = "\
 - Ctrl+Alt+Space opens this chat from any app (change it in Settings).
 - The Up arrow brings back what you sent before, to edit and send again.
 - Type `/` for the commands; Tab takes one. Ctrl+Shift+C copies my last answer, Ctrl+N starts a new chat.
+- Hard to read? Ctrl and + or - changes the text size (or `/text 150`). Drag the chat's edges to resize it; Ctrl+0 puts both back.
 - `/remind 10m check the oven` · `/remind tomorrow at 9am stand-up` · `/remind` · `/remind cancel 1`
 - `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
 - `/focus 25 write the report` · `/focus` · `/focus stop`

@@ -257,7 +257,7 @@ fn transcript(g: &Gfx) -> Result<Vec<Msg>> {
     let mut msgs = Vec::new();
     for (user, text) in TRANSCRIPT {
         let mut m = Msg::new(*user, text.to_string());
-        g.build(&mut m)?;
+        g.build(&mut m, bubble::PANEL_W)?;
         msgs.push(m);
     }
     // The newest message: an approval card for a read, with its buttons.
@@ -267,7 +267,7 @@ fn transcript(g: &Gfx) -> Result<Vec<Msg>> {
         .iter()
         .map(|(l, c)| bubble::MsgButton::new(l, c))
         .collect();
-    g.build(&mut m)?;
+    g.build(&mut m, bubble::PANEL_W)?;
     msgs.push(m);
     Ok(msgs)
 }
@@ -306,7 +306,7 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &
     let pscale = geometry::pixel_scale(dpi, 0);
     let (sprite_px, sw, sh) =
         walrus(pscale).unwrap_or((Vec::new(), 32 * pscale as i32, 32 * pscale as i32));
-    let (pw, ph, min_h) = super::chat::panel_size(dpi);
+    let (pw, ph, min_h) = super::chat::panel_size(dpi, None, (i32::MAX, i32::MAX));
     let tail_size = tail::size_px(scale);
     let gap = (super::chat::GAP * scale).round() as i32;
     let margin = (28.0 * scale).round() as i32;
@@ -367,6 +367,10 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &
                     used: 12_100,
                     limit: 32_768,
                 }),
+                grip: Some((
+                    geometry::grows_left(sprite, work),
+                    p.tail_edge == geometry::TailEdge::Bottom,
+                )),
             };
             bubble::paint(&c.rt, g, &res, &view);
             c.rt.SetTransform(&Matrix3x2::identity());
@@ -452,6 +456,8 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
         quiet: theme_dark,
         reduced_motion: false,
+        text_size: 0,
+        windows_text_size: 100,
         always_on_top: true,
         hide_in_fullscreen: true,
         launch_at_login: false,

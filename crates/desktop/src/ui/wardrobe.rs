@@ -826,6 +826,7 @@ fn create(data: Data, at: Place) -> Result<HWND> {
     let n = data.most();
     let own = at.dpi.max(96) as f32;
     let room = (at.work.bottom - at.work.top) as f32 * 96.0 / height(n);
+    let room = room.min((at.work.right - at.work.left) as f32 * 96.0 / W);
     let shrink = (room / own).clamp(0.5, 1.0);
     let s = own * shrink / 96.0;
     let dpi = (own * shrink) as u32;
@@ -1169,7 +1170,7 @@ impl Win {
                     Some((0, Action::None))
                 }
                 WM_DPICHANGED => {
-                    let own = crate::win::LOWORD(wp.0).max(96);
+                    let own = super::zoomed(crate::win::LOWORD(wp.0));
                     self.dpi = (own as f32 * self.shrink) as u32;
                     DPI.set(self.dpi);
                     // Windows' suggested rect, once the borrow is released.

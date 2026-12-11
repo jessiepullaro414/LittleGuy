@@ -126,6 +126,10 @@ struct App {
     hidden_by_fullscreen: bool,
     quiet: bool,
     reduced_motion: bool,
+    /// The text's size in percent (0: Windows' own), and the chat's in DIP
+    /// if it was dragged to another.
+    text_size: u32,
+    chat_size: Option<(f32, f32)>,
     /// The model client, started on first use.
     agent: Option<AgentHandle>,
     /// The reply being streamed, if any.
@@ -377,6 +381,10 @@ pub fn run() -> Result<(), BoxError> {
     let reduced_motion = setting("reduced_motion")
         .map(|v| v == "true")
         .unwrap_or(cfg.app.reduced_motion || !windows_animations_on());
+    let text_size = setting("text_size")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let chat_size = setting("chat_size").and_then(|v| parse_size(&v));
     let wanted = setting("character").unwrap_or_else(|| cfg.app.character.clone());
     let workspace = setting("workspace")
         .filter(|id| {
@@ -443,6 +451,8 @@ pub fn run() -> Result<(), BoxError> {
         hidden_by_fullscreen: false,
         quiet,
         reduced_motion,
+        text_size,
+        chat_size,
         cfg,
         paths,
         store,
@@ -489,6 +499,7 @@ pub fn run() -> Result<(), BoxError> {
     app.draw();
     app.tray.add();
     app.refresh_season();
+    app.follow_text_size();
     app.show_level();
     app.show_context(None);
     app.load_reminders();
@@ -1040,8 +1051,13 @@ impl App {
     /// Where the chat bubble goes for the sprite's current spot and monitor.
     fn chat_placement(&self) -> chat::Placement {
         let mon = self.monitor();
-        let (w, h, min_h) = chat::panel_size(mon.dpi);
-        let s = mon.dpi.max(96) as f32 / 96.0;
+        let dpi = crate::ui::zoomed(mon.dpi);
+        let room = (
+            mon.work.right - mon.work.left,
+            mon.work.bottom - mon.work.top,
+        );
+        let (w, h, min_h) = chat::panel_size(dpi, self.chat_size, room);
+        let s = dpi as f32 / 96.0;
         let gap = (chat::GAP * s).round() as i32;
         // The bubble goes above the hat.
         let mut sprite = self.sprite_rect();
@@ -1050,8 +1066,68 @@ impl App {
         chat::Placement {
             bubble,
             w,
-            dpi: mon.dpi,
+            dpi,
+            grow_left: geometry::grows_left(sprite, mon.work),
         }
+    }
+
+    /// The text's size in percent; 0 for Windows' own.
+    fn set_text_size(&mut self, percent: u32) {
+        if percent != self.text_size {
+            self.text_size = percent;
+            self.save_setting("text_size", &percent.to_string());
+        }
+        self.follow_text_size();
+    }
+
+    /// Show everything at the chosen text size, or Windows'.
+    fn follow_text_size(&mut self) {
+        let percent = match self.text_size {
+            0 => crate::ui::windows_text_size(),
+            p => p,
+        };
+        if crate::ui::set_text_size(percent) {
+            tracing::info!(percent = crate::ui::text_size(), "text size");
+            self.place_chat();
+        }
+    }
+
+    fn set_chat_size(&mut self, size: Option<(f32, f32)>) {
+        self.chat_size = size;
+        let saved = size.map_or(String::new(), |(w, h)| format!("{w:.0}x{h:.0}"));
+        self.save_setting("chat_size", &saved);
+        self.place_chat();
+    }
+
+    /// `/text`, `/text bigger`, `/text 150`, `/text reset`
+    fn text_command(&mut self, rest: &str) -> Result<String, String> {
+        let now = crate::ui::text_size();
+        match rest.trim_end_matches('%').to_ascii_lowercase().as_str() {
+            "" => {}
+            "bigger" | "big" | "+" | "up" => {
+                self.set_text_size(crate::ui::next_text_size(now, true));
+            }
+            "smaller" | "small" | "-" | "down" => {
+                self.set_text_size(crate::ui::next_text_size(now, false));
+            }
+            "reset" | "normal" => {
+                self.set_text_size(0);
+                self.set_chat_size(None);
+            }
+            n => {
+                let n: u32 = n
+                    .parse()
+                    .map_err(|_| "Try `/text bigger`, `/text 150` or `/text reset`.".to_string())?;
+                let near = crate::ui::TEXT_SIZES
+                    .into_iter()
+                    .min_by_key(|s| s.abs_diff(n));
+                self.set_text_size(near.unwrap_or(100));
+            }
+        }
+        Ok(format!(
+            "**Text size:** {}%.\n\n`/text bigger`, `/text smaller` or `/text 150` changes it (or Ctrl and + or -). Drag the chat's edges, away from me, to make it bigger. `/text reset` puts both back.",
+            crate::ui::text_size()
+        ))
     }
 
     /// Re-anchor the bubble if it is open (after a drag, a DPI or work-area change).
@@ -1371,6 +1447,7 @@ impl App {
             "roll" => crate::fun::roll(rest, &mut dice()),
             "flip" => Ok(crate::fun::flip(&mut dice())),
             "context" => Ok(self.context_reply()),
+            "text" => self.text_command(rest),
             "pick" => crate::fun::pick(rest, &mut dice()),
             "8ball" => Ok(crate::fun::eight_ball(&mut dice())),
             "dance" => {
@@ -2900,7 +2977,7 @@ impl App {
                     x: (r.left + r.right) / 2,
                     y: r.top - hat,
                 },
-                dpi: self.monitor().dpi,
+                dpi: crate::ui::zoomed(self.monitor().dpi),
                 topmost,
                 still,
             })
@@ -3528,6 +3605,8 @@ impl App {
                 },
                 quiet: self.quiet,
                 reduced_motion: self.reduced_motion,
+                text_size: self.text_size,
+                windows_text_size: crate::ui::windows_text_size(),
                 always_on_top: base.app.always_on_top,
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
@@ -3538,7 +3617,14 @@ impl App {
             load_error,
             config_path: path,
             work: mon.work,
-            dpi: mon.dpi,
+            // Room for its full width, and enough of its height.
+            dpi: crate::ui::fit_dpi(
+                crate::ui::zoomed(mon.dpi),
+                mon.dpi,
+                settings::W,
+                360.0,
+                mon.work,
+            ),
             topmost: self.cfg.app.always_on_top,
         }
     }
@@ -3580,6 +3666,7 @@ impl App {
         }
         self.set_quiet(applied.quiet);
         self.set_reduced_motion(applied.reduced_motion);
+        self.set_text_size(applied.text_size);
         if on_top_changed {
             let after = if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
             unsafe {
@@ -3871,7 +3958,7 @@ pub fn open_wardrobe() {
         let mon = a.monitor();
         let at = wardrobe::Place {
             work: mon.work,
-            dpi: mon.dpi,
+            dpi: crate::ui::zoomed(mon.dpi),
             topmost: a.cfg.app.always_on_top,
         };
         a.wardrobe_data().map(|d| (d, at))
@@ -3900,6 +3987,37 @@ pub fn wardrobe_clear() -> Option<String> {
 /// Called by the settings window after a successful Save.
 pub fn apply_settings(cfg: &AppConfig, applied: &settings::Applied) {
     with_app(|a| a.apply_settings(cfg, applied));
+}
+
+/// Ctrl with + (1), - (-1) or 0 (0) in the chat: the text's size.
+pub fn zoom_text(step: i32) {
+    with_app(|a| match step {
+        0 => {
+            a.set_text_size(0);
+            a.set_chat_size(None);
+        }
+        s => {
+            let next = crate::ui::next_text_size(crate::ui::text_size(), s > 0);
+            a.set_text_size(next);
+        }
+    });
+    crate::ui::uia::announce(&format!("Text size {}%", crate::ui::text_size()));
+}
+
+/// The chat was dragged to this size (DIP); `None` is as it was.
+pub fn chat_resized(w: Option<f32>, h: Option<f32>) {
+    with_app(|a| {
+        use crate::ui::bubble::{PANEL_H, PANEL_W};
+        let (w0, h0) = a.chat_size.unwrap_or((PANEL_W, PANEL_H));
+        a.set_chat_size(Some((w.unwrap_or(w0), h.unwrap_or(h0))));
+    });
+}
+
+/// "420x548"
+fn parse_size(s: &str) -> Option<(f32, f32)> {
+    let (w, h) = s.split_once('x')?;
+    let ok = |n: f32| (100.0..=20_000.0).contains(&n).then_some(n);
+    Some((ok(w.parse().ok()?)?, ok(h.parse().ok()?)?))
 }
 
 /// Ask for the chat bubble to be re-anchored once the current message is done.
@@ -4123,6 +4241,11 @@ unsafe extern "system" fn sprite_proc(
                 with_app(|a| a.keep_inside());
                 After::Nothing
             }
+            WM_SETTINGCHANGE => {
+                // Perhaps Windows' text size.
+                with_app(|a| a.follow_text_size());
+                After::Nothing
+            }
             WM_DESTROY => {
                 PostQuitMessage(0);
                 return LRESULT(0);
@@ -4251,6 +4374,14 @@ fn windows_animations_on() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_sizes_parse() {
+        assert_eq!(parse_size("500x640"), Some((500.0, 640.0)));
+        for bad in ["", "500", "x", "0x0", "NaNx500", "500x-3"] {
+            assert_eq!(parse_size(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn approval_answers_parse() {

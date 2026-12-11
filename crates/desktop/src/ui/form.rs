@@ -137,6 +137,9 @@ pub struct CompanionForm {
     pub hotkey: String,
     pub quiet: bool,
     pub reduced_motion: bool,
+    /// In percent; 0 for Windows' own, which is `windows_text_size`.
+    pub text_size: u32,
+    pub windows_text_size: u32,
     pub always_on_top: bool,
     pub hide_in_fullscreen: bool,
     /// Read from (and written to) the registry's Run key by the app.
@@ -687,6 +690,8 @@ mod tests {
             hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
             quiet: false,
             reduced_motion: false,
+            text_size: 0,
+            windows_text_size: 100,
             always_on_top: true,
             hide_in_fullscreen: true,
             launch_at_login: false,

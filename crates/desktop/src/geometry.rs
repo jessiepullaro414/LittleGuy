@@ -182,7 +182,7 @@ pub fn anchor_bubble(
     };
     // Line the panel up with the sprite's side that faces the screen centre.
     let cx = (sprite.left + sprite.right) / 2;
-    let x = if cx >= (area.left + area.right) / 2 {
+    let x = if grows_left(sprite, area) {
         sprite.right - w
     } else {
         sprite.left
@@ -210,6 +210,12 @@ pub fn anchor_bubble(
         tail_offset_from_left: rel.clamp(lo, hi.max(lo)),
         tail_leans_right: leans_right,
     }
+}
+
+/// Whether the chat bubble lines up with the sprite's right side, so a wider
+/// one reaches further left.
+pub fn grows_left(sprite: Rect, area: Rect) -> bool {
+    (sprite.left + sprite.right) / 2 >= (area.left + area.right) / 2
 }
 
 /// When the scale changes, keep the sprite's ground point (feet) where it was.

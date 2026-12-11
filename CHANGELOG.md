@@ -10,6 +10,9 @@ installer.
   merging one 20, a review 15, a ticket 8, a comment 4, a commit 5, and so
   on, from what Little Guy does for you in Jira, GitHub and the like. It
   floats up as "+1"s, one for each point, like in an old game.
+- **Bigger text**: Ctrl and + or - in the chat, or Settings (Companion), up
+  to 200%; it starts at Windows' own text size. Drag the chat's edges to
+  resize it. Ctrl+0 puts both back.
 - Fixed: saving Settings turned off "Launch at Windows login", and the box
   for it couldn't be ticked.
 - **Two circles at the top of the chat**: your level and how close the next
