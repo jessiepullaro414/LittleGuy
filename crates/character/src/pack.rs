@@ -1007,24 +1007,22 @@ pub fn discover(dir: &Path) -> Vec<(PathBuf, Result<CharacterPack, PackError>)> 
     };
     let mut paths: Vec<PathBuf> = read.filter_map(|e| e.ok()).map(|e| e.path()).collect();
     paths.sort();
-    let mut out = Vec::new();
-    for path in paths {
-        let Ok(meta) = fs::symlink_metadata(&path) else {
-            continue;
+    paths.retain(|path| {
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
         };
         let is_zip = path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-        let candidate = if meta.is_dir() {
+        if meta.is_dir() {
             path.join("character.toml").exists()
         } else {
             is_zip
-        };
-        if candidate {
-            let result = CharacterPack::load(&path);
-            out.push((path, result));
         }
-    }
-    out
+    });
+    crate::par::map(paths, |path| {
+        let result = CharacterPack::load(&path);
+        (path, result)
+    })
 }

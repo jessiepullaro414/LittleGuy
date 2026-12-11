@@ -9,7 +9,8 @@ model except asking about the clipboard.
 
 **Ctrl+Alt+Space** opens the chat from any app and puts the cursor in the
 input; pressed again while the chat is in front, it closes it. Change it in
-Settings (Companion, "Chat hotkey"), or in `config.toml`:
+Settings (Companion, "Chat hotkey"), or in `config.toml`. If another app
+already has it, Little Guy uses **Ctrl+Alt+Shift+Space** instead and says so:
 
 ```toml
 [app]

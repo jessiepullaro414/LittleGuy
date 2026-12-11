@@ -115,7 +115,7 @@ the backup in its place, so a restore can itself be undone the same way.
 See [helpers.md](helpers.md).
 
 - **Ctrl+Alt+Space** opens the chat from any app (Settings, Companion, "Chat
-  hotkey" changes it).
+  hotkey" changes it). If another app has it, **Ctrl+Alt+Shift+Space** does.
 - Type `/` in the chat for the commands (Up and Down choose, Tab takes one).
   Up and Down otherwise bring back what you sent before. Ctrl+Shift+C copies
   the last answer, Ctrl+N starts a new chat.

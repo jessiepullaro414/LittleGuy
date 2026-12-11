@@ -45,7 +45,9 @@ pub fn find_repos(folders: &[PathBuf]) -> (Vec<PathBuf>, Vec<RepoLog>) {
             }),
         }
     }
-    repos.dedup();
+    // A repository, and the folder it is in, may both be listed.
+    let mut seen = std::collections::HashSet::new();
+    repos.retain(|r| seen.insert(r.canonicalize().unwrap_or_else(|_| r.clone())));
     repos.truncate(MAX_REPOS);
     (repos, problems)
 }
@@ -294,6 +296,9 @@ mod tests {
         let (repos, problems) = find_repos(&[root.clone(), root.join("missing")]);
         assert_eq!(repos, vec![root.join("a-repo"), root.join("b-repo")]);
         assert_eq!(problems.len(), 1);
+        // Listed itself, and in its folder.
+        let (repos, _) = find_repos(&[root.join("b-repo"), root.clone()]);
+        assert_eq!(repos, vec![root.join("b-repo"), root.join("a-repo")]);
         let (repos, _) = find_repos(&[root.join("a-repo")]);
         assert_eq!(repos, vec![root.join("a-repo")]);
         let _ = std::fs::remove_dir_all(&root);

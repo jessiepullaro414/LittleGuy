@@ -72,6 +72,9 @@ const TIMER_JOBS: usize = 4;
 const TIMER_FOCUS: usize = 5;
 /// The next reminder is due (or it is time to look again).
 const TIMER_REMIND: usize = 6;
+/// Look again at what came in while the app was busy.
+const TIMER_LATER: usize = 7;
+const LATER_MS: u32 = 250;
 /// A script finished on its worker thread.
 const WM_SCRIPT_DONE: u32 = WM_APP + 6;
 /// An MCP tool call is waiting for approval (or stopped waiting).
@@ -88,6 +91,8 @@ const COMMAND_META: &str = r#"{"kind":"command"}"#;
 const TRANSCRIPT_MESSAGES: u32 = 60;
 /// How long a looping animation previewed from the tray menu plays.
 const PREVIEW_MS: u64 = 4000;
+/// How often to look whether it is another day.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -105,8 +110,24 @@ struct Drag {
     moving: bool,
 }
 
+/// When the once-a-day things were last looked at.
+struct Looked {
+    at: Instant,
+    day: littleguy_work::jiff::civil::Date,
+}
+
+impl Looked {
+    fn now() -> Self {
+        Looked {
+            at: Instant::now(),
+            day: crate::backup::local_now().date(),
+        }
+    }
+}
+
 struct App {
     cfg: AppConfig,
+    looked: Looked,
     paths: AppPaths,
     store: Option<Store>,
     packs: Vec<CharacterPack>,
@@ -362,6 +383,8 @@ pub fn run() -> Result<(), BoxError> {
         }
     };
 
+    // Read while the rest gets ready.
+    let items = std::thread::spawn(load_items);
     let store = match Store::open(&paths.database()) {
         Ok(s) => Some(s),
         Err(e) => {
@@ -490,7 +513,7 @@ pub fn run() -> Result<(), BoxError> {
         tool_actions: Arc::new(Mutex::new(Vec::new())),
         tz,
         transcript_stale: true,
-        items: load_items(),
+        items: items.join().unwrap_or_default(),
         outfit: Outfit::empty(),
         pad: Margins::ZERO,
         reminders: Default::default(),
@@ -498,6 +521,7 @@ pub fn run() -> Result<(), BoxError> {
         effects,
         effects_buf: Vec::new(),
         cheats_found,
+        looked: Looked::now(),
         reward_notes: Vec::new(),
         calls_since: now_ms(),
         context: None,
@@ -543,7 +567,7 @@ pub fn run() -> Result<(), BoxError> {
     let out = app.behavior.handle(0, Input::Tick);
     app.apply(out, 0);
     app.schedule();
-    app.register_hotkey();
+    app.register_hotkey(false);
     APP.with(|a| *a.borrow_mut() = Some(app));
 
     // Re-check for full-screen apps only when the foreground window changes: no polling.
@@ -2561,8 +2585,25 @@ impl App {
         self.pump_jobs();
     }
 
+    /// What happens at the start happens each day, for those who leave it
+    /// running: the backup, and what is in season.
+    fn look_at_day(&mut self) {
+        if self.looked.at.elapsed() < LOOK_EVERY {
+            return;
+        }
+        let day = std::mem::replace(&mut self.looked, Looked::now()).day;
+        if self.store.is_some() {
+            crate::backup::spawn_if_due(&self.paths);
+        }
+        if day != self.looked.day {
+            self.refresh_season();
+            self.refresh_wardrobe();
+        }
+    }
+
     /// Start every due run (up to the scheduler's limit) and arm the timer.
     fn pump_jobs(&mut self) {
+        self.look_at_day();
         if !self.jobs_paused {
             let due = match &self.store {
                 Some(store) => littleguy_jobs::due(store, Timestamp::now()).unwrap_or_else(|e| {
@@ -3746,14 +3787,41 @@ impl App {
 
     /// (Re-)register the chat hotkey from the config. A problem (another
     /// app owns the keys) is said once in the chat and logged.
-    fn register_hotkey(&mut self) {
-        match crate::hotkey::register(self.sprite, &self.cfg.app.hotkey) {
+    /// Register the chat's hotkey. If that fails, say so in the chat: once
+    /// for each problem, or every time when it was just changed (`chosen`).
+    fn register_hotkey(&mut self, chosen: bool) {
+        let spec = self.cfg.app.hotkey.clone();
+        let mut got = crate::hotkey::register(self.sprite, &spec);
+        let mut problem = got.as_ref().err().cloned();
+        if problem.is_some() && spec == littleguy_core::hotkey::DEFAULT_HOTKEY {
+            // The default is popular: use another rather than none.
+            let spare = crate::hotkey::register(self.sprite, crate::hotkey::SPARE);
+            if let Ok(Some(h)) = &spare {
+                problem = Some(format!(
+                    "{spec} is already used by another app, so {h} opens the chat instead. You can pick another in Settings (Companion)."
+                ));
+                got = spare;
+            }
+        }
+        match got {
             Ok(Some(h)) => tracing::info!(hotkey = %h, "chat hotkey registered"),
             Ok(None) => tracing::info!("chat hotkey off"),
-            Err(msg) => {
-                tracing::warn!(problem = %msg, "chat hotkey not registered");
+            Err(_) => {}
+        }
+        let said = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_setting("hotkey_problem").ok().flatten())
+            .unwrap_or_default();
+        let problem = problem.unwrap_or_default();
+        if said != problem {
+            self.save_setting("hotkey_problem", &problem);
+        }
+        if !problem.is_empty() {
+            tracing::warn!(%problem, "chat hotkey not as set");
+            if chosen || said != problem {
                 let ws = self.workspace.0.clone();
-                self.job_note(&ws, &littleguy_work::fmt::md(&msg));
+                self.job_note(&ws, &littleguy_work::fmt::md(&problem));
             }
         }
     }
@@ -3831,7 +3899,7 @@ impl App {
         // Another model, or more room in this one.
         self.show_context(None);
         if hotkey_changed {
-            self.register_hotkey();
+            self.register_hotkey(true);
         }
         self.update_mcp(&removed);
         if cfg.app.launch_at_login != crate::startup::is_enabled() {
@@ -3962,6 +4030,7 @@ fn show_chat() {
             app.hidden_by_user = false;
             app.update_visibility();
         }
+        app.look_at_day();
         let transcript = app.transcript_stale.then(|| app.take_transcript());
         // Opening the chat is "seen it" for a finished watch.
         app.feed(Input::NotifyCleared);
@@ -4124,13 +4193,35 @@ fn neck(anim: &littleguy_character::Animation, index: usize) -> Option<(usize, u
 }
 
 /// Run `f` on the app (a scheduler step), then show any results in the chat.
-fn jobs_tick(f: impl FnOnce(&mut App)) {
+/// False if the app was busy (asking something in a message box, say).
+fn jobs_tick(f: impl FnOnce(&mut App)) -> bool {
     let notes = with_app(|a| {
         f(a);
         a.take_job_notes()
     });
-    for n in notes.unwrap_or_default() {
+    let Some(notes) = notes else { return false };
+    for n in notes {
         chat::push_note(&n);
+    }
+    true
+}
+
+/// A one-shot timer's work; it fires again if the app was busy.
+fn timer_tick(hwnd: HWND, id: usize, f: impl FnOnce(&mut App)) {
+    unsafe {
+        let _ = KillTimer(Some(hwnd), id);
+    }
+    if !jobs_tick(f) {
+        unsafe {
+            SetTimer(Some(hwnd), id, LATER_MS, None);
+        }
+    }
+}
+
+/// The app was busy when something came in: look again soon.
+fn look_later(hwnd: HWND) {
+    unsafe {
+        SetTimer(Some(hwnd), TIMER_LATER, LATER_MS, None);
     }
 }
 
@@ -4365,8 +4456,7 @@ unsafe extern "system" fn sprite_proc(
                 After::Nothing
             }
             WM_TIMER if wparam.0 == TIMER_JOBS => {
-                let _ = KillTimer(Some(hwnd), TIMER_JOBS);
-                jobs_tick(App::pump_jobs);
+                timer_tick(hwnd, TIMER_JOBS, App::pump_jobs);
                 After::Nothing
             }
             WM_HOTKEY if wparam.0 as i32 == crate::hotkey::ID => {
@@ -4374,7 +4464,9 @@ unsafe extern "system" fn sprite_proc(
                 After::Nothing
             }
             WM_SCRIPT_DONE => {
-                jobs_tick(App::on_script_done);
+                if !jobs_tick(App::on_script_done) {
+                    look_later(hwnd);
+                }
                 After::Nothing
             }
             WM_WARDROBE => {
@@ -4382,31 +4474,46 @@ unsafe extern "system" fn sprite_proc(
                 After::Nothing
             }
             WM_WATCH => {
-                jobs_tick(App::on_watch_done);
+                if !jobs_tick(App::on_watch_done) {
+                    look_later(hwnd);
+                }
                 After::Nothing
             }
             WM_TIMER if wparam.0 == TIMER_REMIND => {
-                let _ = KillTimer(Some(hwnd), TIMER_REMIND);
-                jobs_tick(App::pump_reminders);
+                timer_tick(hwnd, TIMER_REMIND, App::pump_reminders);
                 After::Nothing
             }
             WM_TIMER if wparam.0 == TIMER_FOCUS => {
-                let _ = KillTimer(Some(hwnd), TIMER_FOCUS);
-                jobs_tick(App::on_focus_timer);
+                timer_tick(hwnd, TIMER_FOCUS, App::on_focus_timer);
                 After::Nothing
             }
             WM_APPROVAL => {
-                if let Some(Some((note, buttons))) = with_app(|a| a.approval_changed()) {
+                match with_app(|a| a.approval_changed()) {
                     // A new card or a lapsed one: older cards' buttons go.
-                    chat::drop_buttons(is_approval_command);
-                    chat::push_note_with(&note, &buttons);
+                    Some(Some((note, buttons))) => {
+                        chat::drop_buttons(is_approval_command);
+                        chat::push_note_with(&note, &buttons);
+                    }
+                    Some(None) => {}
+                    None => look_later(hwnd),
+                }
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_LATER => {
+                let _ = KillTimer(Some(hwnd), TIMER_LATER);
+                for m in [WM_SCRIPT_DONE, WM_WATCH, WM_APPROVAL, WM_MCP] {
+                    post_to_sprite(m);
                 }
                 After::Nothing
             }
             WM_MCP => {
-                for (id, msg, signed_in, failed) in with_app(|a| a.drain_mcp()).unwrap_or_default()
-                {
-                    settings::on_mcp_news(&id, &msg, signed_in, failed);
+                match with_app(|a| a.drain_mcp()) {
+                    Some(news) => {
+                        for (id, msg, signed_in, failed) in news {
+                            settings::on_mcp_news(&id, &msg, signed_in, failed);
+                        }
+                    }
+                    None => look_later(hwnd),
                 }
                 After::Nothing
             }

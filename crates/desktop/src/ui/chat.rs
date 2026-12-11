@@ -40,6 +40,10 @@ const TAIL_CLASS: PCWSTR = w!("LittleGuyChatTail");
 /// The "+5 XP" in the header goes away.
 const TIMER_GAINED: usize = 1;
 const GAINED_MS: u32 = 4000;
+/// Messages kept in the panel (all are saved; `/search` finds older ones),
+/// and how many more there can be before the oldest go.
+const KEEP_MSGS: usize = 150;
+const SPARE_MSGS: usize = 50;
 const WM_APP_SEND: u32 = WM_APP + 1;
 const WM_APP_PAGE: u32 = WM_APP + 2;
 const WM_APP_COPY: u32 = WM_APP + 3;
@@ -1099,11 +1103,32 @@ impl Chat {
             }
             None => self.msgs.push(m),
         }
+        self.drop_oldest();
         self.stick = true;
         self.relayout();
         if !user && !text.is_empty() {
             super::uia::announce(text);
         }
+    }
+
+    /// A long day's messages would each be laid out again whenever the panel
+    /// is resized.
+    fn drop_oldest(&mut self) {
+        if self.msgs.len() <= KEEP_MSGS + SPARE_MSGS {
+            return;
+        }
+        let n = self.msgs.len() - KEEP_MSGS;
+        self.streaming = match self.streaming {
+            Some(i) if i < n => return,
+            s => s.map(|i| i - n),
+        };
+        self.msgs.drain(..n);
+        // These say which message they are about.
+        self.sel = None;
+        self.selecting = false;
+        self.copied = None;
+        self.hover = Hit::None;
+        self.pressed = Hit::None;
     }
 
     fn set_transcript(&mut self, items: &[(bool, String)]) {
@@ -2421,6 +2446,36 @@ mod tests {
         assert_eq!(rect(), (400, 100, 820, 600));
         assert_eq!(with_chat(|c| c.wrap_w), Some(210.0));
         assert!(h() > one, "narrower, so taller");
+        destroy();
+    }
+
+    /// Only so many messages stay in the panel.
+    #[test]
+    #[ignore = "opens a real window"]
+    fn chat_drops_the_oldest() {
+        let _turn = alone();
+        unsafe {
+            let _ = register(GetModuleHandleW(None).unwrap().into());
+        }
+        create(96, false).unwrap();
+        with_chat(|c| {
+            for i in 0..KEEP_MSGS + SPARE_MSGS {
+                c.push(i % 2 == 0, &format!("message {i}"));
+            }
+            assert_eq!(c.msgs.len(), KEEP_MSGS + SPARE_MSGS);
+            // The reply goes on where it was.
+            let i = c.begin_reply();
+            assert_eq!((i, c.streaming), (KEEP_MSGS - 1, Some(KEEP_MSGS - 1)));
+            c.append_reply("the reply");
+            c.push_note("a note");
+            assert_eq!(c.streaming, Some(KEEP_MSGS));
+            c.append_reply(" goes on");
+            assert_eq!(c.msgs[KEEP_MSGS].source, "the reply goes on");
+            assert_eq!(c.msgs[KEEP_MSGS - 2].source, "message 199");
+            assert_eq!(c.msgs[0].source, "message 51");
+            c.end_reply();
+        })
+        .unwrap();
         destroy();
     }
 }

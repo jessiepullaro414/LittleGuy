@@ -22,6 +22,7 @@ mod compose;
 mod import;
 mod item;
 mod pack;
+mod par;
 mod player;
 
 pub use behavior::{Behavior, BehaviorConfig, Input, Output};

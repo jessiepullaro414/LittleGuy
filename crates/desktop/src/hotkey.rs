@@ -13,6 +13,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// The id `WM_HOTKEY` carries in `wParam`.
 pub const ID: i32 = 1;
 
+/// Used when another app has the default one.
+pub const SPARE: &str = "Ctrl+Alt+Shift+Space";
+
 /// Register `spec` on `hwnd` (replacing any earlier registration). Returns
 /// the hotkey now active, `Ok(None)` when it is off, or why it could not be
 /// registered (another app owns it, or the text is wrong).

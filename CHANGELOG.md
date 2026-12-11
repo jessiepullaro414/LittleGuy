@@ -6,6 +6,17 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Starts faster: the pictures are read several at a time.
+- If another app already has Ctrl+Alt+Space, Ctrl+Alt+Shift+Space opens the
+  chat. It says so once, not at every start.
+- The chat keeps its latest 150 or so messages on screen, so it stays quick
+  to resize after a long day. The rest are saved as before.
+- Left running for days, it still makes its daily backup and unlocks the
+  season's things.
+- Fixed: a reminder or job that came due while a message box was open could
+  stop all later ones until a restart.
+- Fixed: `/digest` listed a repository twice if its parent folder was listed
+  too.
 - Fixed: in Settings, clicking a cheat code's name rather than its box
   moved the tick but left the code on.
 - **Cheat codes**: type one at the bottom of Settings. Sixteen to find:

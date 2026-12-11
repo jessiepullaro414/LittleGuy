@@ -398,12 +398,9 @@ pub fn load_items(dir: &Path) -> Vec<(PathBuf, Result<Item, ItemError>)> {
     };
     let mut paths: Vec<PathBuf> = read.filter_map(|e| e.ok()).map(|e| e.path()).collect();
     paths.sort();
-    paths
-        .into_iter()
-        .filter(|p| p.join("item.toml").is_file())
-        .map(|p| {
-            let r = Item::load(&p);
-            (p, r)
-        })
-        .collect()
+    paths.retain(|p| p.join("item.toml").is_file());
+    crate::par::map(paths, |p| {
+        let r = Item::load(&p);
+        (p, r)
+    })
 }
