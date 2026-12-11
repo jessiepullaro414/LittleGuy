@@ -171,6 +171,7 @@ thread_local! {
     static EAT_TAB: Cell<bool> = const { Cell::new(false) };
     /// What the header says about XP, kept while the panel is closed.
     static LEVEL: Cell<Option<bubble::Level>> = const { Cell::new(None) };
+    static CONTEXT: Cell<Option<bubble::Context>> = const { Cell::new(None) };
     static EDIT_STYLE: Cell<Option<EditStyle>> = const { Cell::new(None) };
     static TAIL: Cell<TailPos> = const { Cell::new(TailPos { hwnd: 0, bottom: true, tip_offset: 0, tip_x: 0, height: 0 }) };
 }
@@ -240,6 +241,32 @@ pub fn set_level(mut l: bubble::Level) {
             c.invalidate_header();
         });
     }
+}
+
+/// How full the model's context is; `None` without a model.
+pub fn set_context(c: Option<bubble::Context>) {
+    if CONTEXT.replace(c) != c && is_open() {
+        with_chat(|c| c.invalidate_header());
+    }
+}
+
+/// The middle of the XP circle on the screen, and the panel's DPI.
+pub fn xp_circle() -> Option<(HWND, POINT, u32)> {
+    if !is_open() {
+        return None;
+    }
+    with_chat(|c| {
+        let [r, _] = bubble::rings(&c.view());
+        let s = c.scale();
+        let mut p = POINT {
+            x: ((r.left + r.right) / 2.0 * s) as i32,
+            y: ((r.top + r.bottom) / 2.0 * s) as i32,
+        };
+        unsafe {
+            let _ = ClientToScreen(c.hwnd, &mut p);
+        }
+        (c.hwnd, p, c.dpi)
+    })
 }
 
 pub fn is_open() -> bool {
@@ -566,6 +593,7 @@ impl Chat {
             suggest: &self.suggest,
             suggest_sel: self.suggest_sel,
             level: LEVEL.get(),
+            context: CONTEXT.get(),
         }
     }
 
@@ -1157,12 +1185,16 @@ impl Chat {
         match hit {
             Hit::Close => return Action::Hide,
             Hit::Gear => return Action::OpenSettings,
-            Hit::Level => {
+            Hit::Level | Hit::Context => {
                 if self.streaming.is_some() {
                     return Action::None;
                 }
-                self.push(true, "/xp");
-                return Action::Submit("/xp".into());
+                let ask = match hit {
+                    Hit::Level => "/xp",
+                    _ => "/context",
+                };
+                self.push(true, ask);
+                return Action::Submit(ask.into());
             }
             Hit::Suggest(i) => {
                 self.take_offer(i);
@@ -1465,6 +1497,7 @@ impl Chat {
                         | Hit::Button { .. }
                         | Hit::Gear
                         | Hit::Level
+                        | Hit::Context
                         | Hit::Close
                         | Hit::Send => IDC_HAND,
                         Hit::Bubble { block: Some(_), .. } => IDC_IBEAM,
@@ -1917,16 +1950,30 @@ mod tests {
         assert!(with_chat(|c| c.view().level).unwrap().is_none());
         LEVEL.set(Some(bubble::Level {
             level: 3,
-            part: 0.5,
+            have: 40,
+            span: 100,
             gained: 5,
         }));
-        let asked = with_chat(|c| {
-            let r = bubble::level_rect(&c.view());
-            let hit = bubble::hit_test(&c.view(), r.left + 5.0, (r.top + r.bottom) / 2.0);
-            assert!(hit == Hit::Level && r.right < 300.0, "{hit:?} {}", r.right);
-            c.on_click(hit)
-        });
-        assert!(matches!(asked, Some(Action::Submit(t)) if t == "/xp"));
+        // With no model there is only the one.
+        for (context, i, hit, ask) in [
+            (None, 0, Hit::Level, "/xp"),
+            (None, 1, Hit::None, ""),
+            (Some(9), 0, Hit::Level, "/xp"),
+            (Some(9), 1, Hit::Context, "/context"),
+        ] {
+            CONTEXT.set(context.map(|used| bubble::Context { used, limit: 100 }));
+            let asked = with_chat(|c| {
+                let r = bubble::rings(&c.view())[i];
+                let (x, y) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
+                let got = bubble::hit_test(&c.view(), x, y);
+                assert!(got == hit && r.right < 220.0, "{got:?} {}", r.right);
+                c.on_click(got)
+            });
+            match asked {
+                Some(Action::Submit(t)) => assert_eq!(t, ask),
+                _ => assert_eq!(ask, ""),
+            }
+        }
         unsafe { SendMessageW(panel, WM_TIMER, Some(WPARAM(TIMER_GAINED)), None) };
         assert_eq!(LEVEL.get().map(|l| (l.level, l.gained)), Some((3, 0)));
         set_transcript(&[(true, "from before".into()), (false, "a reply".into())]);

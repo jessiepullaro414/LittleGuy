@@ -12,7 +12,9 @@ use super::gfx::{
 use super::md::{self, Gap, Kind, Style};
 use std::cell::Cell;
 use windows::core::{Interface, Result, BOOL};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D_RECT_F, D2D_SIZE_F,
+};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows_numerics::Vector2;
@@ -517,8 +519,9 @@ pub enum Hit {
     None,
     Gear,
     Close,
-    /// The level in the header.
+    /// The header's circles.
     Level,
+    Context,
     Send,
     /// A command offered above the input.
     Suggest(usize),
@@ -589,67 +592,219 @@ pub struct View<'a> {
     pub suggest: &'a [super::suggest::Command],
     pub suggest_sel: Option<usize>,
     pub level: Option<Level>,
+    pub context: Option<Context>,
 }
 
-/// The user's level, shown after the title.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The user's level: the first circle after the title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Level {
     pub level: u32,
-    /// How far to the next one, 0 to 1.
-    pub part: f32,
-    /// XP earned a moment ago, shown for a little while.
+    /// XP since this level began, and what it takes to the next (0 at the
+    /// last one).
+    pub have: u64,
+    pub span: u64,
+    /// XP earned a moment ago, said in words when the "+1"s can't float.
     pub gained: u64,
 }
 
-/// The level's width, and its bar's.
-const LEVEL_W: f32 = 132.0;
-const LEVEL_BAR_W: f32 = 54.0;
+impl Level {
+    /// How far to the next level, 0 to 1.
+    pub fn part(&self) -> f32 {
+        match self.span {
+            0 => 1.0,
+            s => (self.have as f32 / s as f32).clamp(0.0, 1.0),
+        }
+    }
 
-/// Where the level goes, and what was just earned to the right of it.
-pub fn level_rect(v: &View) -> D2D_RECT_F {
-    let mut m = DWRITE_TEXT_METRICS::default();
-    let _ = unsafe { v.labels.title.GetMetrics(&mut m) };
-    let l = 18.0 + m.width + 12.0;
-    let cy = HEADER_H / 2.0;
-    rect(l, cy - 12.0, l + LEVEL_W, cy + 12.0)
+    fn words(&self) -> String {
+        match self.span {
+            0 => format!("Level {}", self.level),
+            s => format!("Level {}: {} of {s} XP", self.level, self.have),
+        }
+    }
 }
 
-fn draw_level(rt: &ID2D1RenderTarget, g: &Gfx, b: &ID2D1SolidColorBrush, v: &View, l: &Level) {
-    let t = v.theme;
-    let rc = level_rect(v);
-    let cy = (rc.top + rc.bottom) / 2.0;
-    let hot = v.hover == Hit::Level;
+/// How much of the model's context window the chat uses: the second circle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Context {
+    pub used: u32,
+    pub limit: u32,
+}
+
+impl Context {
+    pub fn part(&self) -> f32 {
+        (self.used as f32 / self.limit.max(1) as f32).clamp(0.0, 1.0)
+    }
+
+    /// In whole percent; something is never 0.
+    pub fn percent(&self) -> u32 {
+        ((self.part() * 100.0).round() as u32).max(u32::from(self.used > 0))
+    }
+
+    fn words(&self) -> String {
+        let k = |n: u32| match n {
+            0..=999 => n.to_string(),
+            1000..=9_949 => format!("{:.1}k", n as f32 / 1000.0),
+            _ => format!("{:.0}k", n as f32 / 1000.0),
+        };
+        format!("Context: {} of {}", k(self.used), k(self.limit))
+    }
+}
+
+/// A circle's diameter, and the width of its line.
+const RING: f32 = 28.0;
+const RING_LINE: f32 = 3.0;
+
+/// Where the circles go: XP, then context.
+pub fn rings(v: &View) -> [D2D_RECT_F; 2] {
+    let mut m = DWRITE_TEXT_METRICS::default();
+    let _ = unsafe { v.labels.title.GetMetrics(&mut m) };
+    let x = 18.0 + m.width + 14.0;
+    let y = (HEADER_H - RING) / 2.0;
+    let at = |x: f32| rect(x, y, x + RING, y + RING);
+    match v.level {
+        Some(_) => [at(x), at(x + RING + 9.0)],
+        None => [rect(x, y, x, y), at(x)],
+    }
+}
+
+/// An arc from the top, clockwise; `part` of the way round.
+fn arc(g: &Gfx, c: Vector2, r: f32, part: f32) -> Result<ID2D1PathGeometry> {
+    let a = part * std::f32::consts::TAU;
+    unsafe {
+        let geo: ID2D1PathGeometry = g.d2d.CreatePathGeometry()?.cast()?;
+        let sink = geo.Open()?;
+        sink.BeginFigure(Vector2 { x: c.x, y: c.y - r }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink.AddArc(&D2D1_ARC_SEGMENT {
+            point: Vector2 {
+                x: c.x + r * a.sin(),
+                y: c.y - r * a.cos(),
+            },
+            size: D2D_SIZE_F {
+                width: r,
+                height: r,
+            },
+            rotationAngle: 0.0,
+            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            arcSize: if part > 0.5 {
+                D2D1_ARC_SIZE_LARGE
+            } else {
+                D2D1_ARC_SIZE_SMALL
+            },
+        });
+        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+        sink.Close()?;
+        Ok(geo)
+    }
+}
+
+/// A circle that fills up, with `label` in it.
+#[allow(clippy::too_many_arguments)]
+fn draw_ring(
+    rt: &ID2D1RenderTarget,
+    g: &Gfx,
+    b: &ID2D1SolidColorBrush,
+    t: &Theme,
+    rc: &D2D_RECT_F,
+    part: f32,
+    color: u32,
+    label: &str,
+    hot: bool,
+) {
     let set = |c: u32| unsafe { b.SetColor(&col(c, 1.0)) };
-    // Text with its middle on the header's.
-    let text = |s: &str, x: f32, w: f32| {
-        if let Ok(lay) = g.layout(s, &g.small, w) {
-            let mut m = DWRITE_TEXT_METRICS::default();
-            unsafe {
-                let _ = lay.GetMetrics(&mut m);
-                let at = Vector2 {
-                    x,
-                    y: cy - m.height / 2.0,
-                };
-                rt.DrawTextLayout(at, &lay, b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    let c = Vector2 {
+        x: (rc.left + rc.right) / 2.0,
+        y: (rc.top + rc.bottom) / 2.0,
+    };
+    let r = (RING - RING_LINE) / 2.0;
+    let whole = D2D1_ELLIPSE {
+        point: c,
+        radiusX: r,
+        radiusY: r,
+    };
+    unsafe {
+        if hot {
+            set(t.hover);
+            rt.FillEllipse(&whole, b);
+        }
+        set(t.border);
+        rt.DrawEllipse(&whole, b, RING_LINE, None);
+        set(color);
+        if part > 0.995 {
+            rt.DrawEllipse(&whole, b, RING_LINE, None);
+        } else if part > 0.0 {
+            let round = D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND,
+                endCap: D2D1_CAP_STYLE_ROUND,
+                ..Default::default()
+            };
+            // At least a dot, so a little doesn't look like nothing.
+            if let Ok(path) = arc(g, c, r, part.max(0.01)) {
+                let style = g.d2d.CreateStrokeStyle(&round, None).ok();
+                rt.DrawGeometry(&path, b, RING_LINE, style.as_ref());
             }
         }
-    };
-    set(if hot { t.hover } else { t.asst_bg });
-    unsafe { rt.FillRoundedRectangle(&rrect(rc, 12.0), b) };
-    set(if hot { t.text } else { t.text2 });
-    text(&format!("Level {}", l.level), rc.left + 11.0, 60.0);
-    let x = rc.right - 11.0 - LEVEL_BAR_W;
-    let bar = |w: f32| rrect(rect(x, cy - 2.5, x + w, cy + 2.5), 2.5);
-    unsafe {
-        set(t.border);
-        rt.FillRoundedRectangle(&bar(LEVEL_BAR_W), b);
-        // At least a dot, so a new level doesn't look broken.
-        set(t.accent);
-        rt.FillRoundedRectangle(&bar((LEVEL_BAR_W * l.part).clamp(5.0, LEVEL_BAR_W)), b);
+        if let Ok(lay) = g.layout(label, &g.small, RING * 2.0) {
+            let size = if label.len() > 3 { 8.0 } else { 10.0 };
+            let all = DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: label.len() as u32,
+            };
+            let _ = lay.SetFontSize(size, all);
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let _ = lay.GetMetrics(&mut m);
+            set(t.text);
+            let at = Vector2 {
+                x: c.x - m.width / 2.0,
+                y: c.y - m.height / 2.0,
+            };
+            rt.DrawTextLayout(at, &lay, b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        }
     }
-    if l.gained > 0 {
-        set(t.link);
-        text(&format!("+{} XP", l.gained), rc.right + 10.0, 80.0);
+}
+
+/// The circles, and what the one under the pointer stands for.
+fn draw_rings(rt: &ID2D1RenderTarget, g: &Gfx, b: &ID2D1SolidColorBrush, v: &View) {
+    let t = v.theme;
+    let [xp, ctx] = rings(v);
+    let mut words = None;
+    if let Some(l) = &v.level {
+        let hot = v.hover == Hit::Level;
+        let label = l.level.to_string();
+        draw_ring(rt, g, b, t, &xp, l.part(), 0xE0A21B, &label, hot);
+        if hot {
+            words = Some(l.words());
+        } else if l.gained > 0 && v.hover != Hit::Context {
+            words = Some(format!("+{} XP", l.gained));
+        }
+    }
+    if let Some(c) = &v.context {
+        let hot = v.hover == Hit::Context;
+        // Getting full, then nearly.
+        let color = match c.percent() {
+            90.. => t.danger,
+            75.. => 0xD9822B,
+            _ => t.link,
+        };
+        let label = format!("{}%", c.percent());
+        draw_ring(rt, g, b, t, &ctx, c.part(), color, &label, hot);
+        if hot {
+            words = Some(c.words());
+        }
+    }
+    let Some(words) = words else { return };
+    if let Ok(lay) = g.layout(&words, &g.small, 200.0) {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            let _ = lay.GetMetrics(&mut m);
+            b.SetColor(&col(t.text2, 1.0));
+            let left = if v.context.is_some() { ctx } else { xp };
+            let at = Vector2 {
+                x: left.right + 10.0,
+                y: (HEADER_H - m.height) / 2.0,
+            };
+            rt.DrawTextLayout(at, &lay, b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+        }
     }
 }
 
@@ -780,9 +935,7 @@ pub fn paint(rt: &ID2D1RenderTarget, g: &Gfx, r: &Res, v: &View) {
                 b,
                 D2D1_DRAW_TEXT_OPTIONS_NONE,
             );
-            if let Some(l) = &v.level {
-                draw_level(rt, g, b, v, l);
-            }
+            draw_rings(rt, g, b, v);
             for (hit, rc, glyph) in [
                 (Hit::Gear, geo.gear, ICON_GEAR),
                 (Hit::Close, geo.close, ICON_CLOSE),
@@ -1151,8 +1304,12 @@ pub fn hit_test(v: &View, x: f32, y: f32) -> Hit {
     if contains(&geo.close, x, y) {
         return Hit::Close;
     }
-    if v.level.is_some() && contains(&level_rect(v), x, y) {
+    let [xp, ctx] = rings(v);
+    if v.level.is_some() && contains(&xp, x, y) {
         return Hit::Level;
+    }
+    if v.context.is_some() && contains(&ctx, x, y) {
+        return Hit::Context;
     }
     if contains(&geo.send, x, y) {
         return Hit::Send;

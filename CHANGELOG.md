@@ -8,8 +8,11 @@ installer.
 
 - **Every message earns XP**, and work earns more: opening a pull request or
   merging one 20, a review 15, a ticket 8, a comment 4, a commit 5, and so
-  on, from what Little Guy does for you in Jira, GitHub and the like. The
-  chat's header shows the level and a bar that fills.
+  on, from what Little Guy does for you in Jira, GitHub and the like. It
+  floats up as "+1"s, one for each point, like in an old game.
+- **Two circles at the top of the chat**: your level and how close the next
+  one is, and how full the model's context is. Click one for more
+  (`/xp`, `/context`).
 - **75 achievements** (there were 12), in bronze, silver, gold and platinum,
   worth XP themselves. `/achievements` shows how close the next ones are;
   some are secret. Ones already earned are given at the next start.

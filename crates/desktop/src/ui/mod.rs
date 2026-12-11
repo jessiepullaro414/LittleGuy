@@ -11,6 +11,7 @@
 //! - `form`: the settings form model (pure, tested)
 //! - `settings`: the settings window
 //! - `wardrobe`: the wardrobe window
+//! - `pops`: the "+1"s that float up as XP is earned
 //! - `snapshot`: `--snapshot`, offscreen PNGs of the windows
 
 pub mod bubble;
@@ -20,6 +21,7 @@ pub mod gfx;
 pub mod history;
 pub mod md;
 pub mod pick;
+pub mod pops;
 pub mod settings;
 pub mod snapshot;
 pub mod suggest;

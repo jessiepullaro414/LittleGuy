@@ -340,7 +340,11 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &
                 msgs: &msgs,
                 content_h,
                 scroll: (content_h - view_h).max(0.0),
-                hover: Hit::None,
+                hover: match typed {
+                    "/w" => Hit::Level,
+                    "/" => Hit::Context,
+                    _ => Hit::None,
+                },
                 streaming: false,
                 input_empty: true,
                 input_focus: true,
@@ -355,8 +359,13 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &
                 suggest_sel: Some(0),
                 level: Some(bubble::Level {
                     level: 12,
-                    part: 0.62,
-                    gained: 5,
+                    have: 186,
+                    span: 300,
+                    gained: 0,
+                }),
+                context: Some(bubble::Context {
+                    used: 12_100,
+                    limit: 32_768,
                 }),
             };
             bubble::paint(&c.rt, g, &res, &view);

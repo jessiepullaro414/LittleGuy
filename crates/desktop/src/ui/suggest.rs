@@ -50,6 +50,7 @@ pub const COMMANDS: &[Command] = &[
     ("/xp", "level and streak"),
     ("/quests", "today's three quests"),
     ("/achievements", "what's earned"),
+    ("/context", "how full my memory is"),
     ("/treat", "give a treat"),
     ("/dance", "dance!"),
     ("/pick", "choose for me: pizza, tacos"),

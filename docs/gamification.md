@@ -64,8 +64,8 @@ the tool's name (`crates/rewards/src/tools.rs`), since every server names
 things its own way. Approval works exactly as before and doesn't look at any
 of this.
 
-A plain message's point and a look-up's show only in the chat's header
-(below); the rest gets a line under the reply.
+A plain message's point and a look-up's only float up as a "+1" (below);
+the rest gets a line under the reply too.
 
 A day is the user's local date (the app's time zone). A streak is the number
 of days in a row with any XP but an achievement's; a weekend off doesn't
@@ -73,8 +73,23 @@ break it. It ends quietly after a working day without.
 
 ### The chat's header
 
-After the title: the level, a bar that fills towards the next, and "+5 XP"
-for four seconds after something is earned. A click is `/xp`.
+After the title, two circles. Pointing at one says what it counts; a click
+asks for more.
+
+- **XP**: the level, in a ring that fills towards the next. A click is `/xp`.
+- **Context**: how much of the model's context window the chat fills, in
+  percent; orange from 75, red from 90. The number is the server's own count
+  from the last reply when it gives one, else an estimate. A click is
+  `/context`. Without a model there is no such circle.
+
+### The "+1"s
+
+`crates/desktop/src/ui/pops.rs`: earned XP floats up in pixel letters, a "+1"
+for each point (past 30 at once, in bigger steps), and the XP ring counts up
+with them; a new level says "LEVEL UP!". They rise from the ring while the
+chat is open, else from the character's head (not in quiet mode or a focus
+session). With reduced motion the header says "+5 XP" instead. They are drawn
+in a click-through window that exists only while something floats.
 
 ### Quests
 

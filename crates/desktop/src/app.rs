@@ -12,11 +12,12 @@ use crate::local_tools::LocalTools;
 use crate::monitor;
 use crate::surface::Surface;
 use crate::tray::{self, MenuState, Tray};
-use crate::ui::{chat, settings, tail, wardrobe};
+use crate::ui::{chat, pops, settings, tail, wardrobe};
 use crate::win::{wide, LOWORD};
 use littleguy_agent::{
-    build_request, build_summary_request, estimate_tools_tokens, AgentError, AgentEvent,
-    AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role, ToolExecutor, Turn, SYSTEM_POLICY,
+    build_request, build_summary_request, estimate_tokens, estimate_tools_tokens, AgentError,
+    AgentEvent, AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role, ToolExecutor, Turn,
+    SYSTEM_POLICY,
 };
 use littleguy_character::{
     AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, ImportOutcome, Input,
@@ -164,6 +165,8 @@ struct App {
     reward_notes: Vec<String>,
     /// Tool calls from here on haven't been looked at for XP.
     calls_since: i64,
+    /// Tokens of the model's context in use, and how many it has.
+    context: Option<(u32, u32)>,
     /// Scheduled runs in progress (prompts with the model, scripts on threads).
     active_runs: Vec<ActiveRun>,
     /// Scripts that finished on a worker thread, for the UI thread to record.
@@ -223,6 +226,10 @@ struct ChatTurn {
     reply: String,
     thinking: bool,
     cut_off: bool,
+    /// Tokens its request was thought to take, and what the server said
+    /// they came to, reply included.
+    estimate: u32,
+    used: Option<u32>,
 }
 
 /// What the chat panel should do with a message the user sent.
@@ -260,6 +267,19 @@ pub fn parse_approval(text: &str) -> Option<ApprovalAnswer> {
         always,
         card,
     })
+}
+
+/// 12,345
+fn grouped(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// A button command that answers an approval card.
@@ -450,6 +470,7 @@ pub fn run() -> Result<(), BoxError> {
         compose_buf: Vec::new(),
         reward_notes: Vec::new(),
         calls_since: now_ms(),
+        context: None,
         active_runs: Vec::new(),
         script_done: Arc::new(Mutex::new(Vec::new())),
         watcher: crate::watch::Watcher::new(sprite, WM_WATCH),
@@ -468,7 +489,8 @@ pub fn run() -> Result<(), BoxError> {
     app.draw();
     app.tray.add();
     app.refresh_season();
-    app.show_level(0);
+    app.show_level();
+    app.show_context(None);
     app.load_reminders();
     app.jobs_paused = app
         .store
@@ -1061,7 +1083,10 @@ impl App {
             self.feed(input);
         }
         // A command can earn some itself (`/wear`, `/treat`).
-        self.show_level(0);
+        self.show_level();
+        if matches!(done, Submitted::Reset { .. }) {
+            self.show_context(None);
+        }
         done
     }
 
@@ -1190,6 +1215,9 @@ impl App {
             tools = tools.is_some(),
             "sending chat"
         );
+        let estimate = request
+            .estimated_prompt_tokens
+            .saturating_add(if tools.is_some() { tools_tokens } else { 0 });
         let mut job = ChatJob::new(profile, key, request);
         if let Some(t) = tools {
             job = job.with_tools(t);
@@ -1203,6 +1231,8 @@ impl App {
             reply: String::new(),
             thinking: true,
             cut_off: false,
+            estimate,
+            used: None,
         });
         self.feed(Input::ThinkingStarted);
         Submitted::Streaming { notes }
@@ -1335,6 +1365,7 @@ impl App {
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
             "roll" => crate::fun::roll(rest, &mut dice()),
             "flip" => Ok(crate::fun::flip(&mut dice())),
+            "context" => Ok(self.context_reply()),
             "pick" => crate::fun::pick(rest, &mut dice()),
             "8ball" => Ok(crate::fun::eight_ball(&mut dice())),
             "dance" => {
@@ -2007,7 +2038,7 @@ impl App {
                     self.rebuild_outfit();
                     self.draw();
                     self.place_chat();
-                    self.show_level(0);
+                    self.show_level();
                 }
             }
             WorkAction::JournalAdded { .. } | WorkAction::ReportDrafted => {}
@@ -2822,7 +2853,7 @@ impl App {
                         .map(littleguy_rewards::Reward::message),
                 );
                 let party = littleguy_rewards::celebration(&rewards);
-                self.show_level(gained);
+                self.show_level();
                 // Something may have been unlocked.
                 self.refresh_wardrobe();
                 party
@@ -2835,16 +2866,85 @@ impl App {
         }
     }
 
-    /// The level in the chat's header, and what was `gained` just now.
-    fn show_level(&self, gained: u64) {
-        let Some(store) = &self.store else { return };
-        if let Ok(p) = littleguy_rewards::progress(store) {
-            chat::set_level(crate::ui::bubble::Level {
-                level: p.level,
-                part: p.level_xp as f32 / p.level_span.max(1) as f32,
-                gained,
-            });
+    /// The XP in the chat's header, with any new points floating up: from
+    /// there if it is open, else from the character's head.
+    fn show_level(&self) {
+        let Some(total) = self.store.as_ref().and_then(|s| s.total_xp().ok()) else {
+            return;
+        };
+        let topmost = self.cfg.app.always_on_top;
+        let from = if self.reduced_motion || !self.visible() {
+            None
+        } else if chat::is_open() {
+            chat::xp_circle().map(|(owner, at, dpi)| pops::Anchor {
+                owner,
+                at,
+                dpi,
+                topmost,
+            })
+        } else if self.hushed() {
+            None
+        } else {
+            let r = self.sprite_rect();
+            let hat = (self.outfit.hat_height(self.pack()) * self.scale) as i32;
+            Some(pops::Anchor {
+                owner: self.sprite,
+                at: POINT {
+                    x: (r.left + r.right) / 2,
+                    y: r.top - hat,
+                },
+                dpi: self.monitor().dpi,
+                topmost,
+            })
+        };
+        pops::set_xp(total, from);
+    }
+
+    /// How full the model's context is: `used` tokens, or about what the
+    /// next message would send.
+    fn show_context(&mut self, used: Option<u32>) {
+        let Some(profile) = self.cfg.chat_profile().cloned() else {
+            return chat::set_context(None);
+        };
+        let room = profile
+            .context_tokens
+            .saturating_sub(profile.max_output_tokens);
+        let used = used.unwrap_or_else(|| {
+            let system = self.system_prompt(&profile);
+            let mine = match self.instructions.get(&self.paths.root) {
+                Some(Ok(i)) => estimate_tokens(&i.text),
+                _ => 0,
+            };
+            let rest = self.history.iter().map(|t| t.text.as_str());
+            let rest = rest.chain(self.summary.as_deref());
+            // The oldest are left out when it doesn't all fit.
+            rest.fold(estimate_tokens(&system).saturating_add(mine), |n, t| {
+                n.saturating_add(estimate_tokens(t))
+            })
+            .min(room)
+        });
+        self.context = Some((used, profile.context_tokens));
+        chat::set_context(Some(crate::ui::bubble::Context {
+            used,
+            limit: profile.context_tokens,
+        }));
+    }
+
+    /// `/context`
+    fn context_reply(&mut self) -> String {
+        if self.context.is_none() {
+            self.show_context(None);
         }
+        let Some((used, limit)) = self.context.filter(|_| self.cfg.chat_profile().is_some()) else {
+            return "There's no model set up yet. Add one in Settings (the gear above).".into();
+        };
+        let c = crate::ui::bubble::Context { used, limit };
+        format!(
+            "**Context:** about {} of {} tokens ({}%).\n\nThat's how much of the model's working memory this chat fills: my instructions, a summary of your workspace, the tools and our messages. When it runs out, I fold the oldest messages into a short summary. `/new` starts fresh.",
+            grouped(used),
+            grouped(limit),
+            c.percent(),
+        )
     }
 
     /// The pending reward lines as one italic markdown block (also saved).
@@ -3161,6 +3261,8 @@ impl App {
 
     /// The reply ended (finished or stopped): save it and add it to the history.
     fn finish_turn(&mut self, t: ChatTurn) {
+        let guess = || t.estimate.saturating_add(estimate_tokens(&t.reply));
+        self.show_context(Some(t.used.unwrap_or_else(guess)));
         for n in &t.notes {
             self.save_message(MessageRole::Note, n, None);
         }
@@ -3215,6 +3317,11 @@ impl App {
                         usage,
                     } => {
                         tracing::info!(?finish_reason, ?usage, "chat reply done");
+                        if let (Some(c), Some(u)) = (&mut self.chat_turn, &usage) {
+                            c.used = u
+                                .prompt_tokens
+                                .map(|p| p.saturating_add(u.completion_tokens.unwrap_or(0)));
+                        }
                         if finish_reason.as_deref() == Some("length") {
                             if let Some(c) = &mut self.chat_turn {
                                 c.cut_off = true;
@@ -3321,6 +3428,7 @@ impl App {
                             self.history.drain(..n);
                             self.history_ids.drain(..n);
                             tracing::info!(folded = n, "summary saved");
+                            self.show_context(None);
                         }
                         Ok(_) => {}
                         Err(e) => tracing::warn!(error = %e, "summary failed"),
@@ -3442,6 +3550,8 @@ impl App {
             .map(|s| s.id.clone())
             .collect();
         self.cfg = cfg.clone();
+        // Another model, or more room in this one.
+        self.show_context(None);
         if hotkey_changed {
             self.register_hotkey();
         }
