@@ -1,0 +1,17 @@
+# Graduation cap with a gold tassel.
+id = "grad_cap"
+name = "Graduation cap"
+slot = "head"
+pivot = [10, 8]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]

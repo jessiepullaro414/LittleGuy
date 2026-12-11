@@ -1,0 +1,5 @@
+# Magnifying glass, for reviews.
+id = "magnifier"
+name = "Magnifying glass"
+slot = "feet"
+pivot = [5, 10]

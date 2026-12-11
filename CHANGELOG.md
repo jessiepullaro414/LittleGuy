@@ -6,6 +6,16 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Every message earns XP**, and work earns more: opening a pull request or
+  merging one 20, a review 15, a ticket 8, a comment 4, a commit 5, and so
+  on, from what Little Guy does for you in Jira, GitHub and the like. The
+  chat's header shows the level and a bar that fills.
+- **75 achievements** (there were 12), in bronze, silver, gold and platinum,
+  worth XP themselves. `/achievements` shows how close the next ones are;
+  some are secret. Ones already earned are given at the next start.
+- **Daily quests**: three small ones a day, `/quests`. And every level has a
+  rank, a weekend off no longer ends a streak, and there are six new things
+  to wear.
 - **42 new things to wear**, 54 in all: capes, wings, a jetpack, a crown, a
   traffic cone, shades, a tuxedo, a bag of swag, and things for Halloween,
   Christmas, Hanukkah, Valentine's, spring and summer. There is a new spot

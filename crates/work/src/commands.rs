@@ -171,7 +171,7 @@ const HELP: &str = "\
 
 **Wardrobe and treats**
 - `/wardrobe` opens the wardrobe: click things to try them on · `/wardrobe list`
-- `/wear party hat` · `/unwear head` · `/xp` · `/achievements`
+- `/wear party hat` · `/unwear head` · `/xp` · `/quests` · `/achievements`
 - `/outfit save movie night` · `/outfit movie night` · `/surprise`
 - `/treat` (or `/treat a biscuit`) when Little Guy did a good job
 - `/dance` · `/roll 2d6` · `/flip` · `/pick pizza, tacos or sushi` · `/8ball will it work?`

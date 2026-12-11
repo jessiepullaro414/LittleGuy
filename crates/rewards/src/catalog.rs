@@ -1,4 +1,4 @@
-//! The fixed lists: wardrobe items, achievements and seasons.
+//! The fixed lists: wardrobe items and seasons.
 
 use littleguy_character::Slot;
 use littleguy_work::jiff::civil::Date;
@@ -75,7 +75,7 @@ impl Season {
 pub enum Unlock {
     /// On reaching this level; level 1 is everyone's from the start.
     Level(u32),
-    /// With this achievement (an id from [`ACHIEVEMENTS`]).
+    /// With this achievement (an id from [`crate::ACHIEVEMENTS`]).
     Achievement(&'static str),
     /// Available in this season; kept for good once worn in season.
     Season(Season),
@@ -244,6 +244,37 @@ pub const CATALOG: &[ItemDef] = &[
     thing("jetpack", "Jetpack", Slot::Back, Unlock::Level(8)),
     thing("swag_bag", "Bag of swag", Slot::Feet, Unlock::Level(8)),
     thing("crown", "Crown", Slot::Head, Unlock::Level(9)),
+    thing("grad_cap", "Graduation cap", Slot::Head, Unlock::Level(12)),
+    thing(
+        "dragon_wings",
+        "Dragon wings",
+        Slot::Back,
+        Unlock::Level(20),
+    ),
+    thing(
+        "medal",
+        "Medal",
+        Slot::Waist,
+        Unlock::Achievement("first_merge"),
+    ),
+    thing(
+        "rocket",
+        "Rocket",
+        Slot::Feet,
+        Unlock::Achievement("merges_10"),
+    ),
+    thing(
+        "magnifier",
+        "Magnifying glass",
+        Slot::Feet,
+        Unlock::Achievement("first_review"),
+    ),
+    thing(
+        "clipboard",
+        "Clipboard",
+        Slot::Feet,
+        Unlock::Achievement("first_ticket"),
+    ),
     thing("angel_wings", "Angel wings", Slot::Back, Unlock::Level(10)),
     thing(
         "trophy",
@@ -365,121 +396,10 @@ pub fn find_slot(query: &str) -> Option<Slot> {
     }
 }
 
-/// What earns an achievement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Goal {
-    /// Complete this many tasks.
-    Tasks(u64),
-    /// Write this many journal entries.
-    Journal(u64),
-    /// Record a journal entry of kind `decision`.
-    Decision,
-    /// Draft this many reports (counted once a day).
-    Reports(u64),
-    /// Be active (earn XP) this many days in a row.
-    Streak(u32),
-    /// Reach this level.
-    Level(u32),
-    /// Wear any item.
-    WearItem,
-    /// Wear a seasonal item in its season.
-    WearInSeason,
-}
-
-/// An achievement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AchievementDef {
-    pub id: &'static str,
-    pub name: &'static str,
-    /// How to earn it, as a short phrase.
-    pub hint: &'static str,
-    pub goal: Goal,
-}
-
-/// Every achievement, in display order.
-pub const ACHIEVEMENTS: &[AchievementDef] = &[
-    AchievementDef {
-        id: "first_task",
-        name: "First task",
-        hint: "complete a task",
-        goal: Goal::Tasks(1),
-    },
-    AchievementDef {
-        id: "ten_tasks",
-        name: "Ten down",
-        hint: "complete 10 tasks",
-        goal: Goal::Tasks(10),
-    },
-    AchievementDef {
-        id: "hundred_tasks",
-        name: "Century",
-        hint: "complete 100 tasks",
-        goal: Goal::Tasks(100),
-    },
-    AchievementDef {
-        id: "first_journal",
-        name: "Dear journal",
-        hint: "write a journal entry",
-        goal: Goal::Journal(1),
-    },
-    AchievementDef {
-        id: "first_decision",
-        name: "Decider",
-        hint: "record a decision in the journal",
-        goal: Goal::Decision,
-    },
-    AchievementDef {
-        id: "first_report",
-        name: "Reporter",
-        hint: "draft a report",
-        goal: Goal::Reports(1),
-    },
-    AchievementDef {
-        id: "streak_3",
-        name: "Three in a row",
-        hint: "get something done 3 days in a row",
-        goal: Goal::Streak(3),
-    },
-    AchievementDef {
-        id: "streak_5",
-        name: "Five in a row",
-        hint: "get something done 5 days in a row",
-        goal: Goal::Streak(5),
-    },
-    AchievementDef {
-        id: "level_5",
-        name: "Level 5",
-        hint: "reach level 5",
-        goal: Goal::Level(5),
-    },
-    AchievementDef {
-        id: "level_10",
-        name: "Level 10",
-        hint: "reach level 10",
-        goal: Goal::Level(10),
-    },
-    AchievementDef {
-        id: "dressed_up",
-        name: "Dressed up",
-        hint: "wear something from the wardrobe",
-        goal: Goal::WearItem,
-    },
-    AchievementDef {
-        id: "in_season",
-        name: "In season",
-        hint: "wear a seasonal item in its season",
-        goal: Goal::WearInSeason,
-    },
-];
-
-/// An achievement by id.
-pub fn achievement(id: &str) -> Option<&'static AchievementDef> {
-    ACHIEVEMENTS.iter().find(|a| a.id == id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::achievement;
     use littleguy_work::jiff::civil::date;
 
     #[test]
@@ -517,16 +437,11 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), CATALOG.len(), "duplicate item id");
-        let mut a: Vec<_> = ACHIEVEMENTS.iter().map(|a| a.id).collect();
-        a.sort_unstable();
-        a.dedup();
-        assert_eq!(a.len(), ACHIEVEMENTS.len(), "duplicate achievement id");
         for i in CATALOG {
             if let Unlock::Achievement(id) = i.unlock {
                 assert!(achievement(id).is_some(), "{} needs {id}", i.id);
             }
         }
-        assert!(ACHIEVEMENTS.len() >= 12);
     }
 
     #[test]

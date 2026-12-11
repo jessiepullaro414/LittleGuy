@@ -162,6 +162,8 @@ struct App {
     compose_buf: Vec<u8>,
     /// Reward lines (XP, level, achievements) not yet shown.
     reward_notes: Vec<String>,
+    /// Tool calls from here on haven't been looked at for XP.
+    calls_since: i64,
     /// Scheduled runs in progress (prompts with the model, scripts on threads).
     active_runs: Vec<ActiveRun>,
     /// Scripts that finished on a worker thread, for the UI thread to record.
@@ -447,6 +449,7 @@ pub fn run() -> Result<(), BoxError> {
         reminders: Default::default(),
         compose_buf: Vec::new(),
         reward_notes: Vec::new(),
+        calls_since: now_ms(),
         active_runs: Vec::new(),
         script_done: Arc::new(Mutex::new(Vec::new())),
         watcher: crate::watch::Watcher::new(sprite, WM_WATCH),
@@ -465,6 +468,7 @@ pub fn run() -> Result<(), BoxError> {
     app.draw();
     app.tray.add();
     app.refresh_season();
+    app.show_level(0);
     app.load_reminders();
     app.jobs_paused = app
         .store
@@ -1035,8 +1039,45 @@ impl App {
         }
     }
 
+    /// Everything typed or clicked in the chat: earn its XP, and answer it.
     fn submit_chat(&mut self, text: &str) -> Submitted {
         let text = text.trim();
+        // Earned first, so `/xp` counts it; celebrated after, so thinking
+        // about the answer doesn't cut that short.
+        let party = self.award_message(text);
+        let mut done = self.answer_chat(text);
+        if let Some(notes) = self.take_reward_notes() {
+            match &mut done {
+                Submitted::Streaming { notes: n } => n.push(notes),
+                Submitted::Reply(s)
+                | Submitted::WithButtons(s, _)
+                | Submitted::Reset { reply: s, .. } => {
+                    s.push_str("\n\n");
+                    s.push_str(&notes);
+                }
+            }
+        }
+        if let Some(input) = party {
+            self.feed(input);
+        }
+        // A command can earn some itself (`/wear`, `/treat`).
+        self.show_level(0);
+        done
+    }
+
+    fn award_message(&mut self, text: &str) -> Option<Input> {
+        let key = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .to_string();
+        self.earn(|store, ws, now, tz| {
+            let e = littleguy_rewards::RewardEvent::Message { key: &key, text };
+            littleguy_rewards::award(store, ws, &e, now, tz)
+        })
+    }
+
+    fn answer_chat(&mut self, text: &str) -> Submitted {
         if text.eq_ignore_ascii_case("/new") {
             return self.new_chat();
         }
@@ -1627,6 +1668,14 @@ impl App {
         if spent.as_secs() < 60 {
             return text;
         }
+        if finished {
+            let (key, minutes) = (now_ms().to_string(), f.minutes);
+            // The party is the focus session's own, below.
+            let _ = self.earn(|store, ws, now, tz| {
+                let e = littleguy_rewards::RewardEvent::Focus { key: &key, minutes };
+                littleguy_rewards::award(store, ws, &e, now, tz)
+            });
+        }
         let entry = self.store.as_ref().map(|st| {
             st.add_journal(
                 &self.workspace.0,
@@ -1642,12 +1691,12 @@ impl App {
                 text.push_str(&format!(" Logged as **J{}**.", e.seq));
                 let id = e.id.clone();
                 self.apply_action(WorkAction::JournalAdded { entry_id: id });
-                if let Some(notes) = self.take_reward_notes() {
-                    text = format!("{text}\n\n{notes}");
-                }
             }
             Some(Err(e)) => tracing::warn!(error = %e, "could not log the focus session"),
             None => {}
+        }
+        if let Some(notes) = self.take_reward_notes() {
+            text = format!("{text}\n\n{notes}");
         }
         if finished {
             use std::hash::{Hash, Hasher};
@@ -1679,11 +1728,14 @@ impl App {
         let folders = &self.cfg.digest.folders;
         let repos = crate::digest::today(folders, &littleguy_work::digest::since_iso(&ctx));
         let set = !folders.is_empty();
-        if save {
+        let reply = if save {
             littleguy_work::digest::save(store, &ctx, &repos, set)
         } else {
             littleguy_work::digest::show(store, &ctx, &repos, set)
-        }
+        };
+        let ids: Vec<String> = repos.into_iter().flat_map(|r| r.ids).collect();
+        self.award_commits(&ids);
+        reply
     }
 
     fn digest_command(&mut self, req: crate::digest::Request) -> Result<String, String> {
@@ -1955,6 +2007,7 @@ impl App {
                     self.rebuild_outfit();
                     self.draw();
                     self.place_chat();
+                    self.show_level(0);
                 }
             }
             WorkAction::JournalAdded { .. } | WorkAction::ReportDrafted => {}
@@ -2128,6 +2181,12 @@ impl App {
         tracing::info!(server = %req.server_id, tool = %req.tool, approve = answer.approve, always = answer.always, "approval answered");
         p.answer(answer.approve);
         if !answer.approve {
+            let party = self.earn(|store, _, now, tz| {
+                littleguy_rewards::unlock(store, "trust_issues", now, tz)
+            });
+            if let Some(input) = party {
+                self.feed(input);
+            }
             return format!("Denied: {tool} won't run.");
         }
         if !answer.always {
@@ -2368,6 +2427,7 @@ impl App {
         match run.action.clone() {
             JobAction::Builtin(b) => {
                 let Some(store) = &self.store else { return };
+                let mut commits = Vec::new();
                 let outcome = if b == littleguy_jobs::Builtin::Digest {
                     let ctx = Ctx {
                         workspace_id: &run.workspace_id,
@@ -2378,17 +2438,20 @@ impl App {
                     let folders = &self.cfg.digest.folders;
                     let since = littleguy_work::digest::since_iso(&ctx);
                     let repos = crate::digest::today(folders, &since);
-                    littleguy_jobs::run_builtin_with(
+                    let outcome = littleguy_jobs::run_builtin_with(
                         store,
                         &run,
                         Timestamp::now(),
                         &repos,
                         !folders.is_empty(),
-                    )
+                    );
+                    commits.extend(repos.into_iter().flat_map(|r| r.ids));
+                    outcome
                 } else {
                     littleguy_jobs::run_builtin(store, &run, Timestamp::now())
                 };
                 self.finish_run(run, outcome);
+                self.award_commits(&commits);
             }
             JobAction::Prompt(_) => self.start_prompt_run(run),
             JobAction::Script(id) => {
@@ -2708,22 +2771,58 @@ impl App {
         notes
     }
 
-    /// XP, levels and achievements for `a`; the lines go to `reward_notes`,
-    /// and the celebration (dance on a level-up) is returned.
+    /// XP, levels and achievements for `a`; see [`Self::earn`].
     fn award(&mut self, a: &WorkAction) -> Option<Input> {
+        self.earn(|store, ws, now, tz| littleguy_rewards::award_action(store, ws, a, now, tz))
+    }
+
+    /// XP for the tool calls (Jira, GitHub, ...) of a chat reply that ended.
+    fn award_calls(&mut self) {
+        let since = std::mem::replace(&mut self.calls_since, now_ms());
+        let party = self
+            .earn(|store, ws, now, tz| littleguy_rewards::award_calls(store, ws, since, now, tz));
+        if let Some(input) = party {
+            self.feed(input);
+        }
+    }
+
+    /// XP for the commits a digest found.
+    fn award_commits(&mut self, ids: &[String]) {
+        let party = self.earn(|store, ws, now, tz| {
+            let e = littleguy_rewards::RewardEvent::Commits { ids };
+            littleguy_rewards::award(store, ws, &e, now, tz)
+        });
+        if let Some(input) = party {
+            self.feed(input);
+        }
+    }
+
+    /// Earns rewards: the lines go to `reward_notes`, the XP to the chat's
+    /// header, and the celebration (dance on a level-up) is returned.
+    fn earn(
+        &mut self,
+        f: impl FnOnce(
+            &Store,
+            &str,
+            Timestamp,
+            &TimeZone,
+        )
+            -> Result<Vec<littleguy_rewards::Reward>, littleguy_rewards::RewardsError>,
+    ) -> Option<Input> {
         let store = self.store.as_ref()?;
-        match littleguy_rewards::award_action(
-            store,
-            &self.workspace.0,
-            a,
-            Timestamp::now(),
-            &self.tz,
-        ) {
+        let before = store.total_xp().unwrap_or(0);
+        match f(store, &self.workspace.0, Timestamp::now(), &self.tz) {
             Ok(rewards) if !rewards.is_empty() => {
-                tracing::info!(count = rewards.len(), "rewards");
-                self.reward_notes
-                    .extend(rewards.iter().map(littleguy_rewards::Reward::message));
+                let gained = store.total_xp().unwrap_or(0).saturating_sub(before);
+                tracing::info!(count = rewards.len(), xp = gained, "rewards");
+                self.reward_notes.extend(
+                    rewards
+                        .iter()
+                        .filter(|r| !r.is_quiet())
+                        .map(littleguy_rewards::Reward::message),
+                );
                 let party = littleguy_rewards::celebration(&rewards);
+                self.show_level(gained);
                 // Something may have been unlocked.
                 self.refresh_wardrobe();
                 party
@@ -2733,6 +2832,18 @@ impl App {
                 tracing::warn!(error = %e, "rewards failed");
                 None
             }
+        }
+    }
+
+    /// The level in the chat's header, and what was `gained` just now.
+    fn show_level(&self, gained: u64) {
+        let Some(store) = &self.store else { return };
+        if let Ok(p) = littleguy_rewards::progress(store) {
+            chat::set_level(crate::ui::bubble::Level {
+                level: p.level,
+                part: p.level_xp as f32 / p.level_span.max(1) as f32,
+                gained,
+            });
         }
     }
 
@@ -2746,7 +2857,10 @@ impl App {
             .map(|n| format!("*{}*", littleguy_work::fmt::md(n)))
             .collect::<Vec<_>>()
             .join("  \n");
-        self.save_message(MessageRole::Note, &md, None);
+        // Nothing to save it in right after `/new`.
+        if self.conversation.is_some() {
+            self.save_message(MessageRole::Note, &md, None);
+        }
         Some(md)
     }
 
@@ -2883,20 +2997,35 @@ impl App {
     fn refresh_season(&mut self) {
         let Some(store) = &self.store else { return };
         let now = Timestamp::now();
-        let news = littleguy_rewards::catch_up(store, now).and_then(|mut new| {
+        let news = littleguy_rewards::catch_up(store, now, &self.tz).and_then(|mut new| {
             new.extend(littleguy_rewards::refresh_season(store, now, &self.tz)?);
             Ok(new)
         });
         match news {
             Ok(rewards) if !rewards.is_empty() => {
                 tracing::info!(count = rewards.len(), quiet = self.quiet, "wardrobe news");
+                use littleguy_rewards::Reward;
+                let count = |f: fn(&Reward) -> bool| rewards.iter().filter(|r| f(r)).count();
                 let text = match rewards.len() {
                     1..=3 => rewards
                         .iter()
                         .map(littleguy_rewards::Reward::message)
                         .collect::<Vec<_>>()
                         .join("\n"),
-                    n => format!("{n} new things in the wardrobe. /wardrobe shows them."),
+                    _ => {
+                        let mut parts = Vec::new();
+                        match count(|r| matches!(r, Reward::Achievement { .. })) {
+                            0 => {}
+                            1 => parts.push("1 new achievement (/achievements)".to_string()),
+                            n => parts.push(format!("{n} new achievements (/achievements)")),
+                        }
+                        match count(|r| matches!(r, Reward::ItemUnlocked { .. })) {
+                            0 => {}
+                            1 => parts.push("1 new thing in the wardrobe (/wardrobe)".into()),
+                            n => parts.push(format!("{n} new things in the wardrobe (/wardrobe)")),
+                        }
+                        format!("{}.", parts.join(" and "))
+                    }
                 };
                 if !self.hushed() {
                     self.tray.notify("Little Guy", &text);
@@ -3040,11 +3169,17 @@ impl App {
             let id = self.save_message(MessageRole::Assistant, &t.reply, None);
             self.push_turn(Role::Assistant, t.reply, id);
         }
+        self.after_tools();
+    }
+
+    /// Follow up on the tools a reply used.
+    fn after_tools(&mut self) {
         let actions =
             std::mem::take(&mut *self.tool_actions.lock().unwrap_or_else(|e| e.into_inner()));
         for a in actions {
             self.apply_action(a);
         }
+        self.award_calls();
     }
 
     /// Take every queued agent event and turn it into panel updates.
@@ -3132,12 +3267,7 @@ impl App {
                         ops.push(UiOp::Reply(msg));
                         self.feed(Input::Error);
                         // A tool may have run before the failure.
-                        let actions = std::mem::take(
-                            &mut *self.tool_actions.lock().unwrap_or_else(|e| e.into_inner()),
-                        );
-                        for a in actions {
-                            self.apply_action(a);
-                        }
+                        self.after_tools();
                     }
                 }
                 AgentEvent::ToolStarted { job, name } if Some(job) == chat_job => {

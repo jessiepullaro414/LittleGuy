@@ -1,0 +1,21 @@
+# Medal on a ribbon.
+id = "medal"
+name = "Medal"
+slot = "waist"
+anchor = "face"
+pivot = [7, -3]
+
+[packs.walrus]
+offset = [0, 3]
+
+[packs.penguin]
+offset = [0, -2]
+
+[packs.fiona]
+offset = [0, -2]
+
+[packs.kirby]
+offset = [0, 1]
+
+[packs.cruiser]
+offset = [0, -3]

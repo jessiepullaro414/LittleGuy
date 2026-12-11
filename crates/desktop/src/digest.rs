@@ -40,8 +40,8 @@ pub fn find_repos(folders: &[PathBuf]) -> (Vec<PathBuf>, Vec<RepoLog>) {
             }
             Err(e) => problems.push(RepoLog {
                 name: f.display().to_string(),
-                commits: Vec::new(),
                 error: Some(e.kind().to_string()),
+                ..Default::default()
             }),
         }
     }
@@ -101,7 +101,8 @@ pub fn today(folders: &[PathBuf], since: &str) -> Vec<RepoLog> {
                 "--all",
                 "--no-merges",
                 "--max-count=50",
-                "--format=%s",
+                // The time it was written stays the same in a rebase.
+                "--format=%at%x09%s",
             ]);
             c.arg(format!("--since={since}"));
             if let Some(a) = &author {
@@ -119,8 +120,8 @@ pub fn today(folders: &[PathBuf], since: &str) -> Vec<RepoLog> {
         let Some(mut ch) = child.take() else {
             out.push(RepoLog {
                 name,
-                commits: Vec::new(),
                 error: Some("git isn't installed or can't start".into()),
+                ..Default::default()
             });
             continue;
         };
@@ -138,15 +139,15 @@ pub fn today(folders: &[PathBuf], since: &str) -> Vec<RepoLog> {
         }
         match ch.wait_with_output() {
             Ok(o) if o.status.success() => {
-                let commits: Vec<String> = String::from_utf8_lossy(&o.stdout)
+                let (ids, commits) = String::from_utf8_lossy(&o.stdout)
                     .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(str::to_string)
-                    .collect();
+                    .filter_map(|l| l.trim().split_once('\t'))
+                    .map(|(at, subject)| (commit_id(&name, at), subject.to_string()))
+                    .unzip();
                 out.push(RepoLog {
                     name,
                     commits,
+                    ids,
                     error: None,
                 });
             }
@@ -162,18 +163,28 @@ pub fn today(folders: &[PathBuf], since: &str) -> Vec<RepoLog> {
                 });
                 out.push(RepoLog {
                     name,
-                    commits: Vec::new(),
                     error,
+                    ..Default::default()
                 });
             }
             Err(e) => out.push(RepoLog {
                 name,
-                commits: Vec::new(),
                 error: Some(e.to_string()),
+                ..Default::default()
             }),
         }
     }
     out
+}
+
+/// A commit's id for its XP: a hash, so the rewards tables hold no names.
+fn commit_id(repo: &str, written: &str) -> String {
+    let h = format!("{repo}\n{written}")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    format!("{h:016x}")
 }
 
 /// What `/digest ...` asked for.
@@ -268,6 +279,8 @@ mod tests {
             logs[0].commits,
             vec!["Hello from the digest test".to_string()]
         );
+        assert_eq!(logs[0].ids.len(), 1);
+        assert_eq!(logs, today(std::slice::from_ref(&root), "midnight"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

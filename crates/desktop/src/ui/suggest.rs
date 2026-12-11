@@ -48,6 +48,7 @@ pub const COMMANDS: &[Command] = &[
     ("/outfit", "save or wear a whole outfit"),
     ("/surprise", "a random outfit"),
     ("/xp", "level and streak"),
+    ("/quests", "today's three quests"),
     ("/achievements", "what's earned"),
     ("/treat", "give a treat"),
     ("/dance", "dance!"),

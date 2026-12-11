@@ -1,0 +1,5 @@
+# Clipboard with a list to tick off.
+id = "clipboard"
+name = "Clipboard"
+slot = "feet"
+pivot = [5, 9]

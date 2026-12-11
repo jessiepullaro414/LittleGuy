@@ -79,9 +79,10 @@ release install puts `packs/` next to `little-guy.exe`.
   character works through with you; `/digest` sums up today's commits, tasks
   and journal; `/clip` asks about, or keeps, what's on the clipboard,
   screenshots included.
-- **Rewards**: finishing tasks and writing the journal earn XP; `/xp`,
-  `/achievements`, `/wardrobe` and `/wear party hat`, and `/treat` when it
-  did a good job. See
+- **Rewards**: every message earns XP, and finishing tasks, opening tickets
+  and merging pull requests earn more. Levels, 75 achievements, three quests
+  a day and a wardrobe to unlock: `/xp`, `/quests`, `/achievements`,
+  `/wardrobe`, and `/treat` when it did a good job. See
   [docs/gamification.md](docs/gamification.md).
 - **Instructions**: put standing instructions in `AGENTS.md` in the data folder
   (Settings, "Edit instructions..." creates one and opens it in Notepad). See

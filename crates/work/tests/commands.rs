@@ -463,12 +463,12 @@ fn digest_lists_commits_tasks_and_journal_and_saves_once() {
         RepoLog {
             name: "tools".into(),
             commits: vec!["Fix the *parser*".into(), "Add tests".into()],
-            error: None,
+            ..Default::default()
         },
         RepoLog {
             name: "broken".into(),
-            commits: vec![],
             error: Some("not a git repository".into()),
+            ..Default::default()
         },
     ];
     let r = digest::show(&s, &ctx, &repos, true);

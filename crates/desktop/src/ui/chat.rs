@@ -10,7 +10,7 @@
 //! WM_NCHITTEST, WM_CTLCOLOREDIT, tail moves) are handled from small
 //! thread-local cells instead.
 //!
-//! Idle cost is zero: no timers. The window is created on first open, and the
+//! Idle cost is zero: no timers (but a single tick after XP is earned). The window is created on first open, and the
 //! render target is released whenever the panel is hidden.
 
 use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
@@ -37,6 +37,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub const PANEL_CLASS: PCWSTR = w!("LittleGuyChat");
 const TAIL_CLASS: PCWSTR = w!("LittleGuyChatTail");
+/// The "+5 XP" in the header goes away.
+const TIMER_GAINED: usize = 1;
+const GAINED_MS: u32 = 4000;
 const WM_APP_SEND: u32 = WM_APP + 1;
 const WM_APP_PAGE: u32 = WM_APP + 2;
 const WM_APP_COPY: u32 = WM_APP + 3;
@@ -166,6 +169,8 @@ thread_local! {
     static CHAT: RefCell<Option<Chat>> = const { RefCell::new(None) };
     /// The next tab character belongs to a Tab that took a command.
     static EAT_TAB: Cell<bool> = const { Cell::new(false) };
+    /// What the header says about XP, kept while the panel is closed.
+    static LEVEL: Cell<Option<bubble::Level>> = const { Cell::new(None) };
     static EDIT_STYLE: Cell<Option<EditStyle>> = const { Cell::new(None) };
     static TAIL: Cell<TailPos> = const { Cell::new(TailPos { hwnd: 0, bottom: true, tip_offset: 0, tip_x: 0, height: 0 }) };
 }
@@ -213,6 +218,28 @@ pub fn hwnd() -> Option<HWND> {
 
 fn hwnd_edit() -> Option<HWND> {
     with_chat(|c| c.edit)
+}
+
+/// The level in the header. What was just earned adds up until it goes away.
+pub fn set_level(mut l: bubble::Level) {
+    if let Some(was) = LEVEL.get() {
+        l.gained += was.gained;
+    }
+    let open = is_open();
+    if !open {
+        l.gained = 0;
+    }
+    if LEVEL.replace(Some(l)) == Some(l) {
+        return;
+    }
+    if open {
+        with_chat(|c| {
+            if l.gained > 0 {
+                unsafe { SetTimer(Some(c.hwnd), TIMER_GAINED, GAINED_MS, None) };
+            }
+            c.invalidate_header();
+        });
+    }
 }
 
 pub fn is_open() -> bool {
@@ -538,7 +565,13 @@ impl Chat {
             sel: self.sel,
             suggest: &self.suggest,
             suggest_sel: self.suggest_sel,
+            level: LEVEL.get(),
         }
+    }
+
+    fn invalidate_header(&self) {
+        let (w, _) = self.size_dip();
+        self.invalidate_dip(&gfx::rect(0.0, 0.0, w, bubble::HEADER_H));
     }
 
     /// Invalidate a DIP rectangle (rounded outwards to pixels).
@@ -1124,6 +1157,13 @@ impl Chat {
         match hit {
             Hit::Close => return Action::Hide,
             Hit::Gear => return Action::OpenSettings,
+            Hit::Level => {
+                if self.streaming.is_some() {
+                    return Action::None;
+                }
+                self.push(true, "/xp");
+                return Action::Submit("/xp".into());
+            }
             Hit::Suggest(i) => {
                 self.take_offer(i);
                 return Action::Focus(self.edit);
@@ -1290,6 +1330,12 @@ impl Chat {
                     }
                     Some((0, Action::None))
                 }
+                WM_TIMER if wp.0 == TIMER_GAINED => {
+                    let _ = KillTimer(Some(hwnd), TIMER_GAINED);
+                    LEVEL.set(LEVEL.get().map(|l| bubble::Level { gained: 0, ..l }));
+                    self.invalidate_header();
+                    Some((0, Action::None))
+                }
                 WM_MOUSELEAVE => {
                     self.tracking = false;
                     if self.thumb_drag.is_none() && self.hover != Hit::None {
@@ -1418,6 +1464,7 @@ impl Chat {
                         | Hit::CodeCopy { .. }
                         | Hit::Button { .. }
                         | Hit::Gear
+                        | Hit::Level
                         | Hit::Close
                         | Hit::Send => IDC_HAND,
                         Hit::Bubble { block: Some(_), .. } => IDC_IBEAM,
@@ -1865,6 +1912,25 @@ mod tests {
             pump();
             assert_eq!(crate::ui::window_text(edit), "");
         };
+        // The level in the header: a click asks for `/xp`, and what was just
+        // earned goes away.
+        assert!(with_chat(|c| c.view().level).unwrap().is_none());
+        LEVEL.set(Some(bubble::Level {
+            level: 3,
+            part: 0.5,
+            gained: 5,
+        }));
+        let asked = with_chat(|c| {
+            let r = bubble::level_rect(&c.view());
+            let hit = bubble::hit_test(&c.view(), r.left + 5.0, (r.top + r.bottom) / 2.0);
+            assert!(hit == Hit::Level && r.right < 300.0, "{hit:?} {}", r.right);
+            c.on_click(hit)
+        });
+        assert!(matches!(asked, Some(Action::Submit(t)) if t == "/xp"));
+        unsafe { SendMessageW(panel, WM_TIMER, Some(WPARAM(TIMER_GAINED)), None) };
+        assert_eq!(LEVEL.get().map(|l| (l.level, l.gained)), Some((3, 0)));
+        set_transcript(&[(true, "from before".into()), (false, "a reply".into())]);
+
         assert_eq!(key(VK_UP), "from before");
         assert_eq!(key(VK_DOWN), "");
         send("first");

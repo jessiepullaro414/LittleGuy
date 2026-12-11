@@ -83,7 +83,7 @@ While it runs, the character works alongside you (its work animation), and
 notifications hold off as in quiet mode, without changing your quiet-mode
 setting. When the time is up it celebrates, and the session goes in the
 journal as a "done" entry ("Focus session, 25 min: write the report"),
-which earns journal XP and shows up in the digest. A session stopped after
+which earns XP and shows up in the digest. A session stopped after
 a minute or more is logged too, marked as stopped early.
 
 ## End-of-day digest: `/digest`

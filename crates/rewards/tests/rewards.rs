@@ -8,10 +8,11 @@ use littleguy_character::{
 };
 use littleguy_rewards::{
     award, award_action, catch_up, celebration, equip, equipped, inventory, level_for, outfit,
-    progress, refresh_season, run_command, run_command_for, unequip, xp_for_level, ItemState,
-    Reward, RewardEvent, XpReason, CATALOG, CHARACTER_SETTING, JOURNAL_DAILY_CAP, TASK_XP,
+    progress, quests, refresh_season, run_command, run_command_for, unequip, xp_for_level,
+    ItemState, Reward, RewardEvent, XpReason, ACHIEVEMENTS, CATALOG, CHARACTER_SETTING,
+    JOURNAL_DAILY_CAP, TASK_XP,
 };
-use littleguy_store::{Store, GENERAL_WORKSPACE};
+use littleguy_store::{Store, XpKind, GENERAL_WORKSPACE};
 use littleguy_work::jiff::civil::{date, Date};
 use littleguy_work::jiff::tz::{self, TimeZone};
 use littleguy_work::jiff::Timestamp;
@@ -54,12 +55,28 @@ fn mine(s: &Store, now: Timestamp, text: &str) -> Reply {
     run_command_for(s, &ctx(&tz, now), "walrus", text).expect("a rewards command")
 }
 
+/// The XP of the work itself, without the quests it happened to finish.
 fn xp_of(r: &[Reward]) -> u32 {
     r.iter()
         .map(|r| match r {
+            Reward::Xp {
+                reason: XpReason::Quest { .. } | XpReason::Sweep,
+                ..
+            } => 0,
             Reward::Xp { amount, .. } => *amount,
             _ => 0,
         })
+        .sum()
+}
+
+/// All XP but that of quests and achievements.
+fn work_xp(s: &Store) -> u64 {
+    use XpKind::{Achievement, Quest, Sweep};
+    s.xp_tally(None)
+        .unwrap()
+        .iter()
+        .filter(|t| ![Achievement, Quest, Sweep].contains(&t.kind))
+        .map(|t| t.xp)
         .sum()
 }
 
@@ -121,7 +138,7 @@ fn a_task_earns_xp_once_even_if_reopened() {
     work(&s, t, "/reopen 1");
     let (_, r) = work(&s, t, "/done 1");
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(progress(&s).unwrap().xp, u64::from(TASK_XP));
+    assert_eq!(work_xp(&s), u64::from(TASK_XP));
     assert_eq!(progress(&s).unwrap().tasks, 1);
 }
 
@@ -143,7 +160,7 @@ fn unverifiable_events_earn_nothing() {
     assert!(award(&s, "other", &e, t, &tz).unwrap().is_empty());
     let e = RewardEvent::JournalAdded { entry_id: "nope" };
     assert!(award(&s, WS, &e, t, &tz).unwrap().is_empty());
-    assert_eq!(progress(&s).unwrap().xp, 10);
+    assert_eq!(work_xp(&s), 10);
 }
 
 #[test]
@@ -227,12 +244,12 @@ fn streaks_give_a_gentle_bonus_and_achievements() {
     let p = progress(&s).unwrap();
     assert_eq!(p.streak_days, 6);
     // A gap ends the streak without taking anything away.
-    let xp = p.xp;
+    let xp = work_xp(&s);
     assert_eq!(p.streak_on(date(2026, 8, 17)), 0);
     work(&s, plain(9), "/task later");
     let (_, r) = work(&s, plain(9), "/done 7");
     assert_eq!(xp_of(&r), TASK_XP);
-    assert_eq!(progress(&s).unwrap().xp, xp + u64::from(TASK_XP));
+    assert_eq!(work_xp(&s), xp + u64::from(TASK_XP));
     assert_eq!(progress(&s).unwrap().streak_days, 1);
 }
 
@@ -249,11 +266,14 @@ fn level_up_dances_and_unlocks_level_items() {
         }
         all.extend(r);
     }
-    // 360 XP: levels 2, 3, 4 and 5.
-    assert_eq!(progress(&s).unwrap().level, 5);
-    assert_eq!(level_ups.len(), 4);
+    // 360 XP is level 5 (and what those tasks earned on the side, more).
+    let p = progress(&s).unwrap();
+    assert!(p.level >= 5, "{p:?}");
+    assert_eq!(p.level, level_for(p.xp));
+    let n = level_ups.len();
+    level_ups.sort_unstable();
     level_ups.dedup();
-    assert_eq!(level_ups.len(), 4, "a distinct event id per level");
+    assert_eq!(level_ups.len(), n, "a distinct event id per level");
     assert!(all.contains(&Reward::LevelUp { level: 2 }));
     assert!(has_item(&all, "beanie"));
     assert!(has_item(&all, "coffee_mug"));
@@ -369,7 +389,7 @@ fn progress_survives_restarts_and_character_switches() {
     let path = dir.join("littleguy.db");
     let utc = TimeZone::UTC;
     let t = plain(0);
-    {
+    let xp = {
         let s = Store::open(&path).unwrap();
         s.set_setting(CHARACTER_SETTING, "walrus").unwrap();
         work(&s, t, "/task a");
@@ -386,10 +406,11 @@ fn progress_survives_restarts_and_character_switches() {
             }]
         );
         run_command(&s, &ctx(&utc, t), "/unwear hat").unwrap();
-    }
+        s.total_xp().unwrap()
+    };
     let s = Store::open(&path).unwrap();
     let p = progress(&s).unwrap();
-    assert_eq!((p.xp, p.level, p.tasks), (10, 1, 1));
+    assert_eq!((p.xp, p.tasks, work_xp(&s)), (xp, 1, 10));
     assert_eq!(equipped(&s, "walrus").unwrap()[0].def.id, "party_hat");
     assert!(equipped(&s, "kerrigan").unwrap().is_empty());
     assert_eq!(s.achievements().unwrap().len(), 2); // first_task, dressed_up
@@ -411,7 +432,7 @@ fn commands_reply_and_ignore_other_text() {
         assert!(run_command(&s, &c, other).is_none(), "{other}");
     }
     let m = mine(&s, t, "/xp").markdown;
-    assert!(m.contains("**Level 1** · 0 XP"), "{m}");
+    assert!(m.contains("**Level 1: Intern** · 0 XP"), "{m}");
     assert!(m.contains("0 / 50 XP to level 2"), "{m}");
     assert!(m.contains("Next unlock: Cowboy hat at level 2"), "{m}");
     assert_eq!(mine(&s, t, "/level").markdown, m);
@@ -463,12 +484,23 @@ fn commands_reply_and_ignore_other_text() {
     assert!(r.actions.is_empty());
 
     let m = mine(&s, t, "/achievements").markdown;
-    assert!(m.contains("(2 of 12)"), "{m}");
-    assert!(m.contains("- **Dressed up**"), "{m}");
+    let all = ACHIEVEMENTS.len();
+    assert!(m.contains(&format!("(2 of {all})")), "{m}");
+    assert!(m.contains("**Style** 2 of 6: Dressed up, In season"), "{m}");
+    assert!(m.contains("- First task: complete a task\n"), "{m}");
+    let m = mine(&s, t, "/achievements style").markdown;
     assert!(
-        m.contains("Still to earn:\n- First task: complete a task"),
+        m.contains("- **Dressed up** (bronze)") && !m.contains("First task"),
         "{m}"
     );
+    assert!(m.contains("own 25 wardrobe items ("), "{m}");
+    // The secret ones stay secret.
+    let m = mine(&s, t, "/achievements all").markdown;
+    assert!(m.contains("- ??? (bronze)") && !m.contains("Friday"), "{m}");
+    let r = mine(&s, t, "/achievements <b>");
+    assert!(r.is_error && !r.markdown.contains("<b>"));
+    let m = mine(&s, t, "/quests").markdown;
+    assert_eq!(m.matches("\n- ").count(), 3, "{m}");
 }
 
 // ---------------------------------------------------------------------------
@@ -634,25 +666,275 @@ fn what_was_earned_before_an_item_was_added_unlocks_it() {
     let utc = TimeZone::UTC;
     let t = plain(0);
     let id = |r: &Reward| match r {
-        Reward::ItemUnlocked { id, .. } => *id,
-        r => panic!("{r:?}"),
+        Reward::ItemUnlocked { id, .. } => Some(*id),
+        _ => None,
     };
-    let first: Vec<_> = catch_up(&s, t).unwrap().iter().map(id).collect();
+    let first: Vec<_> = catch_up(&s, t, &utc)
+        .unwrap()
+        .iter()
+        .filter_map(id)
+        .collect();
     assert_eq!(
         first,
         ["propeller_cap", "bandana", "rubber_duck", "balloon"],
         "everyone's from the start"
     );
-    assert!(catch_up(&s, t).unwrap().is_empty(), "once");
+    assert!(catch_up(&s, t, &utc).unwrap().is_empty(), "once");
     equip(&s, "walrus", "balloon", t, &utc).unwrap();
     // An achievement and a level reached before their items existed.
     s.unlock_achievement("ten_tasks", 1).unwrap();
     s.record_xp("x", littleguy_store::XpKind::Task, 60, "2026-07-01", 1)
         .unwrap();
-    let more: Vec<_> = catch_up(&s, t).unwrap().iter().map(id).collect();
+    let more: Vec<_> = catch_up(&s, t, &utc)
+        .unwrap()
+        .iter()
+        .filter_map(id)
+        .collect();
     assert!(more.contains(&"cowboy_hat"), "{more:?}");
     assert!(more.contains(&"top_hat"), "{more:?}");
     assert!(!more.contains(&"crown"), "{more:?}");
+    // The achievement's XP is given late, once.
+    let xp = s.total_xp().unwrap();
+    assert!(xp >= 60 + 25, "{xp}");
+    assert!(catch_up(&s, t, &utc).unwrap().is_empty());
+    assert_eq!(s.total_xp().unwrap(), xp);
+    // And alone it doesn't make today an active day.
+    assert_eq!(
+        progress(&s).unwrap().last_active_day,
+        Some(date(2026, 7, 1))
+    );
+}
+
+/// Sends a message and returns what it earned.
+fn say(s: &Store, now: Timestamp, key: &str, text: &str) -> Vec<Reward> {
+    let e = RewardEvent::Message { key, text };
+    award(s, WS, &e, now, &TimeZone::UTC).unwrap()
+}
+
+/// A key that is, or isn't, a lucky one.
+fn message_key(n: u64, lucky: bool) -> String {
+    (0..)
+        .map(|i| format!("{n}-{i}"))
+        .find(|k| littleguy_rewards::is_lucky(k) == lucky)
+        .unwrap()
+}
+
+#[test]
+fn every_message_earns_something() {
+    let s = Store::open_in_memory().unwrap();
+    let t = plain(0);
+    let key = |n| message_key(n, false);
+    let msg = |r: &[Reward]| {
+        r.iter().find_map(|r| match r {
+            Reward::Xp {
+                amount,
+                reason: XpReason::Message | XpReason::Lucky,
+            } => Some(*amount),
+            _ => None,
+        })
+    };
+    let r = say(&s, t, &key(0), "hi");
+    assert_eq!(msg(&r), Some(1));
+    assert!(has_achievement(&r, "first_message"));
+    assert!(r.iter().any(|r| matches!(
+        r,
+        Reward::Xp {
+            reason: XpReason::Hello,
+            amount: 5
+        }
+    )));
+    // The same message twice is still one message.
+    assert!(say(&s, t, &key(0), "hi").is_empty());
+    let r = say(&s, t, &key(1), "/xp");
+    assert_eq!(msg(&r), Some(1));
+    assert!(r.iter().all(|r| !matches!(
+        r,
+        Reward::Xp {
+            reason: XpReason::Hello,
+            ..
+        }
+    )));
+    assert!(r[0].is_quiet());
+    for (n, text, want) in [
+        (2, "x".repeat(199), 1),
+        (3, "x".repeat(200), 2),
+        (4, "x".repeat(600), 3),
+        (5, format!("OPS-12 {}", "x".repeat(600)), 4),
+        (6, format!("/ask {}", "x".repeat(600)), 1),
+    ] {
+        assert_eq!(msg(&say(&s, t, &key(n), &text)), Some(want), "{n}");
+    }
+    let r = say(&s, t, &message_key(7, true), "hi");
+    assert_eq!(msg(&r), Some(6));
+    assert!(has_achievement(&r, "lucky") && !r[0].is_quiet());
+    // The ninth is ordinary; the tenth is a combo.
+    let combo = |r: &[Reward]| {
+        r.iter().any(|r| {
+            matches!(
+                r,
+                Reward::Xp {
+                    reason: XpReason::Combo { messages: 10 },
+                    amount: 5
+                }
+            )
+        })
+    };
+    assert!(!combo(&say(&s, t, &key(8), "hi")));
+    assert!(combo(&say(&s, t, &key(9), "hi")));
+    assert_eq!(s.count_xp_events(XpKind::Message).unwrap(), 10);
+}
+
+#[test]
+fn jira_and_github_work_earns_xp_up_to_a_point() {
+    let s = Store::open_in_memory().unwrap();
+    let t = plain(0);
+    let tz = TimeZone::UTC;
+    let call = |id: &str, tool: &str, class: &str| {
+        let e = RewardEvent::ToolCall {
+            id,
+            tool,
+            class,
+            args: "{}",
+        };
+        award(&s, WS, &e, t, &tz).unwrap()
+    };
+    let r = call("1", "create_pull_request", "write");
+    assert_eq!(xp_of(&r), 20);
+    assert!(has_achievement(&r, "first_pr"));
+    assert!(call("1", "create_pull_request", "write").is_empty(), "once");
+    assert_eq!(xp_of(&call("2", "transitionJiraIssue", "write")), 5);
+    assert!(call("3", "delete_repository", "destructive").is_empty());
+    let r = call("4", "pull_request_review_write", "write");
+    assert!(!has_achievement(&r, "full_circle"));
+    let r = call("5", "merge_pull_request", "write");
+    assert!(has_achievement(&r, "full_circle"));
+    // Looking things up can't be farmed, but still counts.
+    let xp: u32 = (0..40)
+        .map(|i| xp_of(&call(&format!("look{i}"), "get_issue", "read")))
+        .sum();
+    assert_eq!(xp, 25);
+    assert_eq!(s.count_xp_events(XpKind::Lookup).unwrap(), 40);
+    assert!(s
+        .achievements()
+        .unwrap()
+        .iter()
+        .any(|a| a.0 == "lookups_25"));
+    // Thursday.
+    assert!(!has_achievement(&r, "friday_merge"));
+    let e = RewardEvent::ToolCall {
+        id: "6",
+        tool: "merge_pull_request",
+        class: "write",
+        args: "{}",
+    };
+    let r = award(&s, WS, &e, plain(1), &tz).unwrap();
+    assert!(has_achievement(&r, "friday_merge"));
+}
+
+#[test]
+fn commits_and_focus_earn_xp() {
+    let s = Store::open_in_memory().unwrap();
+    let tz = TimeZone::UTC;
+    let ids: Vec<String> = (0..12).map(|i| format!("c{i}")).collect();
+    let commits = |ids: &[String], day| {
+        award(&s, WS, &RewardEvent::Commits { ids }, plain(day), &tz).unwrap()
+    };
+    let r = commits(&ids[..2], 0);
+    assert_eq!(r[0].message(), "+10 XP for 2 commits");
+    assert!(commits(&ids[..2], 0).is_empty(), "each once");
+    assert_eq!(xp_of(&commits(&ids, 0)), 40, "ten a day");
+    assert!(commits(&ids, 1).is_empty());
+    assert!(commits(&[], 1).is_empty());
+    let focus = |key, minutes| {
+        let e = RewardEvent::Focus { key, minutes };
+        xp_of(&award(&s, WS, &e, plain(0), &tz).unwrap())
+    };
+    assert_eq!(focus("a", 25), 5);
+    assert_eq!(focus("a", 25), 0);
+    assert_eq!(focus("b", 1), 1);
+    assert_eq!(focus("c", 480), 12);
+}
+
+#[test]
+fn weekends_dont_break_a_streak() {
+    let s = Store::open_in_memory().unwrap();
+    let day = |d: &str| {
+        s.record_xp(d, XpKind::Task, 1, d, 1).unwrap();
+        progress(&s).unwrap()
+    };
+    // Thursday, Friday, Monday.
+    day("2026-09-03");
+    let p = day("2026-09-04");
+    assert_eq!(p.streak_days, 2);
+    for d in [4, 5, 6, 7] {
+        assert_eq!(p.streak_on(date(2026, 9, d)), 2, "{d}");
+    }
+    assert_eq!(p.streak_on(date(2026, 9, 8)), 0);
+    assert_eq!(day("2026-09-07").streak_days, 3);
+    // Worked a Saturday; that still leads to Monday.
+    day("2026-09-08");
+    day("2026-09-09");
+    day("2026-09-10");
+    day("2026-09-11");
+    assert_eq!(day("2026-09-12").streak_days, 8);
+    assert_eq!(day("2026-09-14").streak_days, 9);
+    // Tuesday missed.
+    assert_eq!(day("2026-09-16").streak_days, 1);
+}
+
+#[test]
+fn quests_pay_once_and_a_sweep_pays_more() {
+    let s = Store::open_in_memory().unwrap();
+    let today = plain(0);
+    let d = date(PLAIN.0, PLAIN.1, PLAIN.2);
+    let want = quests(&s, d).unwrap();
+    let mut all = Vec::new();
+    for (n, q) in want.iter().enumerate() {
+        // All but the last step behind the app's back, then a real event.
+        for i in 0..q.def.need.saturating_sub(1) {
+            let k = format!("x{n}-{i}");
+            s.record_xp(&k, q.def.kind, 0, &d.to_string(), 1).unwrap();
+        }
+        let k = format!("last{n}");
+        s.record_xp(&k, q.def.kind, 0, &d.to_string(), 1).unwrap();
+        all.extend(say(&s, today, &message_key(n as u64, false), "hi"));
+    }
+    let done = all
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Reward::Xp {
+                    reason: XpReason::Quest { .. },
+                    amount: 15
+                }
+            )
+        })
+        .count();
+    assert_eq!(done, 3, "{all:?}");
+    assert!(all.iter().any(|r| matches!(
+        r,
+        Reward::Xp {
+            reason: XpReason::Sweep,
+            amount: 25
+        }
+    )));
+    assert!(has_achievement(&all, "first_sweep"));
+    let again = say(&s, today, &message_key(99, false), "hi");
+    assert!(again.iter().all(|r| !matches!(
+        r,
+        Reward::Xp {
+            reason: XpReason::Sweep,
+            ..
+        }
+    )));
+    assert!(
+        mine(&s, today, "/quests")
+            .markdown
+            .matches("**Done:**")
+            .count()
+            == 3
+    );
 }
 
 #[test]
@@ -660,7 +942,7 @@ fn outfits_are_saved_worn_and_forgotten() {
     let s = Store::open_in_memory().unwrap();
     let t = plain(0);
     let utc = TimeZone::UTC;
-    catch_up(&s, t).unwrap();
+    catch_up(&s, t, &utc).unwrap();
     assert!(mine(&s, t, "/outfit").markdown.contains("No outfits saved"));
     assert!(mine(&s, t, "/outfit save party").is_error, "nothing worn");
     mine(&s, t, "/wear propeller cap");
@@ -715,7 +997,7 @@ fn a_surprise_wears_only_what_can_be_worn() {
     let t = plain(0);
     let utc = TimeZone::UTC;
     assert!(mine(&s, t, "/surprise").is_error, "nothing to wear yet");
-    catch_up(&s, t).unwrap();
+    catch_up(&s, t, &utc).unwrap();
     let mut seen = std::collections::BTreeSet::new();
     for seed in 0..40 {
         let d = littleguy_rewards::surprise(&s, "walrus", seed, t, &utc).unwrap();

@@ -1,18 +1,20 @@
 //! Slash commands: `/xp` (or `/level`), `/wardrobe`, `/wear <item>`,
 //! `/unwear <slot|item>`, `/outfit [save|delete] <name>`, `/surprise`,
-//! `/achievements`, `/treat [what]`.
+//! `/achievements [all|tickets|code|...]`, `/quests`, `/treat [what]`.
 
 use std::fmt::Write as _;
 
 use littleguy_character::Slot;
-use littleguy_store::Store;
+use littleguy_store::{Store, XpKind};
 use littleguy_work::fmt::md;
 use littleguy_work::{Action, Ctx, Reply};
 
+use crate::achievements::{earned, Stats};
 use crate::{
-    achievement, delete_outfit, dress, equip, equipped, find_item, find_outfit, find_slot,
-    inventory, local_date, progress, save_outfit, saved_outfits, surprise, unequip, unlock_hint,
-    Dressed, ItemDef, ItemState, Result, Reward, RewardsError, Unlock, ACHIEVEMENTS, CATALOG,
+    delete_outfit, dress, equip, equipped, find_item, find_outfit, find_slot, inventory,
+    local_date, progress, quests, rank, save_outfit, saved_outfits, surprise, unequip, unlock,
+    unlock_hint, AchievementDef, Dressed, Group, ItemDef, ItemState, Result, Reward, RewardsError,
+    Unlock, ACHIEVEMENTS, CATALOG, QUEST_XP, SWEEP_XP,
 };
 
 /// The setting the desktop keeps the current character's pack id in.
@@ -63,6 +65,8 @@ fn command_name(text: &str) -> Option<&str> {
             | "outfits"
             | "surprise"
             | "achievements"
+            | "quest"
+            | "quests"
             | "treat"
     )
     .then_some(name)
@@ -88,8 +92,9 @@ pub fn run_command_for(
             surprise(store, character_id, seed, ctx.now, ctx.tz)
                 .map(|d| dressed(character_id, &d, "Ta-da!"))
         }
-        "treat" => treat(store, character_id, arg),
-        _ => achievements(store),
+        "treat" => treat(store, ctx, character_id, arg),
+        "quest" | "quests" => quest_list(store, ctx),
+        _ => achievements(store, ctx, arg),
     };
     Some(r.unwrap_or_else(|e: RewardsError| err(e.message())))
 }
@@ -105,7 +110,8 @@ fn display_name(character_id: &str) -> String {
 fn xp(store: &Store, ctx: &Ctx<'_>) -> Result<Reply> {
     let p = progress(store)?;
     let today = local_date(ctx.now, ctx.tz);
-    let mut s = format!("**Level {}** · {} XP\n\n", p.level, p.xp);
+    let day = today.to_string();
+    let mut s = format!("**Level {}: {}** · {} XP\n\n", p.level, rank(p.level), p.xp);
     if let Some(tenths) = (p.level_xp * 10).checked_div(p.level_span) {
         let filled = tenths.min(10) as usize;
         let _ = writeln!(
@@ -118,19 +124,24 @@ fn xp(store: &Store, ctx: &Ctx<'_>) -> Result<Reply> {
             p.level + 1
         );
     }
-    let streak = p.streak_on(today);
+    let earned_today: u64 = store.xp_tally(Some(&day))?.iter().map(|t| t.xp).sum();
     let _ = writeln!(
         s,
-        "\nStreak: {} · Tasks: {} · Journal: {} · Reports: {}",
-        match streak {
+        "\nToday: +{earned_today} XP · Streak: {} · Achievements: {} of {}",
+        match p.streak_on(today) {
             0 => "none yet".to_string(),
             1 => "1 day".to_string(),
             n => format!("{n} days"),
         },
-        p.tasks,
-        p.journal_entries,
-        p.reports
+        earned(store)?.len(),
+        ACHIEVEMENTS.len(),
     );
+    s.push_str("\n**Today's quests**\n");
+    s.push_str(&quest_lines(store, ctx)?);
+    let from = sources(store)?;
+    if !from.is_empty() {
+        let _ = writeln!(s, "\nAll your XP: {from}.");
+    }
     if let Some(next) = CATALOG
         .iter()
         .filter_map(|i| match i.unlock {
@@ -141,7 +152,66 @@ fn xp(store: &Store, ctx: &Ctx<'_>) -> Result<Reply> {
     {
         let _ = writeln!(s, "\nNext unlock: {} at level {}.", next.1.name, next.0);
     }
-    Ok(ok(s))
+    let mut reply = ok(s);
+    reply.buttons = vec![littleguy_work::Button {
+        label: "Achievements".into(),
+        command: "/achievements".into(),
+    }];
+    Ok(reply)
+}
+
+/// Where the XP came from, biggest first: "Messages 120, Tasks 90".
+fn sources(store: &Store) -> Result<String> {
+    let mut by: Vec<(&str, u64)> = Vec::new();
+    for t in store.xp_tally(None)? {
+        let name = match t.kind {
+            XpKind::Message | XpKind::Bonus => "messages",
+            XpKind::Task => "tasks",
+            XpKind::Journal => "journal",
+            XpKind::Report => "reports",
+            XpKind::Focus => "focus",
+            XpKind::Streak => "streaks",
+            XpKind::Quest | XpKind::Sweep => "quests",
+            XpKind::Achievement => "achievements",
+            XpKind::Commit
+            | XpKind::PullRequest
+            | XpKind::Merge
+            | XpKind::Review
+            | XpKind::Code => "code",
+            XpKind::Ticket | XpKind::TicketUpdate | XpKind::Comment | XpKind::Page => "tickets",
+            XpKind::Lookup | XpKind::Tool => "tools",
+        };
+        match by.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, xp)) => *xp += t.xp,
+            None => by.push((name, t.xp)),
+        }
+    }
+    by.retain(|(_, xp)| *xp > 0);
+    by.sort_by_key(|(n, xp)| (std::cmp::Reverse(*xp), *n));
+    let parts: Vec<String> = by.iter().map(|(n, xp)| format!("{n} {xp}")).collect();
+    Ok(parts.join(", "))
+}
+
+fn quest_lines(store: &Store, ctx: &Ctx<'_>) -> Result<String> {
+    let mut s = String::from("\n");
+    for q in quests(store, local_date(ctx.now, ctx.tz))? {
+        let _ = if q.done() {
+            writeln!(s, "- **Done:** {}", q.def.what)
+        } else {
+            let (have, need) = (q.have, q.def.need);
+            writeln!(s, "- {} ({have}/{need})", q.def.what)
+        };
+    }
+    Ok(s)
+}
+
+/// `/quests`
+fn quest_list(store: &Store, ctx: &Ctx<'_>) -> Result<Reply> {
+    let lines = quest_lines(store, ctx)?;
+    Ok(ok(format!(
+        "**Today's quests**\n{lines}\n{QUEST_XP} XP each, and {SWEEP_XP} more for all three. \
+         Tomorrow brings new ones."
+    )))
 }
 
 fn wardrobe(store: &Store, ctx: &Ctx<'_>, character_id: &str) -> Result<Reply> {
@@ -353,9 +423,9 @@ pub fn treats_setting(character_id: &str) -> String {
 const MAX_TREAT_CHARS: usize = 40;
 
 /// `/treat [what]`: a reward for a job well done. Counts the treats per
-/// character and asks the app for a celebration. Deliberately no XP: XP
-/// follows the work itself, and a treat is free to give.
-fn treat(store: &Store, character_id: &str, what: &str) -> Result<Reply> {
+/// character and asks the app for a celebration. No XP beyond its message's:
+/// XP follows the work itself, and a treat is free to give.
+fn treat(store: &Store, ctx: &Ctx<'_>, character_id: &str, what: &str) -> Result<Reply> {
     let key = treats_setting(character_id);
     let count = store
         .get_setting(&key)?
@@ -369,10 +439,13 @@ fn treat(store: &Store, character_id: &str, what: &str) -> Result<Reply> {
         1 => "The first treat!".to_string(),
         n => format!("That's treat number {n}."),
     };
-    let mut reply = ok(format!(
-        "*{} {verb} {snack}.* {total}",
-        display_name(character_id)
-    ));
+    let mut said = format!("*{} {verb} {snack}.* {total}", display_name(character_id));
+    if count >= 10 {
+        for r in unlock(store, "spoiled", ctx.now, ctx.tz)? {
+            let _ = write!(said, "\n\n{}", r.message());
+        }
+    }
+    let mut reply = ok(said);
     reply.actions.push(Action::Treat {
         character_id: character_id.to_string(),
         count,
@@ -418,30 +491,74 @@ fn treat_name(what: &str) -> String {
     }
 }
 
-fn achievements(store: &Store) -> Result<Reply> {
-    let got = store.achievements()?;
-    let mut s = format!(
-        "**Achievements** ({} of {})\n\n",
-        got.len(),
-        ACHIEVEMENTS.len()
-    );
-    for (id, _) in &got {
-        if let Some(a) = achievement(id) {
-            let _ = writeln!(s, "- **{}**: {}", a.name, a.hint);
+/// `/achievements`: what's earned and what is nearest, a line or two for
+/// each group; `/achievements tickets` (or `all`) is the full list.
+fn achievements(store: &Store, ctx: &Ctx<'_>, arg: &str) -> Result<Reply> {
+    let got = earned(store)?;
+    let stats = Stats::read(store, &local_date(ctx.now, ctx.tz).to_string())?;
+    let in_group = |g: Group| ACHIEVEMENTS.iter().filter(move |a| a.group == g);
+    let is_got = |a: &AchievementDef| got.contains(a.id);
+
+    let full: Vec<Group> =
+        match arg.to_lowercase().as_str() {
+            "" => Vec::new(),
+            "all" => Group::ALL.to_vec(),
+            other => match Group::find(other) {
+                Some(g) => vec![g],
+                None => return Ok(err(
+                    "Try `/achievements`, `/achievements all`, or one of chat, tasks, tickets, \
+                     code, levels, style or secret."
+                        .into(),
+                )),
+            },
+        };
+    let count = ACHIEVEMENTS.iter().filter(|a| is_got(a)).count();
+    let mut s = format!("**Achievements** ({count} of {})\n", ACHIEVEMENTS.len());
+    for g in full.iter().copied() {
+        let _ = write!(s, "\n**{}**\n\n", g.name());
+        for a in in_group(g) {
+            let tier = a.tier.name();
+            let _ = if is_got(a) {
+                writeln!(s, "- **{}** ({tier}): {}", a.name, a.hint)
+            } else if g == Group::Secret {
+                writeln!(s, "- ??? ({tier})")
+            } else {
+                writeln!(s, "- {} ({tier}): {}", a.name, toward(a, &stats))
+            };
         }
     }
-    let open: Vec<_> = ACHIEVEMENTS
-        .iter()
-        .filter(|a| !got.iter().any(|(id, _)| id == a.id))
-        .collect();
-    if !open.is_empty() {
-        if !got.is_empty() {
+    if full.is_empty() {
+        for g in Group::ALL {
+            let earned: Vec<&str> = in_group(g).filter(|a| is_got(a)).map(|a| a.name).collect();
+            let all = in_group(g).count();
+            let _ = write!(s, "\n**{}** {} of {all}", g.name(), earned.len());
+            if !earned.is_empty() {
+                let _ = write!(s, ": {}", earned.join(", "));
+            }
             s.push('\n');
+            if g == Group::Secret {
+                continue;
+            }
+            // The nearest, by how much of the way is done.
+            let mut open: Vec<&AchievementDef> = in_group(g).filter(|a| !is_got(a)).collect();
+            let part = |a: &AchievementDef| {
+                let (have, need) = stats.toward(a.goal).unwrap_or((0, 1));
+                have.saturating_mul(1000) / need.max(1)
+            };
+            open.sort_by_key(|a| std::cmp::Reverse(part(a)));
+            for a in open.iter().take(2) {
+                let _ = writeln!(s, "- {}: {}", a.name, toward(a, &stats));
+            }
         }
-        s.push_str("Still to earn:\n");
-        for a in open {
-            let _ = writeln!(s, "- {}: {}", a.name, a.hint);
-        }
+        s.push_str("\n`/achievements all` lists every one, `/achievements tickets` just those.");
     }
     Ok(ok(s))
+}
+
+/// How to earn it, and how far along it is: "open 25 tickets (3/25)".
+fn toward(a: &AchievementDef, stats: &Stats) -> String {
+    match stats.toward(a.goal) {
+        Some((have, need)) if need > 1 => format!("{} ({}/{need})", a.hint, have.min(need)),
+        _ => a.hint.to_string(),
+    }
 }

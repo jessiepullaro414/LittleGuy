@@ -1,0 +1,5 @@
+# Rocket, ready to ship.
+id = "rocket"
+name = "Rocket"
+slot = "feet"
+pivot = [6, 12]

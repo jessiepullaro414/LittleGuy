@@ -2,11 +2,13 @@
 
 XP, levels, achievements, the wardrobe, seasonal items and user pack import.
 Code: `crates/rewards` (rules and commands), `crates/store/src/rewards.rs` and
-migration 5 (storage), `crates/character` (item art, compositing, import).
+migrations 5 to 7 (storage), `crates/character` (item art, compositing, import).
 
-The rules follow the plan: XP comes only from meaningful work, every grant is
-deduplicated, nothing is ever taken away, and there is no pressure to come
-back or to chat. A missed day simply ends a streak; it costs nothing.
+The rules: everything you do with Little Guy earns a little (every message
+at least 1 XP), real work earns a lot more, every grant is deduplicated, and
+nothing is ever taken away. A missed day simply ends a streak; it costs
+nothing. XP is only ever worth hats: the model isn't told about it, and
+deleting things never earns any.
 
 ## Progress is global
 
@@ -17,27 +19,76 @@ any other table. What a character *wears* is stored per character pack, since
 an item that suits the walrus may not suit the dog; each character keeps its
 own outfit.
 
-The tables hold no project text: XP rows are keyed by a task or journal entry
-id (random hex) or a date, plus fixed achievement and item ids and pack ids.
+The tables hold no project text: XP rows are keyed by a task, journal entry
+or tool call id (random hex), a time, a date or a hash, plus fixed achievement
+and item ids and pack ids. Totals by kind are kept by a trigger
+(`xp_totals`), so a message costs about a millisecond however long the
+history is.
 
 ## XP
 
 | Source | XP | Rule |
 |---|---|---|
-| Task completed | 10 | Once per task id: reopening and completing again earns nothing. The task must exist in the workspace and be done. |
-| Journal entry | 3 | Each entry once; at most 5 entries a day earn XP (later ones are still counted, for 0 XP). |
+| Message | 1 or more | Everything sent in the chat, commands and buttons included. +1 from 200 characters, +1 more from 600, +1 for mentioning a ticket (`OPS-12`) or linking an issue or pull request. About one in twenty is lucky: +5. |
+| First message of the day | 5 | Once a day. |
+| A busy chat | 5, 10, 15 | At 10, 25 and 50 messages in a day. |
+| Task completed | 10 | Once per task id: reopening and completing again earns nothing. The task must exist in the workspace and be done. +5 if its priority is high. |
+| Journal entry | 3 | Each entry once; at most 5 entries a day earn XP. |
 | Report drafted | 5 | Once a day (`/report`, or the model's report tool). |
+| Focus session finished | 1 per 5 minutes | At most 12. One that was stopped earns only its journal entry. |
+| Commit | 5 | Each once, when `/digest` (or the digest job) sees it; at most 10 a day. |
+| Daily quest | 15 | Three a day, and 25 more for all three. |
+| Achievement | 10, 25, 50 or 100 | Bronze, silver, gold or platinum, once. |
 | Daily streak | 2 per day of the streak, at most 10 | Once a day, on the first XP of a day that continues a streak of 2 or more days. |
 
+And for what is done through connected tools (Jira, GitHub, GitLab,
+Confluence, ...):
+
+| Tool call | XP | Earning per day |
+|---|---|---|
+| Pull request opened, or merged | 20 | 5 each |
+| Review | 15 | 8 |
+| Wiki page written | 10 | 5 |
+| Ticket or issue opened | 8 | 10 |
+| Branch, file or push | 6 | 10 |
+| Ticket moved, edited or assigned | 5 | 15 |
+| Comment | 4 | 15 |
+| Any other write | 2 | 20 |
+| Looking something up | 1 | 25 |
+| Anything destructive | 0 | |
+
+Past a daily number things still count (for achievements and quests), for 0
+XP. The source is the tool audit (`mcp_calls`): after a chat reply ends, each
+call that ran and succeeded is awarded once. What it was is worked out from
+the tool's name (`crates/rewards/src/tools.rs`), since every server names
+things its own way. Approval works exactly as before and doesn't look at any
+of this.
+
+A plain message's point and a look-up's show only in the chat's header
+(below); the rest gets a line under the reply.
+
 A day is the user's local date (the app's time zone). A streak is the number
-of consecutive days with any XP; it ends quietly after a day without.
+of days in a row with any XP but an achievement's; a weekend off doesn't
+break it. It ends quietly after a working day without.
+
+### The chat's header
+
+After the title: the level, a bar that fills towards the next, and "+5 XP"
+for four seconds after something is earned. A click is `/xp`.
+
+### Quests
+
+`crates/rewards/src/quests.rs`: three a day, drawn from the date, so every
+run of the app agrees without storing anything. At most two are about tools
+or commits, and only of kinds already done on an earlier day, so nobody is
+asked to review a pull request without a code host. Tomorrow brings others.
 
 ### Levels
 
 Level 2 needs 50 XP; each further level asks 25 XP more than the one before
 (50, 75, 100, ...). Total XP for level L is `50(L-1) + 25(L-1)(L-2)/2`:
-level 3 at 125, 5 at 350, 10 at 1350. Ten completed tasks a day reach level
-5 in about four days and level 10 in about two weeks. Levels stop at 99.
+level 3 at 125, 5 at 350, 10 at 1350, 20 at 5225. Levels stop at 99. Each has
+a rank, from Intern to Office legend (`rank()`).
 
 A level-up returns `Reward::LevelUp`; `celebration()` turns it into
 `Input::Dance` (an achievement or new item into `Input::Celebrate`), with an
@@ -45,24 +96,21 @@ event id that is stable per level, so the behaviour engine never repeats it.
 
 ## Achievements
 
-| Id | Name | How |
-|---|---|---|
-| `first_task` | First task | complete a task (unlocks the party hat) |
-| `ten_tasks` | Ten down | complete 10 tasks (unlocks the top hat) |
-| `hundred_tasks` | Century | complete 100 tasks (unlocks the halo) |
-| `first_journal` | Dear journal | write a journal entry (unlocks the cupcake) |
-| `first_decision` | Decider | record a journal entry of kind `decision` (unlocks the round glasses) |
-| `first_report` | Reporter | draft a report (unlocks the bow tie) |
-| `streak_3` | Three in a row | 3-day streak (unlocks the chef hat) |
-| `streak_5` | Five in a row | 5-day streak (unlocks the cozy scarf) |
-| `level_5` | Level 5 | reach level 5 |
-| `level_10` | Level 10 | reach level 10 (unlocks the trophy) |
-| `dressed_up` | Dressed up | wear any item (unlocks the cool shades) |
-| `in_season` | In season | wear a seasonal item in its season |
+75 of them, in `crates/rewards/src/achievements.rs`: chat, tasks and focus,
+tickets, code, levels and streaks, style, and a few secret ones that
+`/achievements` shows only as "???". Most are counts over the XP events, so
+adding one is adding a line. One added to the app later is given at the next
+start to anyone who has already earned it, XP included.
+
+Some unlock a wardrobe item: the party hat (first task), top hat (10 tasks),
+halo (100), cupcake (first journal entry), round glasses (first decision),
+bow tie (first report), chef hat (3-day streak), cozy scarf (5-day streak),
+trophy (level 10), cool shades (wear anything), clipboard (first ticket),
+magnifying glass (first review), medal (first merge) and rocket (10 merges).
 
 ## Wardrobe
 
-54 items in six slots: head, face, neck (`waist`), body, feet (props that
+60 items in six slots: head, face, neck (`waist`), body, feet (props that
 stand in front) and back (behind the character).
 
 | Unlocked by | Items |
@@ -77,7 +125,9 @@ stand in front) and back (behind the character).
 | Level 8 | Tuxedo, jetpack, bag of swag |
 | Level 9 | Crown |
 | Level 10 | Angel wings |
-| An achievement | Party hat, round glasses, bow tie, cozy scarf, cupcake, chef hat, top hat, trophy, halo, cool shades (see above for which) |
+| Level 12 | Graduation cap |
+| Level 20 | Dragon wings |
+| An achievement | Party hat, round glasses, bow tie, cozy scarf, cupcake, chef hat, top hat, trophy, halo, cool shades, clipboard, magnifying glass, medal, rocket (see above for which) |
 | A season | See below |
 
 One item per slot per character. Level and achievement items are unlocked
@@ -118,7 +168,9 @@ log in during a season.
 Handled by `littleguy_rewards::run_command` (call it before
 `littleguy_work::run_command`, which answers unknown commands with an error):
 
-- `/xp` or `/level`: level, XP bar, streak and counts, next level unlock.
+- `/xp` or `/level`: level and rank, XP bar, today's XP, streak, quests, where
+  the XP came from, next level unlock.
+- `/quests`: today's three.
 - `/wardrobe`: opens the wardrobe window (below). `/wardrobe list` answers in
   words: what the current character wears, owned items by slot, in-season
   items, and what is still to find with how.
@@ -129,12 +181,14 @@ Handled by `littleguy_rewards::run_command` (call it before
   is wearing, `/outfit <name>` puts it on (any character), `/outfit delete
   <name>` forgets it.
 - `/surprise`: a random outfit from what is unlocked.
-- `/achievements`: earned and still to earn.
+- `/achievements`: earned, and the nearest of each group. `/achievements all`
+  lists every one with progress; `/achievements tickets` (or `jira`, `code`,
+  `github`, `chat`, `tasks`, `levels`, `style`, `secret`) just those.
 - `/treat [what]`: a treat for a job well done (`/treat`, `/treat a biscuit`).
   The character celebrates and thanks you in its own words (the pack's
   `treat` personality line), and the reply counts its treats (kept per
-  character in the `treats.<pack id>` setting). Treats earn no XP: XP follows
-  the work itself, and a treat is free to give.
+  character in the `treats.<pack id>` setting). A treat earns no more than any message: XP
+  follows the work itself, and a treat is free to give.
 
 `/wear` and `/unwear` return `Action::WardrobeChanged { character_id }`;
 `/treat` returns `Action::Treat { character_id, count }`, which the app turns

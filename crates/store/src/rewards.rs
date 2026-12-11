@@ -18,9 +18,68 @@ pub enum XpKind {
     Report,
     /// A daily streak bonus.
     Streak,
+    /// A message in the chat.
+    Message,
+    /// A small extra: the first message of a day, a busy chat.
+    Bonus,
+    /// A finished focus session.
+    Focus,
+    /// A daily quest.
+    Quest,
+    /// All of a day's quests.
+    Sweep,
+    /// An achievement.
+    Achievement,
+    /// A git commit.
+    Commit,
+    /// A pull request opened.
+    PullRequest,
+    /// A pull request merged.
+    Merge,
+    /// A code review.
+    Review,
+    /// A branch, file or release changed on a code host.
+    Code,
+    /// A ticket or issue opened.
+    Ticket,
+    /// A ticket moved, edited or assigned.
+    TicketUpdate,
+    /// A comment on a ticket or pull request.
+    Comment,
+    /// A wiki page written.
+    Page,
+    /// Something looked up with a connected tool.
+    Lookup,
+    /// Anything else done with a connected tool.
+    Tool,
 }
 
 impl XpKind {
+    /// Every kind.
+    pub const ALL: [XpKind; 21] = [
+        XpKind::Task,
+        XpKind::Journal,
+        XpKind::Report,
+        XpKind::Streak,
+        XpKind::Message,
+        XpKind::Bonus,
+        XpKind::Focus,
+        XpKind::Quest,
+        XpKind::Sweep,
+        XpKind::Achievement,
+        XpKind::Commit,
+        XpKind::PullRequest,
+        XpKind::Merge,
+        XpKind::Review,
+        XpKind::Code,
+        XpKind::Ticket,
+        XpKind::TicketUpdate,
+        XpKind::Comment,
+        XpKind::Page,
+        XpKind::Lookup,
+        XpKind::Tool,
+    ];
+
     /// Stored name.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -28,8 +87,46 @@ impl XpKind {
             XpKind::Journal => "journal",
             XpKind::Report => "report",
             XpKind::Streak => "streak",
+            XpKind::Message => "message",
+            XpKind::Bonus => "bonus",
+            XpKind::Focus => "focus",
+            XpKind::Quest => "quest",
+            XpKind::Sweep => "sweep",
+            XpKind::Achievement => "achievement",
+            XpKind::Commit => "commit",
+            XpKind::PullRequest => "pull_request",
+            XpKind::Merge => "merge",
+            XpKind::Review => "review",
+            XpKind::Code => "code",
+            XpKind::Ticket => "ticket",
+            XpKind::TicketUpdate => "ticket_update",
+            XpKind::Comment => "comment",
+            XpKind::Page => "page",
+            XpKind::Lookup => "lookup",
+            XpKind::Tool => "tool",
         }
     }
+}
+
+/// How often a kind of XP was earned, and how much.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct XpTally {
+    pub kind: XpKind,
+    pub count: u64,
+    pub xp: u64,
+}
+
+/// A remote tool call that ran and succeeded, from the audit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoneCall {
+    /// The tool call's id.
+    pub id: String,
+    /// The server's own name for the tool.
+    pub tool: String,
+    /// `read`, `write`, `destructive` or `unknown`.
+    pub class: String,
+    /// The arguments, secrets removed, as JSON.
+    pub args: String,
 }
 
 /// An owned wardrobe item.
@@ -104,7 +201,7 @@ impl Store {
     pub fn total_xp(&self) -> Result<u64> {
         let v: i64 =
             self.conn()
-                .query_row("SELECT coalesce(sum(xp), 0) FROM xp_events", [], |r| {
+                .query_row("SELECT coalesce(sum(xp), 0) FROM xp_totals", [], |r| {
                     r.get(0)
                 })?;
         Ok(u64::try_from(v).unwrap_or(0))
@@ -113,7 +210,7 @@ impl Store {
     /// Number of XP grants of a kind (including zero-XP ones over a cap).
     pub fn count_xp_events(&self, kind: XpKind) -> Result<u64> {
         Ok(self.conn().query_row(
-            "SELECT count(*) FROM xp_events WHERE kind = ?1",
+            "SELECT coalesce(sum(count), 0) FROM xp_totals WHERE kind = ?1",
             [kind.as_str()],
             |r| r.get(0),
         )?)
@@ -128,11 +225,82 @@ impl Store {
         )?)
     }
 
-    /// Distinct days with any XP grant, newest first, at most `limit`.
-    pub fn xp_days(&self, limit: u32) -> Result<Vec<String>> {
-        let mut stmt = self
+    /// XP and counts by kind (kinds never earned are left out): over all
+    /// time, or on one local day.
+    pub fn xp_tally(&self, day: Option<&str>) -> Result<Vec<XpTally>> {
+        let mut stmt = self.conn().prepare(match day {
+            Some(_) => {
+                "SELECT kind, count(*), sum(xp) FROM xp_events
+                 WHERE day = ?1 GROUP BY kind"
+            }
+            None => "SELECT kind, count, xp FROM xp_totals",
+        })?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(day), |r| {
+                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get::<_, i64>(2)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(kind, count, xp)| {
+                Some(XpTally {
+                    kind: XpKind::ALL.into_iter().find(|k| k.as_str() == kind)?,
+                    count,
+                    xp: u64::try_from(xp).unwrap_or(0),
+                })
+            })
+            .collect())
+    }
+
+    /// Whether `kind` was ever earned before `day`.
+    pub fn has_xp_before(&self, kind: XpKind, day: &str) -> Result<bool> {
+        Ok(self
             .conn()
-            .prepare("SELECT DISTINCT day FROM xp_events ORDER BY day DESC LIMIT ?1")?;
+            .query_row(
+                "SELECT 1 FROM xp_events WHERE kind = ?1 AND day < ?2 LIMIT 1",
+                params![kind.as_str(), day],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// Remote tool calls that ran and succeeded since `since_ms`, in every
+    /// workspace, oldest first.
+    pub fn done_calls_since(&self, since_ms: i64) -> Result<Vec<DoneCall>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT t.id, m.tool, coalesce(m.class, 'unknown'), t.args
+             FROM mcp_calls m JOIN tool_calls t ON t.id = m.tool_call_id
+             WHERE m.executed = 1 AND m.is_error = 0 AND t.created_ms >= ?1
+             ORDER BY t.created_ms, t.rowid LIMIT 200",
+        )?;
+        let rows = stmt
+            .query_map([since_ms], |r| {
+                Ok(DoneCall {
+                    id: r.get(0)?,
+                    tool: r.get(1)?,
+                    class: r.get(2)?,
+                    args: r.get(3)?,
+                })
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Distinct days something was done on (an achievement's own XP, which
+    /// can come at start-up, doesn't count), newest first, at most `limit`.
+    pub fn xp_days(&self, limit: u32) -> Result<Vec<String>> {
+        // One step of the index for each day, not each event.
+        let mut stmt = self.conn().prepare(
+            "WITH RECURSIVE days(day) AS (
+                 SELECT max(day) FROM xp_events WHERE kind <> 'achievement'
+                 UNION ALL
+                 SELECT (SELECT max(e.day) FROM xp_events e
+                         WHERE e.day < days.day AND e.kind <> 'achievement')
+                 FROM days WHERE days.day IS NOT NULL
+             )
+             SELECT day FROM days WHERE day IS NOT NULL LIMIT ?1",
+        )?;
         let days = stmt
             .query_map([limit], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
@@ -382,6 +550,51 @@ mod tests {
         // Still tied to the inventory.
         assert!(s.equip_item("walrus", "face", "nope", 8).is_err());
         assert_eq!(s.equipped_items("walrus").unwrap().len(), 3);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn xp_survives_the_new_kinds() {
+        let dir = std::env::temp_dir().join(format!("lg-kinds-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("t.db");
+        let day = "2026-12-10";
+        {
+            let s = Store::open_with_migrations(&path, &crate::MIGRATIONS[..6]).unwrap();
+            s.record_xp("task:a", XpKind::Task, 10, "2026-12-09", 1)
+                .unwrap();
+            assert!(s.record_xp("m", XpKind::Message, 1, day, 1).is_err());
+        }
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.total_xp().unwrap(), 10);
+        for k in XpKind::ALL {
+            assert!(s.record_xp(k.as_str(), k, 2, day, 1).unwrap(), "{k:?}");
+        }
+        assert!(!s.record_xp("task:a", XpKind::Task, 10, day, 1).unwrap());
+        let all = s.xp_tally(None).unwrap();
+        assert_eq!(all.len(), XpKind::ALL.len());
+        let task = |t: &[crate::XpTally]| {
+            let t = t.iter().find(|t| t.kind == XpKind::Task).unwrap();
+            (t.count, t.xp)
+        };
+        assert_eq!(task(&all), (2, 12));
+        assert_eq!(task(&s.xp_tally(Some(day)).unwrap()), (1, 2));
+        assert!(s.xp_tally(Some("2026-12-08")).unwrap().is_empty());
+        assert!(s.has_xp_before(XpKind::Task, day).unwrap());
+        assert!(!s.has_xp_before(XpKind::Ticket, day).unwrap());
+        // The running totals match, the old events included.
+        assert_eq!(s.total_xp().unwrap(), 10 + 2 * XpKind::ALL.len() as u64);
+        assert_eq!(s.count_xp_events(XpKind::Task).unwrap(), 2);
+        // Still append-only.
+        assert!(s.conn().execute("DELETE FROM xp_events", []).is_err());
+        let e = s.conn().execute("UPDATE xp_events SET xp = 99", []);
+        assert!(e.is_err());
+        // An achievement alone doesn't make a day an active one.
+        s.record_xp("late", XpKind::Achievement, 5, "2026-12-20", 1)
+            .unwrap();
+        assert_eq!(s.xp_days(1).unwrap(), vec![day]);
+        assert_eq!(s.xp_days(9).unwrap(), vec![day, "2026-12-09"]);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
     }

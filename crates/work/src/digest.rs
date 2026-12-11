@@ -21,6 +21,8 @@ pub struct RepoLog {
     pub name: String,
     /// Commit subjects, newest first.
     pub commits: Vec<String>,
+    /// An id for each commit that outlives a rebase, to count each once.
+    pub ids: Vec<String>,
     /// Why it could not be read (git missing, not a repository, ...).
     pub error: Option<String>,
 }

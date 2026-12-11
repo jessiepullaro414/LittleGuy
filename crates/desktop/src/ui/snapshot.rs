@@ -353,6 +353,11 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &
                 sel: None,
                 suggest: &offered,
                 suggest_sel: Some(0),
+                level: Some(bubble::Level {
+                    level: 12,
+                    part: 0.62,
+                    gained: 5,
+                }),
             };
             bubble::paint(&c.rt, g, &res, &view);
             c.rt.SetTransform(&Matrix3x2::identity());

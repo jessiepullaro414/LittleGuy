@@ -517,6 +517,8 @@ pub enum Hit {
     None,
     Gear,
     Close,
+    /// The level in the header.
+    Level,
     Send,
     /// A command offered above the input.
     Suggest(usize),
@@ -586,6 +588,69 @@ pub struct View<'a> {
     /// The commands offered above the input, and the one picked out.
     pub suggest: &'a [super::suggest::Command],
     pub suggest_sel: Option<usize>,
+    pub level: Option<Level>,
+}
+
+/// The user's level, shown after the title.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Level {
+    pub level: u32,
+    /// How far to the next one, 0 to 1.
+    pub part: f32,
+    /// XP earned a moment ago, shown for a little while.
+    pub gained: u64,
+}
+
+/// The level's width, and its bar's.
+const LEVEL_W: f32 = 132.0;
+const LEVEL_BAR_W: f32 = 54.0;
+
+/// Where the level goes, and what was just earned to the right of it.
+pub fn level_rect(v: &View) -> D2D_RECT_F {
+    let mut m = DWRITE_TEXT_METRICS::default();
+    let _ = unsafe { v.labels.title.GetMetrics(&mut m) };
+    let l = 18.0 + m.width + 12.0;
+    let cy = HEADER_H / 2.0;
+    rect(l, cy - 12.0, l + LEVEL_W, cy + 12.0)
+}
+
+fn draw_level(rt: &ID2D1RenderTarget, g: &Gfx, b: &ID2D1SolidColorBrush, v: &View, l: &Level) {
+    let t = v.theme;
+    let rc = level_rect(v);
+    let cy = (rc.top + rc.bottom) / 2.0;
+    let hot = v.hover == Hit::Level;
+    let set = |c: u32| unsafe { b.SetColor(&col(c, 1.0)) };
+    // Text with its middle on the header's.
+    let text = |s: &str, x: f32, w: f32| {
+        if let Ok(lay) = g.layout(s, &g.small, w) {
+            let mut m = DWRITE_TEXT_METRICS::default();
+            unsafe {
+                let _ = lay.GetMetrics(&mut m);
+                let at = Vector2 {
+                    x,
+                    y: cy - m.height / 2.0,
+                };
+                rt.DrawTextLayout(at, &lay, b, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            }
+        }
+    };
+    set(if hot { t.hover } else { t.asst_bg });
+    unsafe { rt.FillRoundedRectangle(&rrect(rc, 12.0), b) };
+    set(if hot { t.text } else { t.text2 });
+    text(&format!("Level {}", l.level), rc.left + 11.0, 60.0);
+    let x = rc.right - 11.0 - LEVEL_BAR_W;
+    let bar = |w: f32| rrect(rect(x, cy - 2.5, x + w, cy + 2.5), 2.5);
+    unsafe {
+        set(t.border);
+        rt.FillRoundedRectangle(&bar(LEVEL_BAR_W), b);
+        // At least a dot, so a new level doesn't look broken.
+        set(t.accent);
+        rt.FillRoundedRectangle(&bar((LEVEL_BAR_W * l.part).clamp(5.0, LEVEL_BAR_W)), b);
+    }
+    if l.gained > 0 {
+        set(t.link);
+        text(&format!("+{} XP", l.gained), rc.right + 10.0, 80.0);
+    }
 }
 
 /// The box of offered commands, and each one's row in it.
@@ -715,6 +780,9 @@ pub fn paint(rt: &ID2D1RenderTarget, g: &Gfx, r: &Res, v: &View) {
                 b,
                 D2D1_DRAW_TEXT_OPTIONS_NONE,
             );
+            if let Some(l) = &v.level {
+                draw_level(rt, g, b, v, l);
+            }
             for (hit, rc, glyph) in [
                 (Hit::Gear, geo.gear, ICON_GEAR),
                 (Hit::Close, geo.close, ICON_CLOSE),
@@ -1082,6 +1150,9 @@ pub fn hit_test(v: &View, x: f32, y: f32) -> Hit {
     }
     if contains(&geo.close, x, y) {
         return Hit::Close;
+    }
+    if v.level.is_some() && contains(&level_rect(v), x, y) {
+        return Hit::Level;
     }
     if contains(&geo.send, x, y) {
         return Hit::Send;
