@@ -34,10 +34,10 @@ pub use approval::{
 pub use auth::vault::{CredentialManager, MemoryVault, SecretVault};
 pub use auth::{oauth_credential_base, AuthStatus, SignIn};
 pub use error::McpError;
-pub use executor::{AuditSink, McpExecutor, StoreAudit};
+pub use executor::{ask, Ask, AuditSink, McpExecutor, StoreAudit};
 pub use hub::{HubOptions, McpHub, RemoteTool, ServerStatus, SignInEvent, TestReport};
 pub use policy::{PolicyDecision, ToolClass};
-pub use result::DEFAULT_MAX_RESULT_BYTES;
+pub use result::{untrusted, DEFAULT_MAX_RESULT_BYTES};
 pub use util::{canonical_json, redact_json, redact_line, sha256_hex};
 
 /// Re-exported so the app's gate implementation needs no extra dependency.

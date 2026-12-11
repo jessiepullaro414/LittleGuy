@@ -31,3 +31,11 @@ transport = "streamable_http"
 url = "https://YOUR-APPROVED-MCP-ENDPOINT"
 enabled = false
 credential_ref = "LittleGuy/jira"
+
+# What the model can reach (docs/reach.md). Both are on, and ask first, unless
+# turned off here or with /reach.
+# [reach]
+# web = true
+# files = true
+# sites = ["github.com"]      # pages that open without asking
+# folders = ['C:\work']       # files that are read without asking

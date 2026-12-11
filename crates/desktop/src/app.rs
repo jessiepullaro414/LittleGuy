@@ -11,6 +11,7 @@ use crate::effects::{Effects, Picture};
 use crate::geometry::{self, Corner, Rect};
 use crate::local_tools::LocalTools;
 use crate::monitor;
+use crate::reach_tools::{self, ReachTools};
 use crate::surface::Surface;
 use crate::tray::{self, MenuState, Tray};
 use crate::ui::{chat, pops, settings, tail, wardrobe};
@@ -204,6 +205,10 @@ struct App {
     script_done: Arc<Mutex<Vec<ScriptDone>>>,
     /// `/watch`: programs and log files being watched.
     watcher: crate::watch::Watcher,
+    /// Watches the model's tools asked for.
+    watch_asks: Arc<Mutex<Vec<crate::watch::Request>>>,
+    /// What the tools of a reply may reach without asking.
+    reach: Arc<Mutex<littleguy_core::config::ReachSection>>,
     /// `/focus`: the session in progress.
     focus: Option<crate::focus::Session>,
     /// Tray "Pause jobs": nothing scheduled starts while set.
@@ -528,6 +533,8 @@ pub fn run() -> Result<(), BoxError> {
         active_runs: Vec::new(),
         script_done: Arc::new(Mutex::new(Vec::new())),
         watcher: crate::watch::Watcher::new(sprite, WM_WATCH),
+        watch_asks: Default::default(),
+        reach: Default::default(),
         focus: None,
         jobs_paused: false,
         job_notes: Vec::new(),
@@ -1339,7 +1346,7 @@ impl App {
                     None
                 }
             };
-            self.with_mcp_tools(local, conversation.as_deref())
+            self.chat_tools(local, conversation.as_deref())
         } else {
             None
         };
@@ -1537,8 +1544,11 @@ impl App {
         }
         let result: Result<String, String> = match name.as_str() {
             "watch" | "watches" => {
-                crate::watch::parse(rest, &|p| p.is_file()).and_then(|r| self.watcher.handle(r))
+                crate::watch::parse(rest, &|p| p.is_file()).and_then(|r| self.start_watch(r))
             }
+            "get" => crate::reach::parse_get(rest)
+                .and_then(|d| self.start_watch(crate::watch::Request::Get(d))),
+            "reach" => self.reach_command(rest),
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
@@ -1710,10 +1720,77 @@ impl App {
         Submitted::Reply(reply)
     }
 
-    /// Watches that ended: say so in the chat and the tray, and the
+    /// Start a watch or a download (or list them, or stop one).
+    fn start_watch(&mut self, mut r: crate::watch::Request) -> Result<String, String> {
+        use crate::watch::Request;
+        if matches!(r, Request::Run(_) | Request::Get(_)) && !self.cfg.reach.web {
+            return Err("Web access is off. `/reach web on` turns it on.".into());
+        }
+        if let Request::Run(w) = &mut r {
+            // The last one, when none is named.
+            match &w.repo {
+                Some(repo) => {
+                    let name = repo.as_str().to_string();
+                    self.save_setting("gh_repo", &name);
+                }
+                None => {
+                    w.repo = self
+                        .store
+                        .as_ref()
+                        .and_then(|s| s.get_setting("gh_repo").ok().flatten())
+                        .and_then(|s| littleguy_reach::github::Repo::parse(&s));
+                }
+            }
+        }
+        self.watcher.handle(r)
+    }
+
+    /// `/reach`
+    fn reach_command(&mut self, rest: &str) -> Result<String, String> {
+        use crate::reach::Request;
+        let said = match crate::reach::parse(rest, &self.paths.root)? {
+            Request::Show => return Ok(crate::reach::show(&self.cfg.reach)),
+            Request::Web(on) => {
+                self.edit_config(|c| c.reach.web = on)?;
+                format!("Web access is {}.", if on { "on" } else { "off" })
+            }
+            Request::Files(on) => {
+                self.edit_config(|c| c.reach.files = on)?;
+                format!("File access is {}.", if on { "on" } else { "off" })
+            }
+            Request::Allow(p) => {
+                self.edit_config(|c| crate::reach::allow(&mut c.reach, &p))?;
+                "Allowed.".into()
+            }
+            Request::Forget(text) => {
+                if !crate::reach::forget(&mut self.cfg.reach.clone(), &text) {
+                    return Err("That isn't allowed now. `/reach` lists what is.".into());
+                }
+                self.edit_config(|c| {
+                    crate::reach::forget(&mut c.reach, &text);
+                })?;
+                "Forgotten: I'll ask again.".into()
+            }
+        };
+        self.sync_reach();
+        Ok(format!("{said}\n\n{}", crate::reach::show(&self.cfg.reach)))
+    }
+
+    /// The tools see what is allowed now.
+    fn sync_reach(&self) {
+        *self.reach.lock().unwrap_or_else(|e| e.into_inner()) = self.cfg.reach.clone();
+    }
+
+    /// Watches that ended (or that a tool asked for): say so in the chat and the tray, and the
     /// character looks up (or shows the error face).
     fn on_watch_done(&mut self) {
         let ws = self.workspace.0.clone();
+        let asked = std::mem::take(&mut *self.watch_asks.lock().unwrap_or_else(|e| e.into_inner()));
+        for r in asked {
+            if let Err(e) = self.start_watch(r) {
+                self.job_note(&ws, &e);
+            }
+        }
         for d in self.watcher.take_done() {
             tracing::info!(watch = d.n, ok = d.ok, "watch ended");
             let mut text = format!("**Watch {}** {}", d.n, d.summary);
@@ -2295,20 +2372,22 @@ impl App {
         self.warm_mcp();
     }
 
-    /// The chat's tools: Little Guy's own, plus the MCP servers this
-    /// workspace uses (writes ask first, through the chat card).
-    fn with_mcp_tools(
+    /// The chat's tools: Little Guy's own, the web and files, and the MCP
+    /// servers this workspace uses. What they change is asked about first,
+    /// through the chat card.
+    fn chat_tools(
         &mut self,
         local: Option<Arc<dyn ToolExecutor>>,
         conversation: Option<&str>,
     ) -> Option<Arc<dyn ToolExecutor>> {
-        if !self.mcp_here() {
+        let reach = self.cfg.reach.web || self.cfg.reach.files;
+        if !reach && !self.mcp_here() {
             return local;
         }
         let audit = match littleguy_mcp::StoreAudit::open(&self.paths.database()) {
             Ok(a) => Arc::new(a),
             Err(e) => {
-                tracing::warn!(error = %e, "MCP audit unavailable; MCP tools left out");
+                tracing::warn!(error = %e, "audit unavailable; outside tools left out");
                 return local;
             }
         };
@@ -2317,15 +2396,36 @@ impl App {
             WM_APPROVAL,
             self.approval.clone(),
         ));
-        let hub = self.mcp_hub();
-        Some(Arc::new(littleguy_mcp::McpExecutor::new(
-            hub,
-            local,
-            gate,
-            audit,
-            &self.workspace.0,
-            conversation,
-        )))
+        let mut tools = local;
+        if reach {
+            self.sync_reach();
+            let asks = self.watch_asks.clone();
+            tools = Some(Arc::new(ReachTools {
+                base: tools,
+                allowed: self.reach.clone(),
+                gate: gate.clone(),
+                audit: audit.clone(),
+                workspace: self.workspace.0.clone(),
+                conversation: conversation.map(str::to_string),
+                own: self.paths.root.clone(),
+                start: Arc::new(move |r| {
+                    asks.lock().unwrap_or_else(|e| e.into_inner()).push(r);
+                    post_to_sprite(WM_WATCH);
+                }),
+            }));
+        }
+        if self.mcp_here() {
+            let hub = self.mcp_hub();
+            tools = Some(Arc::new(littleguy_mcp::McpExecutor::new(
+                hub,
+                tools,
+                gate,
+                audit,
+                &self.workspace.0,
+                conversation,
+            )));
+        }
+        tools
     }
 
     /// The gate posted: show the new card (with its buttons), or say the old
@@ -2402,6 +2502,26 @@ impl App {
         }
         if !answer.always {
             return format!("Approved: running {tool} once, with exactly those arguments.");
+        }
+        if let Some(place) = reach_tools::place_of(&req.server_id) {
+            let Some(place) = place else {
+                return format!("Approved: running {tool} once.");
+            };
+            let name = crate::mcp_glue::code(&match &place {
+                crate::reach::Place::Site(s) => s.clone(),
+                crate::reach::Place::Folder(f) => f.display().to_string(),
+            });
+            return match self.edit_config(|c| crate::reach::allow(&mut c.reach, &place)) {
+                Ok(()) => {
+                    self.sync_reach();
+                    tracing::info!("place always allowed");
+                    format!("Approved, and I won't ask about {name} again. `/reach` shows what's allowed and can undo it.")
+                }
+                Err(e) => format!(
+                    "Approved, this once. I couldn't save \"always allow\": {}",
+                    littleguy_work::fmt::md(&e)
+                ),
+            };
         }
         let server = crate::mcp_glue::code(&req.server_id);
         match self.always_allow(&req.server_id, &req.tool) {

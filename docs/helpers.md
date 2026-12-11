@@ -55,6 +55,7 @@ use a job.
 | `/watch pid 1234` | Waits for that one process. |
 | `/watch C:\builds\out.log until Finished` | Waits for a new line containing "Finished" (any case). |
 | `/watch C:\builds\out.log` | Waits until the log has grown and then stayed the same for a minute. |
+| `/watch gh owner/repo then get files` | Waits for a GitHub Actions run, then saves what it made ([reach.md](reach.md)). |
 | `/watch` | Lists the watches. |
 | `/watch stop 2` · `/watch stop all` | Stops watching (the program keeps running). |
 
@@ -65,8 +66,8 @@ without an error at the end), its error reaction otherwise. Opening the chat
 clears the notify reaction. Quiet mode and focus sessions hold the
 notification for good news; failures always show.
 
-Watching never starts or stops anything: it only waits on programs that
-are already running and reads files that exist. A program watch sleeps in
+Watching a program or a log never starts or stops anything: it only waits on
+programs that are already running and reads files that exist. A program watch sleeps in
 `WaitForMultipleObjects`; a file watch reads only what was appended, every
 2 seconds, at most 256 KB at a time, and gives up after a day. Up to 8
 watches at once. Watches end when Little Guy exits.

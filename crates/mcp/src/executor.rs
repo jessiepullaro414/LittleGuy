@@ -101,6 +101,103 @@ impl AuditSink for StoreAudit {
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+/// One call to ask the user about: what [`ApprovalRequest`] says, and the
+/// arguments as they may be recorded.
+pub struct Ask<'a> {
+    pub workspace_id: &'a str,
+    pub conversation_id: Option<&'a str>,
+    pub server_id: &'a str,
+    pub tool: &'a str,
+    pub tool_title: Option<String>,
+    pub model_name: &'a str,
+    pub class: policy::ToolClass,
+    pub canonical: &'a str,
+    pub hash: &'a str,
+    pub redacted: &'a str,
+    pub preview: String,
+    pub consequence: String,
+    pub requested_ms: i64,
+    pub expires_ms: i64,
+}
+
+/// Ask the user, on the record. The approval's id is for the audit. One that
+/// can't be put on record doesn't count.
+pub fn ask(
+    gate: &dyn ApprovalGate,
+    audit: &dyn AuditSink,
+    a: Ask<'_>,
+    clock: &dyn Fn() -> i64,
+    cancel: &CancellationToken,
+) -> (ApprovalOutcome, Option<String>) {
+    let rec = NewApproval {
+        workspace_id: a.workspace_id,
+        conversation_id: a.conversation_id,
+        server_id: a.server_id,
+        tool: a.tool,
+        class: a.class.as_str(),
+        args_hash: a.hash,
+        args_redacted: a.redacted,
+        preview: &a.preview,
+        consequence: &a.consequence,
+        requested_ms: a.requested_ms,
+        expires_ms: a.expires_ms,
+    };
+    let id = match audit.record_approval(&rec) {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::error!(
+                server = a.server_id,
+                "could not record an approval request: {e}"
+            );
+            return (ApprovalOutcome::Denied, None);
+        }
+    };
+    let req = ApprovalRequest {
+        id: id.clone(),
+        workspace_id: a.workspace_id.to_string(),
+        conversation_id: a.conversation_id.map(str::to_string),
+        server_id: a.server_id.to_string(),
+        tool: a.tool.to_string(),
+        tool_title: a.tool_title,
+        model_name: a.model_name.to_string(),
+        class: a.class,
+        arguments: a.canonical.to_string(),
+        args_hash: a.hash.to_string(),
+        preview: a.preview,
+        consequence: a.consequence,
+        requested_ms: a.requested_ms,
+        expires_ms: a.expires_ms,
+    };
+    let decision = if cancel.is_cancelled() {
+        approval::Decision::Deny
+    } else {
+        gate.decide(&req, cancel)
+    };
+    let decided = clock();
+    let outcome = judge(&req, &decision, decided, cancel.is_cancelled());
+    let status = match outcome {
+        ApprovalOutcome::Approved => ApprovalStatus::Approved,
+        ApprovalOutcome::Denied => ApprovalStatus::Denied,
+        ApprovalOutcome::Expired => ApprovalStatus::Expired,
+        ApprovalOutcome::Mismatch => ApprovalStatus::Mismatch,
+        ApprovalOutcome::Cancelled => ApprovalStatus::Cancelled,
+    };
+    match audit.decide_approval(a.workspace_id, &id, status, decided) {
+        Ok(()) => (outcome, Some(id)),
+        Err(e) => {
+            tracing::error!(
+                server = a.server_id,
+                "could not record an approval decision: {e}"
+            );
+            let o = match outcome {
+                ApprovalOutcome::Approved => ApprovalOutcome::Denied,
+                o => o,
+            };
+            (o, None)
+        }
+    }
+}
+
 /// See the module docs. Build one per chat job (cheap).
 pub struct McpExecutor {
     hub: McpHub,
@@ -240,79 +337,28 @@ impl McpExecutor {
         cancel: &CancellationToken,
     ) -> (ApprovalOutcome, Option<String>) {
         let now = (self.clock)();
-        let preview = approval::preview(cfg_id, &t.tool.name, args);
-        let consequence = approval::consequence(cfg_id, t.class);
-        let redacted = canonical_json(&redact_json(args));
-        let expires = now.saturating_add(self.approval_ttl_ms);
-        let rec = NewApproval {
-            workspace_id: &self.workspace_id,
-            conversation_id: self.conversation_id.as_deref(),
-            server_id: cfg_id,
-            tool: &t.tool.name,
-            class: t.class.as_str(),
-            args_hash: hash,
-            args_redacted: &redacted,
-            preview: &preview,
-            consequence: &consequence,
-            requested_ms: now,
-            expires_ms: expires,
-        };
-        let id = match self.audit.record_approval(&rec) {
-            Ok(id) => id,
-            Err(e) => {
-                tracing::error!(server = cfg_id, "could not record an approval request: {e}");
-                return (ApprovalOutcome::Denied, None);
-            }
-        };
-        let req = ApprovalRequest {
-            id: id.clone(),
-            workspace_id: self.workspace_id.clone(),
-            conversation_id: self.conversation_id.clone(),
-            server_id: cfg_id.to_string(),
-            tool: t.tool.name.clone(),
-            tool_title: t.tool.title.clone(),
-            model_name: t.model_name.clone(),
-            class: t.class,
-            arguments: canonical.to_string(),
-            args_hash: hash.to_string(),
-            preview,
-            consequence,
-            requested_ms: now,
-            expires_ms: expires,
-        };
-        let decision = if cancel.is_cancelled() {
-            approval::Decision::Deny
-        } else {
-            self.gate.decide(&req, cancel)
-        };
-        let decided = (self.clock)();
-        let outcome = judge(&req, &decision, decided, cancel.is_cancelled());
-        let status = match outcome {
-            ApprovalOutcome::Approved => ApprovalStatus::Approved,
-            ApprovalOutcome::Denied => ApprovalStatus::Denied,
-            ApprovalOutcome::Expired => ApprovalStatus::Expired,
-            ApprovalOutcome::Mismatch => ApprovalStatus::Mismatch,
-            ApprovalOutcome::Cancelled => ApprovalStatus::Cancelled,
-        };
-        match self
-            .audit
-            .decide_approval(&self.workspace_id, &id, status, decided)
-        {
-            Ok(()) => (outcome, Some(id)),
-            Err(e) => {
-                tracing::error!(
-                    server = cfg_id,
-                    "could not record an approval decision: {e}"
-                );
-                // An approval that is not on record does not count.
-                let o = if outcome == ApprovalOutcome::Approved {
-                    ApprovalOutcome::Denied
-                } else {
-                    outcome
-                };
-                (o, None)
-            }
-        }
+        ask(
+            &*self.gate,
+            &*self.audit,
+            Ask {
+                workspace_id: &self.workspace_id,
+                conversation_id: self.conversation_id.as_deref(),
+                server_id: cfg_id,
+                tool: &t.tool.name,
+                tool_title: t.tool.title.clone(),
+                model_name: &t.model_name,
+                class: t.class,
+                canonical,
+                hash,
+                redacted: &canonical_json(&redact_json(args)),
+                preview: approval::preview(cfg_id, &t.tool.name, args),
+                consequence: approval::consequence(cfg_id, t.class),
+                requested_ms: now,
+                expires_ms: now.saturating_add(self.approval_ttl_ms),
+            },
+            &*self.clock,
+            cancel,
+        )
     }
 
     fn call_remote(&self, name: &str, args: &Value, cancel: &CancellationToken) -> ToolResult {

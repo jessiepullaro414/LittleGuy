@@ -79,6 +79,10 @@ release install puts `packs/` next to `little-guy.exe`.
   character works through with you; `/digest` sums up today's commits, tasks
   and journal; `/clip` asks about, or keeps, what's on the clipboard,
   screenshots included.
+- **The web, files and GitHub Actions** ([docs/reach.md](docs/reach.md)):
+  `/watch gh owner/repo then get files` waits for a run and saves what it
+  made; `/get <address>` saves a file; and the model can read pages and files
+  when you let it.
 - **Rewards**: every message earns XP, and finishing tasks, opening tickets
   and merging pull requests earn more. Levels, 75 achievements, three quests
   a day and a wardrobe to unlock: `/xp`, `/quests`, `/achievements`,
@@ -111,6 +115,7 @@ to `out-*.png` files and exits, to check the look without clicking.
 | `crates/work` | slash commands, local tasks/journal/inbox/memories, local model tools, reports |
 | `crates/agent` | OpenAI-compatible model client: streaming, tool loop, budgets, summaries |
 | `crates/mcp` | MCP client: transports, OAuth sign-in, policy, approvals, audit |
+| `crates/reach` | web pages, downloads, files and GitHub runs, and what is never opened |
 | `crates/jobs` | scheduler and script runner |
 | `crates/rewards` | XP, achievements, wardrobe |
 | `crates/desktop` | the `little-guy` exe: Win32 layered sprite window, chat bubble and settings (Direct2D, `src/ui`), tray, UI Automation |

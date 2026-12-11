@@ -7,6 +7,7 @@ members = [
     "crates/agent",
     "crates/work",
     "crates/mcp",
+    "crates/reach",
     "crates/jobs",
     "crates/rewards",
     "crates/desktop",
@@ -14,7 +15,7 @@ members = [
     "prototypes/chat-win32",
     "prototypes/chat-egui",
 ]
-default-members = ["crates/core", "crates/character", "crates/store", "crates/agent", "crates/work", "crates/mcp", "crates/jobs", "crates/rewards", "crates/desktop"]
+default-members = ["crates/core", "crates/character", "crates/store", "crates/agent", "crates/work", "crates/mcp", "crates/reach", "crates/jobs", "crates/rewards", "crates/desktop"]
 
 [workspace.package]
 version = "0.1.0"

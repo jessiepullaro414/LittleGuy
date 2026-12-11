@@ -6,6 +6,10 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **The web, your files and GitHub Actions**: `/watch gh owner/repo then get
+  files` waits for a run to finish and saves what it made in Downloads, and
+  `/get <address>` saves a file from the web. The model can open pages and
+  files too, if you let it: `/reach`. (`docs/reach.md`)
 - Starts faster: the pictures are read several at a time.
 - If another app already has Ctrl+Alt+Space, Ctrl+Alt+Shift+Space opens the
   chat. It says so once, not at every start.

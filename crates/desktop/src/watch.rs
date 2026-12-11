@@ -1,6 +1,7 @@
 //! `/watch`: tell me when it's done. Watches a running program (by name or
-//! process id) until it exits, or a log file until a line appears or it stops
-//! growing, then the app says so in the chat, pops a tray notification and
+//! process id) until it exits, a log file until a line appears or it stops
+//! growing, or a GitHub run until it finishes (`reach.rs`, as are the
+//! downloads of `/get`, which are watches too), then the app says so in the chat, pops a tray notification and
 //! the character reacts (notify when it went well, the error reaction when
 //! it didn't).
 //!
@@ -51,6 +52,10 @@ pub enum Request {
         path: PathBuf,
         until: Option<String>,
     },
+    /// A GitHub Actions run.
+    Run(crate::reach::RunWatch),
+    /// `/get`.
+    Get(crate::reach::Download),
 }
 
 /// Parse the text after `/watch`. `exists` says whether a path is a file
@@ -78,6 +83,9 @@ pub fn parse(rest: &str, exists: &dyn Fn(&Path) -> bool) -> Result<Request, Stri
             Some(p) if p > 0 => Ok(Request::Pid(p)),
             _ => Err("Which process id? Try `/watch pid 1234`.".into()),
         };
+    }
+    if let Some(gh) = crate::reach::about_github(rest) {
+        return crate::reach::parse_run(gh).map(Request::Run);
     }
     // "<path> until <text>": split at the last " until " (paths may contain spaces).
     let lower = rest.to_ascii_lowercase();
@@ -169,6 +177,39 @@ impl Watcher {
                 self.start_program(label, procs)
             }
             Request::File { path, until } => self.start_file(path, until),
+            Request::Run(w) => {
+                let repo = w
+                    .repo
+                    .clone()
+                    .ok_or("Which repository? Try `/watch gh owner/repo`.")?;
+                if !littleguy_reach::github::installed() {
+                    return Err(littleguy_reach::github::MISSING.into());
+                }
+                let label = crate::mcp_glue::code(repo.as_str());
+                let reply = format!(
+                    "I'll tell you when the run on {label} finishes{}.",
+                    match (&w.get, &w.to) {
+                        (None, _) => String::new(),
+                        (Some(_), None) => ", and get its files if it passes".into(),
+                        (Some(_), Some(d)) => format!(
+                            ", and get its files in {} if it passes",
+                            crate::mcp_glue::code(&d.display().to_string())
+                        ),
+                    }
+                );
+                let n = self.start_task(format!("{label} on GitHub"), move |stop| {
+                    crate::reach::run_watch(&repo, &w, stop)
+                })?;
+                Ok(format!("Watch {n}: {reply}"))
+            }
+            Request::Get(d) => {
+                let end = d.url.find(['?', '#']).unwrap_or(d.url.len());
+                let label = crate::mcp_glue::code(&d.url[..end]);
+                let n = self.start_task(format!("getting {label}"), move |stop| {
+                    crate::reach::run_download(&d, stop)
+                })?;
+                Ok(format!("Getting {label}. (`/watch stop {n}` stops it.)"))
+            }
         }
     }
 
@@ -238,6 +279,34 @@ impl Watcher {
 
     fn poster(&self) -> (Arc<Mutex<Vec<Done>>>, isize, u32) {
         (self.done.clone(), self.hwnd, self.msg)
+    }
+
+    /// `work` on a thread of its own; its number.
+    fn start_task(
+        &mut self,
+        label: String,
+        work: impl FnOnce(littleguy_reach::Stop) -> crate::reach::Ending + Send + 'static,
+    ) -> Result<u32, String> {
+        self.check_room()?;
+        let (n, cancel) = self.register(label);
+        let (done, hwnd, msg) = self.poster();
+        std::thread::spawn(move || {
+            let ending = work(&|| cancel.load(Ordering::Relaxed));
+            if let Some((ok, summary, tail)) = ending {
+                post(
+                    &done,
+                    hwnd,
+                    msg,
+                    Done {
+                        n,
+                        ok,
+                        summary,
+                        tail,
+                    },
+                );
+            }
+        });
+        Ok(n)
     }
 
     fn start_program(&mut self, label: String, procs: Procs) -> Result<String, String> {

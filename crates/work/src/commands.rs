@@ -166,6 +166,8 @@ const HELP: &str = "\
 - Hard to read? Ctrl and + or - changes the text size (or `/text 150`). Drag the chat's edges to resize it; Ctrl+0 puts both back.
 - `/remind 10m check the oven` · `/remind tomorrow at 9am stand-up` · `/remind` · `/remind cancel 1`
 - `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
+- `/watch gh owner/repo` · `/watch gh owner/repo then get files` (a GitHub Actions run, and what it made)
+- `/get https://example.com/file.zip` · `/reach` (what the model can open by itself)
 - `/focus 25 write the report` · `/focus` · `/focus stop`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`

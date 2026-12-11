@@ -1577,6 +1577,7 @@ dependencies = [
  "littleguy-core",
  "littleguy-jobs",
  "littleguy-mcp",
+ "littleguy-reach",
  "littleguy-rewards",
  "littleguy-store",
  "littleguy-work",
@@ -1661,6 +1662,17 @@ dependencies = [
  "tracing",
  "url",
  "windows",
+]
+
+[[package]]
+name = "littleguy-reach"
+version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

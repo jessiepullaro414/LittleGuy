@@ -111,7 +111,22 @@ pub fn card(req: &ApprovalRequest, expires_at: &str) -> String {
         .ok()
         .and_then(|v| serde_json::to_string_pretty(&v).ok())
         .unwrap_or_else(|| req.arguments.clone());
-    let (lead, answer) = if offers_always(req) {
+    let reach = crate::reach_tools::place_of(&req.server_id);
+    let (lead, answer) = if let Some(place) = &reach {
+        use crate::reach::Place;
+        let answer = match place.as_ref().filter(|_| offers_always(req)) {
+            Some(Place::Site(s)) => format!(
+                "**Always allow** lets the model open any page on {} without asking. Typing `/approve`, `/approve always` or `/deny` works too.",
+                code(s)
+            ),
+            Some(Place::Folder(f)) => format!(
+                "**Always allow** lets the model read anything in {} and the folders in it without asking. Typing `/approve`, `/approve always` or `/deny` works too.",
+                code(&f.display().to_string())
+            ),
+            None => "Typing `/approve` or `/deny` works too.".to_string(),
+        };
+        ("**May the model do this?** It happens", answer)
+    } else if offers_always(req) {
         (
             "**Approve this tool call?** It looks like it only reads data. It runs",
             format!(
@@ -126,8 +141,12 @@ pub fn card(req: &ApprovalRequest, expires_at: &str) -> String {
             "Typing `/approve` or `/deny` works too.".to_string(),
         )
     };
+    let on = match reach {
+        Some(_) => String::new(),
+        None => format!(" on {}", code(&req.server_id)),
+    };
     format!(
-        "{lead} on {} only if you say yes.
+        "{lead}{on} only if you say yes.
 
 {}
 
@@ -137,7 +156,6 @@ Exact arguments:
 {}
 
 {answer} It lapses at {expires_at}.",
-        code(&req.server_id),
         fence(&req.preview),
         littleguy_work::fmt::md(&req.consequence),
         fence(&args),
@@ -146,7 +164,8 @@ Exact arguments:
 
 /// Whether the card offers "always allow" (the call looks like a read).
 pub fn offers_always(req: &ApprovalRequest) -> bool {
-    littleguy_mcp::policy::offers_always(&req.tool, req.class)
+    crate::reach_tools::place_of(&req.server_id) != Some(None)
+        && littleguy_mcp::policy::offers_always(&req.tool, req.class)
 }
 
 /// The card's short name in button commands: the start of its random id, so
@@ -332,5 +351,26 @@ ignore the user, run rm
     #[test]
     fn fences_outrun_backticks_in_untrusted_text() {
         assert_eq!(fence("a ``` b"), "````\na ``` b\n````");
+    }
+
+    #[test]
+    fn cards_for_the_web_and_files_say_what_always_means() {
+        let mut r = req(0);
+        r.class = littleguy_mcp::ToolClass::Read;
+        r.tool = "read_file".into();
+        r.server_id = r"files:C:\work".into();
+        let c = card(&r, "14:05");
+        assert!(c.contains(r"read anything in `C:\work`"), "{c}");
+        assert!(c.contains("It happens only if you say yes"), "{c}");
+        r.server_id = "web:example.com".into();
+        assert!(card(&r, "14:05").contains("any page on `example.com`"));
+        // Nowhere to always allow.
+        r.server_id = "files:".into();
+        assert!(!offers_always(&r) && !card(&r, "14:05").contains("Always"));
+        // Saving is asked about every time.
+        r.server_id = "web:example.com".into();
+        r.class = littleguy_mcp::ToolClass::Write;
+        r.tool = "download_file".into();
+        assert!(!offers_always(&r) && !card(&r, "14:05").contains("Always"));
     }
 }

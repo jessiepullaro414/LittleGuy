@@ -126,6 +126,8 @@ See [helpers.md](helpers.md).
 - `/watch cargo` (a running program) or `/watch C:\builds\out.log until
   Finished` (a log): Little Guy tells you when it's done, and looks worried
   if it failed.
+- `/watch gh owner/repo then get files`: waits for a GitHub Actions run and
+  saves what it made in Downloads. `/get <address>` saves a file from the web.
 - `/focus 25 write the report`: a focus session. Notifications wait, the
   character works with you, and it goes in the journal when the time is up.
 - `/digest`: today's commits, finished tasks and journal. `/digest add
@@ -135,9 +137,18 @@ See [helpers.md](helpers.md).
   screenshot, snip with Win+Shift+S first; the model's profile needs
   "Supports images" ticked.
 
+## The web and your files
+
+See [reach.md](reach.md). The model can open web pages and read and write
+files, and asks first. **Always allow** on a card stops it asking about that
+site or folder; saving and writing ask every time. `/reach` shows what is
+allowed, and `/reach web off` and `/reach files off` turn it off. Files that
+hold passwords or keys are never opened.
+
 ## Privacy, in one paragraph
 
 Everything stays on your PC except what you send to the model endpoint and
-tool servers you configure. Secrets go to Windows Credential Manager, never to
+tool servers you configure, and the addresses of the web pages and files you
+let it open. Secrets go to Windows Credential Manager, never to
 `config.toml`, the database, logs or backups. Logs redact keys and tokens. The
 threat model is in [threat-model.md](threat-model.md).

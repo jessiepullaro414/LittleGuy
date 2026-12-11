@@ -5,7 +5,7 @@
 mod common;
 
 use common::{now, store, WS};
-use littleguy_jobs::runner::{find_python, pid_is_running};
+use littleguy_jobs::runner::{find_python, is_elevated, pid_is_running};
 use littleguy_jobs::scripts::{edit_script_body, save_script};
 use littleguy_jobs::{
     begin_script_run, due, finish, record_refusal, record_script_result, run_script, spawn_script,
@@ -17,6 +17,17 @@ use littleguy_store::{
 };
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+/// Scripts don't run for an administrator, which is what GitHub's test
+/// machines are; `a_script_never_runs_elevated` is the test there.
+macro_rules! unless_elevated {
+    () => {
+        if is_elevated() {
+            eprintln!("skipped: running as an administrator");
+            return;
+        }
+    };
+}
 
 fn approved(s: &Store, lang: ScriptLanguage, body: &str) -> ApprovedScript {
     let sc = save_script(s, WS, "test", "", lang, body, Provenance::User, None, 1).unwrap();
@@ -86,6 +97,7 @@ fn wait_for_pids(dir: &Path) -> Vec<u32> {
 
 #[test]
 fn output_and_exit_codes() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let o = ps(
@@ -107,6 +119,7 @@ fn output_and_exit_codes() {
 
 #[test]
 fn working_folder_arguments_and_environment() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let sub = dir.path().join("sub");
@@ -135,6 +148,7 @@ fn working_folder_arguments_and_environment() {
 
 #[test]
 fn working_folder_outside_approved_dirs_is_refused() {
+    unless_elevated!();
     let s = store();
     let approved_dir = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
@@ -171,6 +185,7 @@ fn working_folder_outside_approved_dirs_is_refused() {
 
 #[test]
 fn output_is_capped_and_drained() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let a = approved(
@@ -190,6 +205,7 @@ fn output_is_capped_and_drained() {
 
 #[test]
 fn timeout_kills_the_whole_tree() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let a = approved(&s, ScriptLanguage::PowerShell, TREE);
@@ -208,6 +224,7 @@ fn timeout_kills_the_whole_tree() {
 
 #[test]
 fn cancel_kills_the_whole_tree() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let a = approved(&s, ScriptLanguage::PowerShell, TREE);
@@ -229,6 +246,7 @@ fn cancel_kills_the_whole_tree() {
 
 #[test]
 fn dropping_a_running_script_kills_the_tree() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let a = approved(&s, ScriptLanguage::PowerShell, TREE);
@@ -242,6 +260,7 @@ fn dropping_a_running_script_kills_the_tree() {
 
 #[test]
 fn leftover_processes_end_with_the_script() {
+    unless_elevated!();
     // The script starts a background process and exits at once.
     let s = store();
     let dir = tempfile::tempdir().unwrap();
@@ -258,6 +277,7 @@ fn leftover_processes_end_with_the_script() {
 
 #[test]
 fn execution_policy_is_respected_and_reported() {
+    unless_elevated!();
     // A Process-scope Restricted policy (as an administrator might set)
     // must stop the script; the runner never passes -ExecutionPolicy.
     let s = store();
@@ -315,6 +335,7 @@ fn unapproved_and_edited_scripts_are_refused() {
 
 #[test]
 fn script_job_end_to_end() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let a = approved(
@@ -404,6 +425,7 @@ fn python_or_skip(s: &Store, dir: &Path) -> Option<RunConfig> {
 
 #[test]
 fn python_scripts() {
+    unless_elevated!();
     let s = store();
     let dir = tempfile::tempdir().unwrap();
     let Some(mut c) = python_or_skip(&s, dir.path()) else {
@@ -433,4 +455,16 @@ fn python_scripts() {
 fn missing_python_is_reported() {
     let e = find_python(Some(Path::new(r"C:\definitely\not\python.exe"))).unwrap_err();
     assert!(matches!(e, RunError::InterpreterNotFound(_)));
+}
+
+#[test]
+fn a_script_never_runs_elevated() {
+    if !is_elevated() {
+        return;
+    }
+    let s = store();
+    let dir = tempfile::tempdir().unwrap();
+    let a = approved(&s, ScriptLanguage::PowerShell, "Write-Output hi");
+    let r = run_script(&a, &cfg(dir.path()), &CancelToken::new());
+    assert!(matches!(r, Err(RunError::Elevated)));
 }

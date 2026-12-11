@@ -25,6 +25,54 @@ pub struct AppConfig {
     pub scripts: ScriptsSection,
     #[serde(default, skip_serializing_if = "DigestSection::is_empty")]
     pub digest: DigestSection,
+    #[serde(default, skip_serializing_if = "ReachSection::is_default")]
+    pub reach: ReachSection,
+}
+
+/// What the model may reach outside Little Guy (docs/reach.md). Set with
+/// `/reach`, by "Always allow" on an approval card, or by hand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ReachSection {
+    /// Web pages, downloads and GitHub runs.
+    pub web: bool,
+    /// Files on this computer.
+    pub files: bool,
+    /// Sites whose pages open without asking.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sites: Vec<String>,
+    /// Folders that are read (with all that is in them) without asking.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<std::path::PathBuf>,
+}
+
+impl Default for ReachSection {
+    fn default() -> Self {
+        Self {
+            web: true,
+            files: true,
+            sites: Vec::new(),
+            folders: Vec::new(),
+        }
+    }
+}
+
+impl ReachSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A site's name and nothing else: `example.com`.
+pub fn is_site(s: &str) -> bool {
+    s.len() <= 253
+        && s.contains('.')
+        && s.split('.').all(|p| {
+            !p.is_empty()
+                && p.len() <= 63
+                && p.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
 }
 
 /// The end-of-day digest (`/digest`): which folders hold git repositories
@@ -374,6 +422,16 @@ impl AppConfig {
                     "digest.folders: {} is not a full path",
                     d.display()
                 ));
+            }
+        }
+        for s in &self.reach.sites {
+            if !is_site(s) {
+                return bad(format!("reach.sites: {s:?} isn't a site like example.com"));
+            }
+        }
+        for d in &self.reach.folders {
+            if !d.is_absolute() {
+                return bad(format!("reach.folders: {} is not a full path", d.display()));
             }
         }
         for d in &self.scripts.approved_dirs {
@@ -823,6 +881,29 @@ mod tests {
     #[test]
     fn bad_character_id_rejected() {
         assert!(AppConfig::parse("[app]\ncharacter = \"../evil\"\n").is_err());
+    }
+
+    #[test]
+    fn reach_is_on_and_stays_out_of_the_file_until_changed() {
+        let c = AppConfig::parse("").unwrap();
+        assert!(c.reach.web && c.reach.files);
+        assert!(!toml::to_string(&c).unwrap().contains("reach"));
+        let c =
+            AppConfig::parse("[reach]\nfiles = false\nsites = ['github.com']\nfolders = ['C:\\a']")
+                .unwrap();
+        assert!(c.reach.web && !c.reach.files);
+        assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+        for bad in [
+            "https://github.com",
+            "GitHub.com",
+            "localhost",
+            "a..b",
+            "*.com",
+        ] {
+            let t = format!("[reach]\nsites = ['{bad}']");
+            assert!(AppConfig::parse(&t).is_err(), "{bad}");
+        }
+        assert!(AppConfig::parse("[reach]\nfolders = ['docs']").is_err());
     }
 
     #[test]

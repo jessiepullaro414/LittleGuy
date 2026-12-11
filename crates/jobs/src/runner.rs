@@ -304,10 +304,14 @@ pub fn run_script(
 }
 
 #[cfg(windows)]
-pub use imp::{find_python, pid_is_running, powershell_path, spawn_script, RunningScript};
+pub use imp::{
+    find_python, is_elevated, pid_is_running, powershell_path, spawn_script, RunningScript,
+};
 
 #[cfg(not(windows))]
-pub use stub::{find_python, pid_is_running, powershell_path, spawn_script, RunningScript};
+pub use stub::{
+    find_python, is_elevated, pid_is_running, powershell_path, spawn_script, RunningScript,
+};
 
 #[cfg(windows)]
 mod imp {
@@ -396,7 +400,8 @@ mod imp {
         }
     }
 
-    fn is_elevated() -> bool {
+    /// Whether this program runs as an administrator (then no script does).
+    pub fn is_elevated() -> bool {
         // SAFETY: querying our own token; the token handle is closed below.
         unsafe {
             let mut token = HANDLE::default();
@@ -798,6 +803,10 @@ mod stub {
 
     /// Not available off Windows.
     #[doc(hidden)]
+    pub fn is_elevated() -> bool {
+        false
+    }
+
     pub fn pid_is_running(_pid: u32) -> bool {
         false
     }
