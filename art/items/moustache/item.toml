@@ -1,0 +1,26 @@
+# A fine moustache, under the nose; silver on dark faces.
+id = "moustache"
+name = "Moustache"
+slot = "face"
+pivot = [7, -1]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.penguin]
+offset = [0, 1]
+
+[packs.kerrigan]
+art = "silver.txt"
+pivot = [7, -1]
+
+[packs.kirby]
+offset = [0, 2]
+
+[packs.rob]
+offset = [0, 1]
+art = "silver.txt"
+pivot = [7, -1]
+
+[packs.cruiser]
+offset = [0, -3]

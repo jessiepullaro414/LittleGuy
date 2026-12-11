@@ -1,8 +1,8 @@
-# Helpers: hotkey, watch, focus, digest, clipboard
+# Helpers: hotkey, reminders, watch, focus, digest, clipboard
 
-Five small things for a working day. They are commands in the chat like the
+Six small things for a working day. They are commands in the chat like the
 others, handled by the desktop app itself (`crates/desktop/src`: `hotkey.rs`,
-`watch.rs`, `focus.rs`, `digest.rs`, `clip.rs`), and none of them needs a
+`remind.rs`, `watch.rs`, `focus.rs`, `digest.rs`, `clip.rs`), and none of them needs a
 model except asking about the clipboard.
 
 ## Chat hotkey
@@ -21,6 +21,30 @@ Space, Enter, Tab, Esc, an arrow, F1-F24 or punctuation. If another app
 already owns it, the chat says so once and the hotkey stays off until you
 pick another. Win+Shift+Space is left alone (Windows uses it to switch
 keyboard layouts).
+
+## Keys and commands in the chat
+
+- `/` offers the commands that start with what you have typed. Up and Down
+  choose one, Tab takes it (the first, if none is chosen), Enter takes the
+  chosen one, Esc closes the list. The list is in `ui/suggest.rs`.
+- Up and Down, with the list closed, go through what you sent before.
+- Ctrl+Shift+C copies the last answer; Ctrl+N starts a new chat.
+
+## Reminders: `/remind`
+
+| Command | Does |
+|---|---|
+| `/remind 10m check the oven` · `/remind check the oven in 10 minutes` | After a length of time (`45s`, `10m`, `1h30m`, `2 hours`), up to a year. |
+| `/remind 3pm call Sam` · `/remind tomorrow at 9am stand-up` | At a time. A time of day that has gone by is tomorrow's. |
+| `/remind` | Lists the reminders. |
+| `/remind cancel 2` · `/remind clear` | Drops one, or all of them. |
+
+When one is due the chat gets a note, a tray notification pops up and the
+character looks up, in quiet mode and focus sessions too: you asked for it.
+Up to 50 are kept, in the local database (the `reminders` setting), so they
+outlast a restart. One that comes due while Little Guy is closed or the
+computer is asleep is said as soon as it is back. For something that repeats,
+use a job.
 
 ## Tell me when it's done: `/watch`
 

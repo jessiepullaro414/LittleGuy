@@ -22,3 +22,14 @@ V  #8a5cc7   purple: witch hat buckle, flowers
 C  #6b4226   coffee
 c  #a8714a   coffee crema
 S  #c3cad6   silver: dreidel handle, glasses glint
+# more colours
+o  #c0641c   orange shade: traffic cone, pumpkin
+D  #3a3d4d   charcoal: top hat, shades, tuxedo (lighter than K, so it shows on dark fur)
+d  #5b6076   charcoal sheen
+s  #8d95a5   silver shade
+H  #a5703c   tan: cowboy hat, antlers, moustache
+h  #74471f   tan shade
+M  #cfa56a   straw: swag bag, cupcake paper
+m  #a37c44   straw shade
+T  #2fb5a8   teal: aloha shirt
+E  #c6ec3a   lime: hi-vis vest

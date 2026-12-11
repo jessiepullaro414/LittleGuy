@@ -1,0 +1,17 @@
+# Chef hat: puffy and white.
+id = "chef_hat"
+name = "Chef hat"
+slot = "head"
+pivot = [7, 8]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]

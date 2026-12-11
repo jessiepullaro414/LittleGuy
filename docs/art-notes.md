@@ -425,11 +425,14 @@ format is documented at the top of `tools/packgen/src/items.rs`: `item.toml`
 `item.txt` (pixel rows). Preview of every item on every pack, on frames that
 move the anchors (idle and its breath, sleep, the celebrate jump, dance, work,
 drag) plus one outfit row: `docs/art-preview-wardrobe.png`, drawn by
-`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan packs/kirby packs/rob`.
+`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan packs/kirby packs/rob packs/cruiser`
+(`ITEMS=cape,crown` and `SAMPLES=idle:0,work:1` in the environment pick items
+and frames).
 
 Same 8-bit style as the packs: dark `K` outline, two tones per colour, no
-anti-aliasing. Items are small (3 to 10 rows, at most 20 px wide) so they sit
-on a 32 px character without hiding it. Even widths centre on the packs'
+anti-aliasing. Most items are small (3 to 10 rows, at most 20 px wide) so they
+sit on a 32 px character without hiding it; wings and the cape are wider, and
+nothing is over 48 x 22. Even widths centre on the packs'
 anchors, which all sit half a pixel right of each body's mirror axis.
 
 - **Placement**: the pivot pixel lands on the slot's anchor of the current
@@ -445,6 +448,9 @@ anchors, which all sit half a pixel right of each body's mirror axis.
   own drawing traced from its idle frame 0 body (outline left transparent),
   plus `in_front` colours: the pack's outline, laptop greys and laptop heart
   (and the walrus's tusks) are drawn over the knit in every frame.
+- **Back items** (cape, wings, jetpack, balloon; slot `back`) sit on the
+  `waist` anchor and are drawn behind the character, so they are wider than
+  it is and only what sticks out shows.
 - **Per-pack fits** (found by looking at the sheet, two passes):
   - glasses: the walrus and penguin eyes are 10 px apart, the cats' 12 px with
     5-row eyes (`wide.txt`), Kerrigan's 7 px (`narrow.txt`, silver, since dark
@@ -463,9 +469,9 @@ anchors, which all sit half a pixel right of each body's mirror axis.
     the air and lost its top), the beanie +1 on the walrus, the party hat +1
     on the cats (pompom inside the frame), and a shorter witch hat with the tip
     flopped over for Kerrigan.
-- **Clipping**: with the frame-sized canvas, hats lose their top rows when a
-  character jumps (celebrate) or is drawn high; `Outfit::margins` measures the
-  overhang (top only, at most 6 px with the bundled art).
+- **Overhang**: the desktop draws on a canvas grown by `Outfit::margins`, so
+  hats and wings show whole; only what hangs below the feet is cut. A test
+  (`crates/rewards/tests/rewards.rs`) caps how far the bundled items reach.
 - **Colours**: the witch hat is a deep purple, not black, so it shows on the
   dog and the penguin. Hanukkah items are blue and white (scarf with a
   light-blue fringe; a white dreidel with a blue letter on a silver handle).

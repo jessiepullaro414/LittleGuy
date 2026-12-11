@@ -1,0 +1,24 @@
+# Angel wings, behind the back.
+id = "angel_wings"
+name = "Angel wings"
+slot = "back"
+anchor = "waist"
+pivot = [23, 14]
+
+[packs.walrus]
+offset = [0, -3]
+
+[packs.franklin]
+offset = [0, -4]
+
+[packs.fiona]
+offset = [0, -4]
+
+[packs.kirby]
+offset = [0, -2]
+
+[packs.rob]
+offset = [0, -4]
+
+[packs.cruiser]
+offset = [0, -2]

@@ -22,6 +22,7 @@ pub mod md;
 pub mod pick;
 pub mod settings;
 pub mod snapshot;
+pub mod suggest;
 pub mod tail;
 pub mod uia;
 pub mod wardrobe;

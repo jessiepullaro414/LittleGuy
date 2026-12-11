@@ -1,5 +1,6 @@
 //! Slash commands: `/xp` (or `/level`), `/wardrobe`, `/wear <item>`,
-//! `/unwear <slot|item>`, `/achievements`, `/treat [what]`.
+//! `/unwear <slot|item>`, `/outfit [save|delete] <name>`, `/surprise`,
+//! `/achievements`, `/treat [what]`.
 
 use std::fmt::Write as _;
 
@@ -9,8 +10,9 @@ use littleguy_work::fmt::md;
 use littleguy_work::{Action, Ctx, Reply};
 
 use crate::{
-    achievement, equip, equipped, find_item, find_slot, inventory, local_date, progress, unequip,
-    unlock_hint, ItemState, Result, Reward, RewardsError, Unlock, ACHIEVEMENTS, CATALOG,
+    achievement, delete_outfit, dress, equip, equipped, find_item, find_outfit, find_slot,
+    inventory, local_date, progress, save_outfit, saved_outfits, surprise, unequip, unlock_hint,
+    Dressed, ItemDef, ItemState, Result, Reward, RewardsError, Unlock, ACHIEVEMENTS, CATALOG,
 };
 
 /// The setting the desktop keeps the current character's pack id in.
@@ -53,7 +55,15 @@ fn command_name(text: &str) -> Option<&str> {
     let name = rest.split(char::is_whitespace).next()?;
     matches!(
         name,
-        "xp" | "level" | "wardrobe" | "wear" | "unwear" | "achievements" | "treat"
+        "xp" | "level"
+            | "wardrobe"
+            | "wear"
+            | "unwear"
+            | "outfit"
+            | "outfits"
+            | "surprise"
+            | "achievements"
+            | "treat"
     )
     .then_some(name)
 }
@@ -72,6 +82,12 @@ pub fn run_command_for(
         "wardrobe" => wardrobe(store, ctx, character_id),
         "wear" => wear(store, ctx, character_id, arg),
         "unwear" => unwear(store, character_id, arg),
+        "outfit" | "outfits" => outfits(store, ctx, character_id, arg),
+        "surprise" => {
+            let seed = ctx.now.as_nanosecond() as u64;
+            surprise(store, character_id, seed, ctx.now, ctx.tz)
+                .map(|d| dressed(character_id, &d, "Ta-da!"))
+        }
         "treat" => treat(store, character_id, arg),
         _ => achievements(store),
     };
@@ -195,6 +211,7 @@ fn slot_label(slot: Slot) -> &'static str {
         Slot::Waist => "Neck",
         Slot::Feet => "Feet",
         Slot::Body => "Body",
+        Slot::Back => "Back",
     }
 }
 
@@ -232,7 +249,8 @@ fn unwear(store: &Store, character_id: &str, arg: &str) -> Result<Reply> {
     let slot = find_slot(arg).or_else(|| find_item(arg).map(|d| d.slot));
     let Some(slot) = slot else {
         return Ok(err(
-            "Take off what? Try `/unwear head` (or face, neck, feet), or an item's name.".into(),
+            "Take off what? Try `/unwear head` (or face, neck, body, feet, back), or an item's name."
+                .into(),
         ));
     };
     match unequip(store, character_id, slot)? {
@@ -247,6 +265,82 @@ fn unwear(store: &Store, character_id: &str, arg: &str) -> Result<Reply> {
             "{} isn't wearing anything there.",
             display_name(character_id)
         ))),
+    }
+}
+
+fn names(items: &[&ItemDef]) -> String {
+    let n: Vec<&str> = items.iter().map(|d| d.name).collect();
+    n.join(", ")
+}
+
+/// The reply once several items have been put on.
+fn dressed(character_id: &str, d: &Dressed, opening: &str) -> Reply {
+    let who = display_name(character_id);
+    let mut s = match d.on.as_slice() {
+        [] => format!("{who} can't wear any of that today."),
+        on => format!("{opening} {who} is wearing: **{}**.", names(on)),
+    };
+    if !d.missing.is_empty() {
+        let _ = write!(s, "\n\nLeft off for now: {}.", names(&d.missing));
+    }
+    for r in &d.rewards {
+        let _ = write!(s, "\n\n{}", r.message());
+    }
+    let mut reply = ok(s);
+    reply.actions.push(Action::WardrobeChanged {
+        character_id: character_id.to_string(),
+    });
+    reply
+}
+
+/// `/outfit` lists them, `/outfit <name>` puts one on, `/outfit save
+/// <name>` keeps what is worn now, `/outfit delete <name>` forgets one.
+fn outfits(store: &Store, ctx: &Ctx<'_>, character_id: &str, arg: &str) -> Result<Reply> {
+    let (word, rest) = arg
+        .split_once(char::is_whitespace)
+        .map_or((arg, ""), |(a, b)| (a, b.trim()));
+    match word.to_ascii_lowercase().as_str() {
+        "" | "list" => {
+            let all = saved_outfits(store)?;
+            if all.is_empty() {
+                return Ok(ok("No outfits saved yet. Dress up in `/wardrobe`, then \
+                              `/outfit save movie night` keeps the look."
+                    .into()));
+            }
+            let mut s = String::from("**Outfits**\n\n");
+            for o in &all {
+                let _ = writeln!(s, "- **{}**: {}", md(&o.name), names(&o.items));
+            }
+            let mut reply = ok(s);
+            reply.buttons = all
+                .iter()
+                .take(4)
+                .map(|o| littleguy_work::Button {
+                    label: o.name.clone(),
+                    command: format!("/outfit {}", o.name),
+                })
+                .collect();
+            Ok(reply)
+        }
+        "save" => {
+            let o = save_outfit(store, character_id, rest)?;
+            Ok(ok(format!(
+                "Saved **{}**: {}. `/outfit {}` puts it on.",
+                md(&o.name),
+                names(&o.items),
+                o.name
+            )))
+        }
+        "delete" => Ok(if delete_outfit(store, rest)? {
+            ok("Forgot that outfit.".into())
+        } else {
+            err("There's no outfit of that name. `/outfit` lists them.".into())
+        }),
+        _ => {
+            let o = find_outfit(store, arg)?;
+            let d = dress(store, character_id, &o.items, ctx.now, ctx.tz)?;
+            Ok(dressed(character_id, &d, "Looking good!"))
+        }
     }
 }
 

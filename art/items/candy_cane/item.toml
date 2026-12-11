@@ -1,0 +1,5 @@
+# Candy cane.
+id = "candy_cane"
+name = "Candy cane"
+slot = "feet"
+pivot = [2, 9]

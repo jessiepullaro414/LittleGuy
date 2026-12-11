@@ -176,6 +176,6 @@ fn bundled_items_load() {
     assert!(found.len() >= 8, "{}", found.len());
     for (p, r) in found {
         let item = r.unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-        assert!(item.art.width <= 20 && item.art.height <= 10, "{}", item.id);
+        assert!(item.art.width <= 48 && item.art.height <= 22, "{}", item.id);
     }
 }

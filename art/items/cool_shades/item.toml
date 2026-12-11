@@ -1,0 +1,25 @@
+# Cool shades: dark lenses, a white glint. Eye spacing as in round_glasses.
+id = "cool_shades"
+name = "Cool shades"
+slot = "face"
+pivot = [8, 3]
+
+[packs.franklin]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.fiona]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.kerrigan]
+art = "narrow.txt"
+pivot = [6, 2]
+
+[packs.rob]
+art = "rob.txt"
+pivot = [8, 3]
+
+[packs.cruiser]
+art = "cruiser.txt"
+pivot = [14, 4]

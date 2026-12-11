@@ -1,0 +1,5 @@
+# Rubber duck. Explain the bug to it.
+id = "rubber_duck"
+name = "Rubber duck"
+slot = "feet"
+pivot = [5, 7]

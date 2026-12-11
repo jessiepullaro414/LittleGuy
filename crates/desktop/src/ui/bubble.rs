@@ -518,6 +518,8 @@ pub enum Hit {
     Gear,
     Close,
     Send,
+    /// A command offered above the input.
+    Suggest(usize),
     Thumb,
     Link {
         msg: usize,
@@ -581,6 +583,21 @@ pub struct View<'a> {
     /// Only this part changed (DIP); everything outside is left as it was.
     pub clip: Option<D2D_RECT_F>,
     pub sel: Option<Sel>,
+    /// The commands offered above the input, and the one picked out.
+    pub suggest: &'a [super::suggest::Command],
+    pub suggest_sel: Option<usize>,
+}
+
+/// The box of offered commands, and each one's row in it.
+pub fn suggest_rects(g: &Geo, n: usize) -> (D2D_RECT_F, impl Fn(usize) -> D2D_RECT_F) {
+    let (row, pad) = (30.0, 5.0);
+    let bottom = g.pill.top - 6.0;
+    let top = bottom - n as f32 * row - 2.0 * pad;
+    let (l, r) = (g.pill.left, g.pill.right);
+    (rect(l, top, r, bottom), move |i| {
+        let y = top + pad + i as f32 * row;
+        rect(l + pad, y, r - pad, y + row)
+    })
 }
 
 // ---- text selection (within one message) --------------------------------------
@@ -1022,6 +1039,35 @@ pub fn paint(rt: &ID2D1RenderTarget, g: &Gfx, r: &Res, v: &View) {
                 draw_icon(rt, g, b, ICON_UP, sr, 15.0);
             }
         }
+        // The commands on offer, over the messages.
+        if !v.suggest.is_empty() {
+            let (bx, row) = suggest_rects(&geo, v.suggest.len());
+            set(t.panel);
+            rt.FillRoundedRectangle(&rrect(bx, 10.0), b);
+            set(t.pill_border);
+            rt.DrawRoundedRectangle(&rrect(bx, 10.0), b, 1.0, None);
+            for (i, (name, what)) in v.suggest.iter().enumerate() {
+                let r = row(i);
+                if v.suggest_sel == Some(i) || v.hover == Hit::Suggest(i) {
+                    set(t.hover);
+                    rt.FillRoundedRectangle(&rrect(r, 6.0), b);
+                }
+                let mut x = r.left + 10.0;
+                for (text, c, size) in [(name, t.text, 14.0), (what, t.text2, 12.5)] {
+                    let Ok(l) = g.layout(text, &g.small, (r.right - x).max(1.0)) else {
+                        continue;
+                    };
+                    let all = super::gfx::range(0, text.encode_utf16().count() as u32);
+                    let _ = l.SetFontSize(size, all);
+                    let mut m = DWRITE_TEXT_METRICS::default();
+                    let _ = l.GetMetrics(&mut m);
+                    set(c);
+                    let y = (r.top + r.bottom - m.height) / 2.0;
+                    rt.DrawTextLayout(Vector2 { x, y }, &l, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    x = (x + m.width + 12.0).max(r.left + 118.0);
+                }
+            }
+        }
         if v.clip.is_some() {
             rt.PopAxisAlignedClip();
         }
@@ -1039,6 +1085,13 @@ pub fn hit_test(v: &View, x: f32, y: f32) -> Hit {
     }
     if contains(&geo.send, x, y) {
         return Hit::Send;
+    }
+    if !v.suggest.is_empty() {
+        let (bx, row) = suggest_rects(&geo, v.suggest.len());
+        if contains(&bx, x, y) {
+            let at = (0..v.suggest.len()).find(|i| contains(&row(*i), x, y));
+            return at.map_or(Hit::None, Hit::Suggest);
+        }
     }
     if let Some(th) = thumb_rect(&geo, v.content_h, v.scroll, true) {
         if x >= th.left - 4.0 && x <= th.right + 2.0 && y >= th.top && y <= th.bottom {

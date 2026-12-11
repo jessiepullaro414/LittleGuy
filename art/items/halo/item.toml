@@ -1,0 +1,14 @@
+# Halo: floats above the head.
+id = "halo"
+name = "Halo"
+slot = "head"
+pivot = [7, 9]
+
+[packs.franklin]
+offset = [0, 2]
+
+[packs.fiona]
+offset = [0, 2]
+
+[packs.kerrigan]
+offset = [0, 1]

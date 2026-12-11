@@ -1,0 +1,27 @@
+# Hero cape, blowing in the wind behind the back.
+id = "cape"
+name = "Hero cape"
+slot = "back"
+anchor = "waist"
+pivot = [24, 17]
+
+[packs.walrus]
+offset = [0, -1]
+
+[packs.penguin]
+offset = [0, 2]
+
+[packs.franklin]
+offset = [0, -1]
+
+[packs.fiona]
+offset = [0, -1]
+
+[packs.kerrigan]
+offset = [0, 2]
+
+[packs.kirby]
+offset = [0, 1]
+
+[packs.rob]
+offset = [0, -1]

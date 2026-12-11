@@ -20,7 +20,7 @@ use littleguy_agent::{
 };
 use littleguy_character::{
     AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, ImportOutcome, Input,
-    Item, Outfit, Output,
+    Item, Margins, Outfit, Output,
 };
 use littleguy_core::config::{model_credential_ref, ModelProfile};
 use littleguy_core::instructions::{self, InstructionsCache};
@@ -68,6 +68,8 @@ const TIMER_AGENT: usize = 3;
 const TIMER_JOBS: usize = 4;
 /// The end of a `/focus` session.
 const TIMER_FOCUS: usize = 5;
+/// The next reminder is due (or it is time to look again).
+const TIMER_REMIND: usize = 6;
 /// A script finished on its worker thread.
 const WM_SCRIPT_DONE: u32 = WM_APP + 6;
 /// An MCP tool call is waiting for approval (or stopped waiting).
@@ -154,6 +156,9 @@ struct App {
     /// items, and the buffer frames are composed into.
     items: Vec<Item>,
     outfit: Outfit,
+    /// Room around the frame for what is worn (a tall hat, wings).
+    pad: Margins,
+    reminders: crate::remind::Reminders,
     compose_buf: Vec<u8>,
     /// Reward lines (XP, level, achievements) not yet shown.
     reward_notes: Vec<String>,
@@ -438,6 +443,8 @@ pub fn run() -> Result<(), BoxError> {
         transcript_stale: true,
         items: load_items(),
         outfit: Outfit::empty(),
+        pad: Margins::ZERO,
+        reminders: Default::default(),
         compose_buf: Vec::new(),
         reward_notes: Vec::new(),
         active_runs: Vec::new(),
@@ -458,6 +465,7 @@ pub fn run() -> Result<(), BoxError> {
     app.draw();
     app.tray.add();
     app.refresh_season();
+    app.load_reminders();
     app.jobs_paused = app
         .store
         .as_ref()
@@ -669,18 +677,22 @@ impl App {
         let rgba: &[u8] = if self.outfit.is_empty() {
             &frame.rgba
         } else {
-            self.outfit.compose_into(anim, index, &mut self.compose_buf);
+            self.outfit
+                .compose_padded_into(anim, index, self.pad, &mut self.compose_buf);
             &self.compose_buf
         };
+        // The window is the frame and the room around it; `pos` is where
+        // the frame is.
+        let (pad, s) = (self.pad, self.scale as i32);
         if let Err(e) = self.surface.present(
             self.sprite,
             rgba,
-            frame.width,
-            frame.height,
+            frame.width + pad.left + pad.right,
+            frame.height + pad.top + pad.bottom,
             self.scale,
             false,
-            self.pos.0,
-            self.pos.1,
+            self.pos.0 - pad.left as i32 * s,
+            self.pos.1 - pad.top as i32 * s,
         ) {
             tracing::warn!(error = %e, "UpdateLayeredWindow failed");
         }
@@ -1005,15 +1017,10 @@ impl App {
         let (w, h, min_h) = chat::panel_size(mon.dpi);
         let s = mon.dpi.max(96) as f32 / 96.0;
         let gap = (chat::GAP * s).round() as i32;
-        let bubble = geometry::anchor_bubble(
-            self.sprite_rect(),
-            w,
-            h,
-            min_h,
-            mon.work,
-            gap,
-            tail::size_px(s),
-        );
+        // The bubble goes above the hat.
+        let mut sprite = self.sprite_rect();
+        sprite.top -= (self.outfit.hat_height(self.pack()) * self.scale) as i32;
+        let bubble = geometry::anchor_bubble(sprite, w, h, min_h, mon.work, gap, tail::size_px(s));
         chat::Placement {
             bubble,
             w,
@@ -1258,7 +1265,7 @@ impl App {
     }
 
     /// The desktop's own helpers: `/watch`, `/focus`, `/digest`, `/clip`,
-    /// and the `/wardrobe` window.
+    /// `/remind`, the `/wardrobe` window, and the fun ones.
     /// `None` for anything else.
     fn helper_command(&mut self, text: &str) -> Option<Submitted> {
         let body = text.strip_prefix('/')?;
@@ -1284,6 +1291,17 @@ impl App {
             }
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
+            "remind" | "reminder" | "reminders" => self.remind_command(rest),
+            "roll" => crate::fun::roll(rest, &mut dice()),
+            "flip" => Ok(crate::fun::flip(&mut dice())),
+            "pick" => crate::fun::pick(rest, &mut dice()),
+            "8ball" => Ok(crate::fun::eight_ball(&mut dice())),
+            "dance" => {
+                let event_id = Timestamp::now().as_nanosecond() as u64;
+                self.feed(Input::Dance { event_id });
+                let name = littleguy_work::fmt::md(self.pack().name());
+                Ok(format!("*{name} dances!*"))
+            }
             _ => return None,
         };
         tracing::info!(command = %name, error = result.is_err(), "helper command ran");
@@ -1463,6 +1481,68 @@ impl App {
             }
             self.feed(if d.ok { Input::Notify } else { Input::Error });
         }
+    }
+
+    fn load_reminders(&mut self) {
+        let saved = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_setting(crate::remind::SETTING).ok().flatten());
+        self.reminders = crate::remind::Reminders::load(&saved.unwrap_or_default());
+        self.arm_reminders();
+    }
+
+    fn remind_command(&mut self, rest: &str) -> Result<String, String> {
+        if self.store.is_none() {
+            return Err("Reminders need the local database, and it isn't available.".into());
+        }
+        let now = Timestamp::now();
+        let req = crate::remind::parse(rest, now, &self.tz)?;
+        let reply = self.reminders.handle(req, now, &self.tz)?;
+        self.save_setting(crate::remind::SETTING, &self.reminders.save());
+        self.arm_reminders();
+        Ok(reply)
+    }
+
+    /// Set the timer for the next reminder. Timers stop while the computer
+    /// sleeps, so a far one is looked at again every ten minutes.
+    fn arm_reminders(&self) {
+        unsafe {
+            match self.reminders.next_ms() {
+                Some(at) => {
+                    let ms = (at - now_ms()).clamp(50, 600_000) as u32;
+                    SetTimer(Some(self.sprite), TIMER_REMIND, ms, None);
+                }
+                None => {
+                    let _ = KillTimer(Some(self.sprite), TIMER_REMIND);
+                }
+            }
+        }
+    }
+
+    /// Say the reminders that are due. They were asked for, so they show in
+    /// quiet mode and a focus session too.
+    fn pump_reminders(&mut self) {
+        let due = self.reminders.take_due(now_ms());
+        if !due.is_empty() {
+            self.save_setting(crate::remind::SETTING, &self.reminders.save());
+            let ws = self.workspace.0.clone();
+            for r in &due {
+                let what = crate::remind::what(r);
+                self.job_note(&ws, &format!("**Reminder:** {what}"));
+            }
+            let plain: Vec<&str> = due
+                .iter()
+                .map(|r| match r.text.as_str() {
+                    "" => "Time's up.",
+                    t => t,
+                })
+                .collect();
+            tracing::info!(count = due.len(), "reminder");
+            self.tray.notify("Reminder", &plain.join("\n"));
+            self.feed(Input::Notify);
+        }
+        self.arm_reminders();
     }
 
     /// Quiet mode, or a focus session: no tray pop-ups for good news.
@@ -1874,6 +1954,7 @@ impl App {
                 if character_id == self.pack().id() {
                     self.rebuild_outfit();
                     self.draw();
+                    self.place_chat();
                 }
             }
             WorkAction::JournalAdded { .. } | WorkAction::ReportDrafted => {}
@@ -2681,6 +2762,14 @@ impl App {
             }
             _ => Outfit::empty(),
         };
+        self.pad = match self.outfit.is_empty() {
+            true => Margins::ZERO,
+            // Nothing hangs below the feet, where the taskbar often is.
+            false => Margins {
+                bottom: 0,
+                ..self.outfit.margins(&self.packs[self.current])
+            },
+        };
         self.refresh_wardrobe();
     }
 
@@ -2757,14 +2846,34 @@ impl App {
         }
     }
 
+    /// The wardrobe window's "Surprise me".
+    fn wardrobe_surprise(&mut self) -> Option<String> {
+        let store = self.store.as_ref()?;
+        let character_id = self.pack().id().to_string();
+        let now = Timestamp::now();
+        let seed = now.as_nanosecond() as u64;
+        let done = littleguy_rewards::surprise(store, &character_id, seed, now, &self.tz);
+        let said = match done {
+            Ok(d) => {
+                let mut s = String::from("Ta-da!");
+                for r in &d.rewards {
+                    s.push(' ');
+                    s.push_str(&r.message());
+                }
+                s
+            }
+            Err(e) => return Some(e.message()),
+        };
+        self.apply_action(WorkAction::WardrobeChanged { character_id });
+        Some(said)
+    }
+
     /// The wardrobe window's "Take it all off".
     fn wardrobe_clear(&mut self) -> Option<String> {
         let store = self.store.as_ref()?;
         let character_id = self.pack().id().to_string();
-        for e in littleguy_rewards::equipped(store, &character_id).ok()? {
-            if let Err(e) = littleguy_rewards::unequip(store, &character_id, e.slot) {
-                return Some(e.message());
-            }
+        if let Err(e) = littleguy_rewards::undress(store, &character_id) {
+            return Some(e.message());
         }
         self.apply_action(WorkAction::WardrobeChanged { character_id });
         Some("All off.".into())
@@ -2773,14 +2882,22 @@ impl App {
     /// Seasonal items coming into (or out of) season: say so once at start.
     fn refresh_season(&mut self) {
         let Some(store) = &self.store else { return };
-        match littleguy_rewards::refresh_season(store, Timestamp::now(), &self.tz) {
+        let now = Timestamp::now();
+        let news = littleguy_rewards::catch_up(store, now).and_then(|mut new| {
+            new.extend(littleguy_rewards::refresh_season(store, now, &self.tz)?);
+            Ok(new)
+        });
+        match news {
             Ok(rewards) if !rewards.is_empty() => {
-                tracing::info!(count = rewards.len(), quiet = self.quiet, "season news");
-                let text = rewards
-                    .iter()
-                    .map(littleguy_rewards::Reward::message)
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                tracing::info!(count = rewards.len(), quiet = self.quiet, "wardrobe news");
+                let text = match rewards.len() {
+                    1..=3 => rewards
+                        .iter()
+                        .map(littleguy_rewards::Reward::message)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    n => format!("{n} new things in the wardrobe. /wardrobe shows them."),
+                };
                 if !self.hushed() {
                     self.tray.notify("Little Guy", &text);
                 }
@@ -3316,6 +3433,10 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
+fn dice() -> crate::fun::Dice {
+    crate::fun::Dice::new(Timestamp::now().as_nanosecond() as u64)
+}
+
 fn show_chat() {
     let Some((p, topmost, transcript)) = with_app(|app| {
         if app.hidden_by_user {
@@ -3508,6 +3629,11 @@ pub fn wardrobe_pick(id: &str) -> Option<String> {
     with_app(|a| a.wardrobe_pick(id)).flatten()
 }
 
+/// The wardrobe window: "Surprise me".
+pub fn wardrobe_surprise() -> Option<String> {
+    with_app(|a| a.wardrobe_surprise()).flatten()
+}
+
 /// The wardrobe window: "Take it all off".
 pub fn wardrobe_clear() -> Option<String> {
     with_app(|a| a.wardrobe_clear()).flatten()
@@ -3671,6 +3797,11 @@ unsafe extern "system" fn sprite_proc(
                 jobs_tick(App::on_watch_done);
                 After::Nothing
             }
+            WM_TIMER if wparam.0 == TIMER_REMIND => {
+                let _ = KillTimer(Some(hwnd), TIMER_REMIND);
+                jobs_tick(App::pump_reminders);
+                After::Nothing
+            }
             WM_TIMER if wparam.0 == TIMER_FOCUS => {
                 let _ = KillTimer(Some(hwnd), TIMER_FOCUS);
                 jobs_tick(App::on_focus_timer);
@@ -3697,10 +3828,12 @@ unsafe extern "system" fn sprite_proc(
                     || wparam.0 == PBT_APMRESUMESUSPEND as usize =>
             {
                 jobs_tick(App::pump_jobs);
+                jobs_tick(App::pump_reminders);
                 After::Nothing
             }
             WM_TIMECHANGE => {
                 jobs_tick(App::pump_jobs);
+                jobs_tick(App::pump_reminders);
                 After::Nothing
             }
             WM_SHOW_EXISTING => {

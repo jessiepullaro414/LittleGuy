@@ -1,0 +1,21 @@
+# Flower lei.
+id = "flower_lei"
+name = "Flower lei"
+slot = "waist"
+anchor = "face"
+pivot = [8, -4]
+
+[packs.walrus]
+offset = [0, 2]
+
+[packs.penguin]
+offset = [0, -2]
+
+[packs.fiona]
+offset = [0, -2]
+
+[packs.kirby]
+offset = [0, 1]
+
+[packs.cruiser]
+offset = [0, -3]

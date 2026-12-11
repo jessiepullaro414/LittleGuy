@@ -17,14 +17,20 @@ pub enum Season {
     /// calendar; this window holds every night of it in most years (its
     /// eighth night ends by 2 January at the latest).
     Hanukkah,
+    /// February.
+    Valentines,
+    /// 1 June to 31 August.
+    Summer,
 }
 
 impl Season {
-    pub const ALL: [Season; 4] = [
+    pub const ALL: [Season; 6] = [
         Season::Winter,
         Season::Halloween,
         Season::Spring,
         Season::Hanukkah,
+        Season::Valentines,
+        Season::Summer,
     ];
 
     pub fn name(self) -> &'static str {
@@ -33,6 +39,8 @@ impl Season {
             Season::Halloween => "Halloween",
             Season::Spring => "spring",
             Season::Hanukkah => "Hanukkah",
+            Season::Valentines => "Valentine's",
+            Season::Summer => "summer",
         }
     }
 
@@ -43,6 +51,8 @@ impl Season {
             Season::Halloween => "October",
             Season::Spring => "March to May",
             Season::Hanukkah => "1 Dec to 2 Jan",
+            Season::Valentines => "February",
+            Season::Summer => "June to August",
         }
     }
 
@@ -54,6 +64,8 @@ impl Season {
             Season::Halloween => m == 10,
             Season::Spring => (3..=5).contains(&m),
             Season::Hanukkah => m == 12 || (m == 1 && d <= 2),
+            Season::Valentines => m == 2,
+            Season::Summer => (6..=8).contains(&m),
         }
     }
 }
@@ -61,7 +73,7 @@ impl Season {
 /// How an item is unlocked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unlock {
-    /// On reaching this level.
+    /// On reaching this level; level 1 is everyone's from the start.
     Level(u32),
     /// With this achievement (an id from [`ACHIEVEMENTS`]).
     Achievement(&'static str),
@@ -84,6 +96,15 @@ impl ItemDef {
             Unlock::Season(s) => Some(s),
             _ => None,
         }
+    }
+}
+
+const fn thing(id: &'static str, name: &'static str, slot: Slot, unlock: Unlock) -> ItemDef {
+    ItemDef {
+        id,
+        name,
+        slot,
+        unlock,
     }
 }
 
@@ -161,6 +182,153 @@ pub const CATALOG: &[ItemDef] = &[
         slot: Slot::Feet,
         unlock: Unlock::Season(Season::Hanukkah),
     },
+    thing(
+        "propeller_cap",
+        "Propeller cap",
+        Slot::Head,
+        Unlock::Level(1),
+    ),
+    thing("bandana", "Bandana", Slot::Waist, Unlock::Level(1)),
+    thing("rubber_duck", "Rubber duck", Slot::Feet, Unlock::Level(1)),
+    thing("balloon", "Balloon", Slot::Back, Unlock::Level(1)),
+    thing(
+        "cool_shades",
+        "Cool shades",
+        Slot::Face,
+        Unlock::Achievement("dressed_up"),
+    ),
+    thing("cowboy_hat", "Cowboy hat", Slot::Head, Unlock::Level(2)),
+    thing("moustache", "Moustache", Slot::Face, Unlock::Level(2)),
+    thing(
+        "cupcake",
+        "Cupcake",
+        Slot::Feet,
+        Unlock::Achievement("first_journal"),
+    ),
+    thing("striped_tee", "Striped tee", Slot::Body, Unlock::Level(3)),
+    thing(
+        "game_controller",
+        "Game controller",
+        Slot::Feet,
+        Unlock::Level(3),
+    ),
+    thing(
+        "chef_hat",
+        "Chef hat",
+        Slot::Head,
+        Unlock::Achievement("streak_3"),
+    ),
+    thing("headphones", "Headphones", Slot::Head, Unlock::Level(4)),
+    thing("necktie", "Necktie", Slot::Waist, Unlock::Level(4)),
+    thing("movie_glasses", "3D glasses", Slot::Face, Unlock::Level(4)),
+    thing(
+        "top_hat",
+        "Top hat",
+        Slot::Head,
+        Unlock::Achievement("ten_tasks"),
+    ),
+    thing("cape", "Hero cape", Slot::Back, Unlock::Level(5)),
+    thing("traffic_cone", "Traffic cone", Slot::Head, Unlock::Level(5)),
+    thing("hi_vis_vest", "Hi-vis vest", Slot::Body, Unlock::Level(5)),
+    thing(
+        "viking_helmet",
+        "Viking helmet",
+        Slot::Head,
+        Unlock::Level(6),
+    ),
+    thing("eye_patch", "Eye patch", Slot::Face, Unlock::Level(6)),
+    thing("boombox", "Boombox", Slot::Feet, Unlock::Level(6)),
+    thing("pirate_hat", "Pirate hat", Slot::Head, Unlock::Level(7)),
+    thing("gold_chain", "Gold chain", Slot::Waist, Unlock::Level(7)),
+    thing("tuxedo", "Tuxedo", Slot::Body, Unlock::Level(8)),
+    thing("jetpack", "Jetpack", Slot::Back, Unlock::Level(8)),
+    thing("swag_bag", "Bag of swag", Slot::Feet, Unlock::Level(8)),
+    thing("crown", "Crown", Slot::Head, Unlock::Level(9)),
+    thing("angel_wings", "Angel wings", Slot::Back, Unlock::Level(10)),
+    thing(
+        "trophy",
+        "Trophy",
+        Slot::Feet,
+        Unlock::Achievement("level_10"),
+    ),
+    thing(
+        "halo",
+        "Halo",
+        Slot::Head,
+        Unlock::Achievement("hundred_tasks"),
+    ),
+    thing(
+        "antlers",
+        "Reindeer antlers",
+        Slot::Head,
+        Unlock::Season(Season::Winter),
+    ),
+    thing(
+        "elf_hat",
+        "Elf hat",
+        Slot::Head,
+        Unlock::Season(Season::Winter),
+    ),
+    thing(
+        "fairy_lights",
+        "Fairy lights",
+        Slot::Waist,
+        Unlock::Season(Season::Winter),
+    ),
+    thing(
+        "candy_cane",
+        "Candy cane",
+        Slot::Feet,
+        Unlock::Season(Season::Winter),
+    ),
+    thing(
+        "menorah",
+        "Menorah",
+        Slot::Feet,
+        Unlock::Season(Season::Hanukkah),
+    ),
+    thing(
+        "pumpkin_hat",
+        "Pumpkin hat",
+        Slot::Head,
+        Unlock::Season(Season::Halloween),
+    ),
+    thing(
+        "skeleton_suit",
+        "Skeleton suit",
+        Slot::Body,
+        Unlock::Season(Season::Halloween),
+    ),
+    thing(
+        "bat_wings",
+        "Bat wings",
+        Slot::Back,
+        Unlock::Season(Season::Halloween),
+    ),
+    thing(
+        "bunny_ears",
+        "Bunny ears",
+        Slot::Head,
+        Unlock::Season(Season::Spring),
+    ),
+    thing(
+        "heart_glasses",
+        "Heart glasses",
+        Slot::Face,
+        Unlock::Season(Season::Valentines),
+    ),
+    thing(
+        "flower_lei",
+        "Flower lei",
+        Slot::Waist,
+        Unlock::Season(Season::Summer),
+    ),
+    thing(
+        "aloha_shirt",
+        "Aloha shirt",
+        Slot::Body,
+        Unlock::Season(Season::Summer),
+    ),
 ];
 
 /// An item by id.
@@ -191,7 +359,8 @@ pub fn find_slot(query: &str) -> Option<Slot> {
         "face" | "glasses" | "eyes" => Some(Slot::Face),
         "waist" | "neck" | "scarf" | "tie" => Some(Slot::Waist),
         "feet" | "prop" | "shoes" => Some(Slot::Feet),
-        "body" | "sweater" | "jumper" | "top" => Some(Slot::Body),
+        "body" | "sweater" | "jumper" | "top" | "shirt" => Some(Slot::Body),
+        "back" | "wings" => Some(Slot::Back),
         _ => None,
     }
 }
@@ -334,10 +503,12 @@ mod tests {
         assert!(s(9, 30).is_empty());
         assert_eq!(s(3, 1), vec!["spring"]);
         assert_eq!(s(5, 31), vec!["spring"]);
-        assert!(s(2, 28).is_empty());
-        assert!(s(6, 1).is_empty());
+        assert_eq!(s(2, 28), vec!["Valentine's"]);
+        assert_eq!(s(6, 1), vec!["summer"]);
+        assert_eq!(s(8, 31), vec!["summer"]);
+        assert!(s(9, 1).is_empty());
         // Leap day is outside spring.
-        assert!(Season::ALL.iter().all(|x| !x.contains(date(2028, 2, 29))));
+        assert!(!Season::Spring.contains(date(2028, 2, 29)));
     }
 
     #[test]
@@ -364,9 +535,10 @@ mod tests {
         assert_eq!(find_item("Winter hat").unwrap().id, "santa_hat");
         assert_eq!(find_item(" round-glasses ").unwrap().id, "round_glasses");
         assert_eq!(find_item("the beanie").unwrap().id, "beanie");
-        assert!(find_item("crown").is_none());
+        assert!(find_item("sombrero").is_none());
         assert_eq!(find_slot("Hat"), Some(Slot::Head));
         assert_eq!(find_slot("neck"), Some(Slot::Waist));
+        assert_eq!(find_slot("back"), Some(Slot::Back));
         assert_eq!(find_slot("tail"), None);
     }
 }

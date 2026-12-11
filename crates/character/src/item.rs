@@ -13,7 +13,7 @@
 //! format = 1
 //! id = "party_hat"
 //! name = "Party hat"
-//! slot = "head"            # head | face | waist | feet
+//! slot = "head"            # head | face | waist | body | feet | back
 //! anchor = "head"          # optional, defaults to the slot's anchor
 //! image = "item.png"
 //! pivot = [4, 7]           # the item pixel placed on the anchor
@@ -57,10 +57,19 @@ pub enum Slot {
     Feet,
     /// Sweaters: drawn on the body, under neckwear.
     Body,
+    /// Capes, wings: drawn behind the character.
+    Back,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 5] = [Slot::Head, Slot::Face, Slot::Waist, Slot::Body, Slot::Feet];
+    pub const ALL: [Slot; 6] = [
+        Slot::Head,
+        Slot::Face,
+        Slot::Waist,
+        Slot::Body,
+        Slot::Feet,
+        Slot::Back,
+    ];
 
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -69,6 +78,7 @@ impl Slot {
             Slot::Waist => "waist",
             Slot::Feet => "feet",
             Slot::Body => "body",
+            Slot::Back => "back",
         }
     }
 
@@ -80,20 +90,21 @@ impl Slot {
             Slot::Waist => AnchorName::Waist,
             Slot::Feet => AnchorName::Feet,
             // Packs rarely have a `body` anchor; the waist sits on the body.
-            Slot::Body => AnchorName::Waist,
+            Slot::Body | Slot::Back => AnchorName::Waist,
         }
     }
 
-    /// Draw order, lowest first: a sweater, neckwear over it, then glasses,
+    /// Draw order, lowest first: a cape (behind the character), a sweater, neckwear over it, then glasses,
     /// then hats (a brim may cover a frame's top), then a prop at the feet
     /// in front of all.
     pub fn z(&self) -> u8 {
         match self {
-            Slot::Body => 0,
-            Slot::Waist => 1,
-            Slot::Face => 2,
-            Slot::Head => 3,
-            Slot::Feet => 4,
+            Slot::Back => 0,
+            Slot::Body => 1,
+            Slot::Waist => 2,
+            Slot::Face => 3,
+            Slot::Head => 4,
+            Slot::Feet => 5,
         }
     }
 }
@@ -302,7 +313,7 @@ impl Item {
         let slot: Slot = raw
             .slot
             .parse()
-            .map_err(|_| field("slot", "must be head, face, waist, body or feet"))?;
+            .map_err(|_| field("slot", "must be head, face, waist, body, feet or back"))?;
         let anchor = match &raw.anchor {
             None => slot.default_anchor(),
             Some(a) => a

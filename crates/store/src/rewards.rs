@@ -364,6 +364,29 @@ mod tests {
     }
 
     #[test]
+    fn what_is_worn_survives_the_new_slots() {
+        let dir = std::env::temp_dir().join(format!("lg-slots-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("t.db");
+        {
+            let s = Store::open_with_migrations(&path, &crate::MIGRATIONS[..5]).unwrap();
+            s.unlock_item("beanie", "level", 1).unwrap();
+            s.equip_item("walrus", "head", "beanie", 7).unwrap();
+            assert!(s.equip_item("walrus", "body", "beanie", 1).is_err());
+        }
+        let s = Store::open(&path).unwrap();
+        let w = s.equipped_items("walrus").unwrap();
+        assert_eq!((w.len(), w[0].equipped_ms), (1, 7));
+        s.equip_item("walrus", "body", "beanie", 8).unwrap();
+        s.equip_item("walrus", "back", "beanie", 8).unwrap();
+        // Still tied to the inventory.
+        assert!(s.equip_item("walrus", "face", "nope", 8).is_err());
+        assert_eq!(s.equipped_items("walrus").unwrap().len(), 3);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn progress_survives_reopen() {
         let dir = std::env::temp_dir().join(format!("lg-rewards-store-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

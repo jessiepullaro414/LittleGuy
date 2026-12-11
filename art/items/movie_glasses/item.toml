@@ -1,0 +1,21 @@
+# 3D glasses: white card, one red lens and one blue.
+id = "movie_glasses"
+name = "3D glasses"
+slot = "face"
+pivot = [8, 3]
+
+[packs.franklin]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.fiona]
+art = "wide.txt"
+pivot = [9, 5]
+
+[packs.kerrigan]
+art = "narrow.txt"
+pivot = [6, 2]
+
+[packs.cruiser]
+art = "cruiser.txt"
+pivot = [14, 4]

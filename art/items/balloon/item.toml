@@ -1,0 +1,9 @@
+# A red balloon on a string.
+id = "balloon"
+name = "Balloon"
+slot = "back"
+anchor = "head"
+pivot = [-8, 13]
+
+[packs.kerrigan]
+offset = [0, 2]

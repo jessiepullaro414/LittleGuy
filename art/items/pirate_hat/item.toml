@@ -1,0 +1,17 @@
+# Pirate hat: a skull on charcoal, gold trim.
+id = "pirate_hat"
+name = "Pirate hat"
+slot = "head"
+pivot = [11, 7]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]

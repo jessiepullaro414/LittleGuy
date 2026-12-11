@@ -1,0 +1,5 @@
+# A bag of swag.
+id = "swag_bag"
+name = "Bag of swag"
+slot = "feet"
+pivot = [5, 10]

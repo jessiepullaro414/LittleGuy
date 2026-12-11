@@ -1,0 +1,8 @@
+# Crown: gold with three jewels.
+id = "crown"
+name = "Crown"
+slot = "head"
+pivot = [6, 6]
+
+[packs.kerrigan]
+offset = [0, 2]

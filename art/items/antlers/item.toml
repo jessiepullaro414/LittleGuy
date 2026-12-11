@@ -1,0 +1,8 @@
+# Reindeer antlers on a red band.
+id = "antlers"
+name = "Reindeer antlers"
+slot = "head"
+pivot = [10, 7]
+
+[packs.kerrigan]
+offset = [0, 2]

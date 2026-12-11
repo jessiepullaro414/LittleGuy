@@ -1,0 +1,8 @@
+# Elf hat: green, red trim, a bell.
+id = "elf_hat"
+name = "Elf hat"
+slot = "head"
+pivot = [7, 7]
+
+[packs.kerrigan]
+offset = [0, 2]

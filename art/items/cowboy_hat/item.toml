@@ -1,0 +1,17 @@
+# Cowboy hat: tan, red band, curled brim.
+id = "cowboy_hat"
+name = "Cowboy hat"
+slot = "head"
+pivot = [10, 8]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]

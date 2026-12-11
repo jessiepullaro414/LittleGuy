@@ -1,0 +1,17 @@
+# Traffic cone.
+id = "traffic_cone"
+name = "Traffic cone"
+slot = "head"
+pivot = [6, 9]
+
+[packs.walrus]
+offset = [0, 1]
+
+[packs.franklin]
+offset = [0, 1]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]

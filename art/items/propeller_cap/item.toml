@@ -1,0 +1,8 @@
+# Propeller cap: three colours and a green propeller.
+id = "propeller_cap"
+name = "Propeller cap"
+slot = "head"
+pivot = [7, 8]
+
+[packs.kerrigan]
+offset = [0, 2]

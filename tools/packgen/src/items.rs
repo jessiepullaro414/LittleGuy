@@ -9,7 +9,7 @@
 //! ```toml
 //! id = "party_hat"          # must equal the folder name
 //! name = "Party hat"
-//! slot = "head"             # head | face | waist | body | feet
+//! slot = "head"             # head | face | waist | body | feet | back
 //! anchor = "face"           # optional; default: the slot's own anchor
 //! pivot = [4, 7]            # pixel of item.txt placed on the anchor
 //!
@@ -39,12 +39,13 @@ use std::path::Path;
 
 use crate::{parse_palette, quote, read, write, Result};
 
-const SLOTS: [(&str, &str); 5] = [
+const SLOTS: [(&str, &str); 6] = [
     ("head", "head"),
     ("face", "face"),
     ("waist", "waist"),
     ("body", "waist"),
     ("feet", "feet"),
+    ("back", "waist"),
 ];
 const ANCHORS: [&str; 6] = ["head", "face", "neck", "waist", "body", "feet"];
 const MAX_SIDE: usize = 64;
@@ -123,7 +124,7 @@ fn build_item(dir: &Path, out_root: &Path, palette: &Palette) -> Result<()> {
         return Err(at("id must be [a-z0-9_-] and equal the folder name"));
     }
     let Some((_, default_anchor)) = SLOTS.iter().find(|(s, _)| *s == meta.slot) else {
-        return Err(at("slot must be head, face, waist or feet"));
+        return Err(at("slot must be head, face, waist, body, feet or back"));
     };
     let anchor = meta.anchor.as_deref().unwrap_or(default_anchor);
     if !ANCHORS.contains(&anchor) {

@@ -6,7 +6,7 @@
 //! keeps. After the buffer has grown once nothing is allocated per frame.
 
 use crate::item::{Item, Slot};
-use crate::pack::{AnchorName, Animation, CharacterPack};
+use crate::pack::{AnchorName, Animation, AnimationName, CharacterPack};
 
 /// Extra transparent space around the frame, in frame pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -86,12 +86,29 @@ impl Outfit {
     /// animation of `pack`. Pass it to [`Outfit::compose_padded_into`] (and
     /// grow the window by it) to show tall hats whole instead of clipped.
     pub fn margins(&self, pack: &CharacterPack) -> Margins {
+        let names: Vec<AnimationName> = pack.defined().into_iter().collect();
+        self.reach(pack, &names, |_| true)
+    }
+
+    /// How far what is worn reaches above the frame at rest, leaving out
+    /// what is on the back (a balloon is beside the head, not on it).
+    pub fn hat_height(&self, pack: &CharacterPack) -> u32 {
+        let reach = self.reach(pack, &[AnimationName::Idle], |s| s != Slot::Back);
+        reach.top
+    }
+
+    fn reach(
+        &self,
+        pack: &CharacterPack,
+        names: &[AnimationName],
+        counts: impl Fn(Slot) -> bool,
+    ) -> Margins {
         let (fw, fh) = pack.frame_size();
         let (fw, fh) = (fw as i64, fh as i64);
         let mut m = Margins::ZERO;
-        for name in pack.defined() {
+        for &name in names {
             let anim = pack.animation(name);
-            for l in &self.layers {
+            for l in self.layers.iter().filter(|l| counts(l.slot)) {
                 let Some(points) = anim.anchors.get(&l.anchor) else {
                     continue;
                 };
@@ -136,35 +153,49 @@ impl Outfit {
         let (fw, fh) = (frame.width as usize, frame.height as usize);
         let cw = fw + pad.left as usize + pad.right as usize;
         let ch = fh + pad.top as usize + pad.bottom as usize;
-        if pad == Margins::ZERO {
+        let base = Base {
+            rgba: &frame.rgba,
+            width: fw,
+            height: fh,
+            left: pad.left as i64,
+            top: pad.top as i64,
+        };
+        let whole = Pixels {
+            rgba: &frame.rgba,
+            width: fw as i64,
+            height: fh as i64,
+        };
+        let behind = self.layers.iter().filter(|l| l.slot == Slot::Back).count();
+        if pad == Margins::ZERO && behind == 0 {
             out.extend_from_slice(&frame.rgba);
         } else {
             out.resize(cw * ch * 4, 0);
-            for y in 0..fh {
-                let src = &frame.rgba[y * fw * 4..(y + 1) * fw * 4];
-                let start = ((y + pad.top as usize) * cw + pad.left as usize) * 4;
-                out[start..start + fw * 4].copy_from_slice(src);
+            if behind == 0 {
+                blend(out, cw, ch, &whole, base.left, base.top, |_, _| false);
             }
         }
-        for l in &self.layers {
-            let Some(&(ax, ay)) = anim.anchors.get(&l.anchor).and_then(|p| p.get(index)) else {
-                continue;
-            };
-            let x0 = ax as i64 + l.dx as i64 + pad.left as i64;
-            let y0 = ay as i64 + l.dy as i64 + pad.top as i64;
-            let base = Base {
-                rgba: &frame.rgba,
-                width: fw,
-                height: fh,
-                left: pad.left as i64,
-                top: pad.top as i64,
-            };
-            draw(out, cw, ch, l, x0, y0, &base);
+        // The layers are in draw order: those behind the character first.
+        for (i, l) in self.layers.iter().enumerate() {
+            let anchor = anim.anchors.get(&l.anchor).and_then(|p| p.get(index));
+            if let Some(&(ax, ay)) = anchor {
+                let x0 = ax as i64 + l.dx as i64 + base.left;
+                let y0 = ay as i64 + l.dy as i64 + base.top;
+                let art = Pixels {
+                    rgba: &l.rgba,
+                    width: l.width as i64,
+                    height: l.height as i64,
+                };
+                blend(out, cw, ch, &art, x0, y0, |x, y| {
+                    base.keeps(x, y, &l.in_front)
+                });
+            }
+            if i + 1 == behind {
+                blend(out, cw, ch, &whole, base.left, base.top, |_, _| false);
+            }
         }
     }
 }
 
-/// Straight-alpha "over" of the layer at `x0, y0`, clipped to the canvas.
 /// The bare frame and where it sits on the canvas, for `in_front` colours.
 struct Base<'a> {
     rgba: &'a [u8],
@@ -191,30 +222,46 @@ impl Base<'_> {
     }
 }
 
-fn draw(out: &mut [u8], cw: usize, ch: usize, l: &Layer, x0: i64, y0: i64, base: &Base<'_>) {
-    let (lw, lh) = (l.width as i64, l.height as i64);
+/// A straight RGBA8 picture.
+struct Pixels<'a> {
+    rgba: &'a [u8],
+    width: i64,
+    height: i64,
+}
+
+/// Straight-alpha "over" of `art` at `x0, y0`, clipped to the canvas,
+/// leaving alone the canvas pixels that `skip`.
+fn blend(
+    out: &mut [u8],
+    cw: usize,
+    ch: usize,
+    art: &Pixels<'_>,
+    x0: i64,
+    y0: i64,
+    skip: impl Fn(i64, i64) -> bool,
+) {
     let ys = (-y0).max(0);
-    let ye = lh.min(ch as i64 - y0);
+    let ye = art.height.min(ch as i64 - y0);
     let xs = (-x0).max(0);
-    let xe = lw.min(cw as i64 - x0);
+    let xe = art.width.min(cw as i64 - x0);
     for sy in ys..ye {
         let dy = (y0 + sy) as usize;
         for sx in xs..xe {
-            let s = ((sy * lw + sx) * 4) as usize;
-            let sa = l.rgba[s + 3];
-            if sa == 0 || base.keeps(x0 + sx, y0 + sy, &l.in_front) {
+            let s = ((sy * art.width + sx) * 4) as usize;
+            let src = &art.rgba[s..s + 4];
+            if src[3] == 0 || skip(x0 + sx, y0 + sy) {
                 continue;
             }
             let d = (dy * cw + (x0 + sx) as usize) * 4;
-            if sa == 255 {
-                out[d..d + 4].copy_from_slice(&l.rgba[s..s + 4]);
+            if src[3] == 255 {
+                out[d..d + 4].copy_from_slice(src);
                 continue;
             }
-            let (sa, da) = (sa as u32, out[d + 3] as u32);
+            let (sa, da) = (src[3] as u32, out[d + 3] as u32);
             let rest = da * (255 - sa) / 255;
             let oa = sa + rest;
             for c in 0..3 {
-                let v = (l.rgba[s + c] as u32 * sa + out[d + c] as u32 * rest) / oa;
+                let v = (src[c] as u32 * sa + out[d + c] as u32 * rest) / oa;
                 out[d + c] = v as u8;
             }
             out[d + 3] = oa as u8;
@@ -363,6 +410,28 @@ mod tests {
         let mut out = Vec::new();
         Outfit::new("p", &[&scarf, &sweater]).compose_into(&a, 0, &mut out);
         assert_eq!(px(&out, 4, 0, 0), G);
+    }
+
+    #[test]
+    fn a_cape_goes_behind_the_character() {
+        // A frame with a hole at (0,0).
+        let mut a = anim(2, 1, &[(0, 0)]);
+        a.frames[0].rgba[..4].copy_from_slice(&CLEAR);
+        let cape = item("cape", Slot::Back, 3, 1, R, (0, 0));
+        let hat = item("hat", Slot::Head, 1, 1, G, (-1, 0));
+        let mut out = Vec::new();
+        Outfit::new("p", &[&cape]).compose_into(&a, 0, &mut out);
+        assert_eq!(px(&out, 2, 0, 0), R, "through the hole");
+        assert_eq!(px(&out, 2, 1, 0), [9, 9, 9, 255], "behind the body");
+        // Past the frame's edge, with something else on top.
+        let pad = Margins {
+            right: 1,
+            ..Margins::ZERO
+        };
+        Outfit::new("p", &[&hat, &cape]).compose_padded_into(&a, 0, pad, &mut out);
+        assert_eq!(px(&out, 3, 0, 0), R);
+        assert_eq!(px(&out, 3, 1, 0), G);
+        assert_eq!(px(&out, 3, 2, 0), R);
     }
 
     #[test]

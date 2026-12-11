@@ -162,6 +162,8 @@ const HELP: &str = "\
 **Helpers**
 - Ctrl+Alt+Space opens this chat from any app (change it in Settings).
 - The Up arrow brings back what you sent before, to edit and send again.
+- Type `/` for the commands; Tab takes one. Ctrl+Shift+C copies my last answer, Ctrl+N starts a new chat.
+- `/remind 10m check the oven` · `/remind tomorrow at 9am stand-up` · `/remind` · `/remind cancel 1`
 - `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
 - `/focus 25 write the report` · `/focus` · `/focus stop`
 - `/digest` · `/digest save` · `/digest add C:\\code`
@@ -170,7 +172,9 @@ const HELP: &str = "\
 **Wardrobe and treats**
 - `/wardrobe` opens the wardrobe: click things to try them on · `/wardrobe list`
 - `/wear party hat` · `/unwear head` · `/xp` · `/achievements`
+- `/outfit save movie night` · `/outfit movie night` · `/surprise`
 - `/treat` (or `/treat a biscuit`) when Little Guy did a good job
+- `/dance` · `/roll 2d6` · `/flip` · `/pick pizza, tacos or sushi` · `/8ball will it work?`
 
 Due dates: today, tomorrow, fri, next mon, in 3 days, dec 12, 2026-12-12, eod; add `at 3pm` or `15:00`.";
 

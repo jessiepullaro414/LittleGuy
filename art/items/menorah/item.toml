@@ -1,0 +1,5 @@
+# Menorah, all nine lit.
+id = "menorah"
+name = "Menorah"
+slot = "feet"
+pivot = [6, 11]

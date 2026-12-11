@@ -16,7 +16,7 @@
 use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
 use super::gfx::{self, Gfx, Theme};
 use super::history::History;
-use super::{colorref, lparam_pt, set_clipboard, tail};
+use super::{colorref, lparam_pt, set_clipboard, suggest, tail};
 use crate::geometry::{BubblePlacement, TailEdge};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -43,6 +43,12 @@ const WM_APP_COPY: u32 = WM_APP + 3;
 const WM_APP_ESCAPE: u32 = WM_APP + 4;
 /// Up (0) or Down (1) at the edge of the input's text.
 const WM_APP_RECALL: u32 = WM_APP + 5;
+/// Up (0), Down (1) or Tab (2) while commands are on offer.
+const WM_APP_SUGGEST: u32 = WM_APP + 6;
+/// Ctrl+Shift+C: copy the last answer.
+const WM_APP_COPY_LAST: u32 = WM_APP + 7;
+/// Ctrl+N: a new chat.
+const WM_APP_NEW: u32 = WM_APP + 8;
 const ID_EDIT: i32 = 100;
 const MAX_INPUT_LINES: i32 = 6;
 const MAX_INPUT_CHARS: usize = 8000;
@@ -119,6 +125,9 @@ struct Chat {
     input_focus: bool,
     /// What was sent, for the Up and Down arrows.
     history: History,
+    /// The commands on offer while one is typed, and the one picked out.
+    suggest: Vec<suggest::Command>,
+    suggest_sel: Option<usize>,
     hover: Hit,
     pressed: Hit,
     tracking: bool,
@@ -155,6 +164,8 @@ struct TailPos {
 
 thread_local! {
     static CHAT: RefCell<Option<Chat>> = const { RefCell::new(None) };
+    /// The next tab character belongs to a Tab that took a command.
+    static EAT_TAB: Cell<bool> = const { Cell::new(false) };
     static EDIT_STYLE: Cell<Option<EditStyle>> = const { Cell::new(None) };
     static TAIL: Cell<TailPos> = const { Cell::new(TailPos { hwnd: 0, bottom: true, tip_offset: 0, tip_x: 0, height: 0 }) };
 }
@@ -407,6 +418,8 @@ fn create(dpi: u32, topmost: bool) -> Result<()> {
             input_empty: true,
             input_focus: false,
             history: History::default(),
+            suggest: Vec::new(),
+            suggest_sel: None,
             hover: Hit::None,
             pressed: Hit::None,
             tracking: false,
@@ -523,6 +536,8 @@ impl Chat {
             labels: &self.labels,
             clip: None,
             sel: self.sel,
+            suggest: &self.suggest,
+            suggest_sel: self.suggest_sel,
         }
     }
 
@@ -992,7 +1007,15 @@ impl Chat {
         } else {
             self.history.newer(&now)
         };
-        let Some(text) = text else { return };
+        if let Some(text) = text {
+            self.fill_input(&text);
+            // Recalled, not typed: Up and Down go on through the history.
+            self.offer(Vec::new());
+        }
+    }
+
+    /// Replace the input's text, with the cursor at its end.
+    fn fill_input(&mut self, text: &str) {
         unsafe {
             let t = HSTRING::from(text.replace('\n', "\r\n"));
             let _ = SetWindowTextW(self.edit, &t);
@@ -1025,6 +1048,47 @@ impl Chat {
             }
             self.input_lines = lines;
         }
+        // Commands are short; a long message isn't one.
+        let long = unsafe { GetWindowTextLengthW(self.edit) } > 32;
+        self.offer(match long {
+            true => Vec::new(),
+            false => suggest::matches(&super::window_text(self.edit)),
+        });
+    }
+
+    /// Offer these commands (none closes the list).
+    fn offer(&mut self, commands: Vec<suggest::Command>) {
+        if self.suggest != commands {
+            self.suggest = commands;
+            self.suggest_sel = None;
+            self.hover = Hit::None;
+            self.invalidate();
+        }
+    }
+
+    /// Put the `i`th command on offer in the input.
+    fn take_offer(&mut self, i: usize) {
+        if let Some((name, _)) = self.suggest.get(i) {
+            self.fill_input(&format!("{name} "));
+        }
+        self.offer(Vec::new());
+    }
+
+    /// Up, Down or Tab while commands are on offer.
+    fn suggest_key(&mut self, key: usize) {
+        let n = self.suggest.len();
+        if n == 0 {
+            return;
+        }
+        let sel = match (key, self.suggest_sel) {
+            (2, s) => return self.take_offer(s.unwrap_or(0)),
+            (0, s) => s.map_or(n - 1, |i| (i + n - 1) % n),
+            (_, s) => s.map_or(0, |i| (i + 1) % n),
+        };
+        self.suggest_sel = Some(sel);
+        let (name, what) = self.suggest[sel];
+        super::uia::announce(&format!("{name}, {what}"));
+        self.invalidate();
     }
 
     fn update_hover(&mut self, x: f32, y: f32) {
@@ -1060,6 +1124,10 @@ impl Chat {
         match hit {
             Hit::Close => return Action::Hide,
             Hit::Gear => return Action::OpenSettings,
+            Hit::Suggest(i) => {
+                self.take_offer(i);
+                return Action::Focus(self.edit);
+            }
             Hit::Send => {
                 if self.streaming.is_some() && !is_approval_answer(&super::window_text(self.edit)) {
                     self.end_reply();
@@ -1149,7 +1217,32 @@ impl Chat {
                     crate::app::request_chat_placement();
                     Some((0, Action::None))
                 }
-                WM_APP_SEND => Some((0, self.send())),
+                WM_APP_SEND => match self.suggest_sel {
+                    // Enter on a command picked out of the list takes it.
+                    Some(i) => {
+                        self.take_offer(i);
+                        Some((0, Action::None))
+                    }
+                    None => Some((0, self.send())),
+                },
+                WM_APP_SUGGEST => {
+                    self.suggest_key(wp.0);
+                    Some((0, Action::None))
+                }
+                WM_APP_NEW => {
+                    if self.streaming.is_some() {
+                        return Some((0, Action::None));
+                    }
+                    Some((0, Action::Submit("/new".into())))
+                }
+                WM_APP_COPY_LAST => {
+                    let last = self.msgs.iter().rfind(|m| !m.user);
+                    if let Some(m) = last.filter(|m| !m.source.trim().is_empty()) {
+                        set_clipboard(hwnd, &m.source);
+                        super::uia::announce("Copied the last answer");
+                    }
+                    Some((0, Action::None))
+                }
                 WM_APP_RECALL => {
                     self.recall(wp.0 == 0);
                     Some((0, Action::None))
@@ -1357,7 +1450,12 @@ impl Chat {
                     Some((0, Action::None))
                 }
                 WM_APP_ESCAPE => {
-                    // Esc clears a selection first, then hides the panel.
+                    // Esc closes the list of commands or clears a selection
+                    // first, then hides the panel.
+                    if !self.suggest.is_empty() {
+                        self.offer(Vec::new());
+                        return Some((0, Action::None));
+                    }
                     if self.sel.take().is_some() {
                         self.invalidate();
                         return Some((0, Action::None));
@@ -1605,6 +1703,36 @@ unsafe extern "system" fn edit_proc(
                 let _ = PostMessageW(Some(parent), WM_APP_ESCAPE, WPARAM(0), LPARAM(0));
                 return LRESULT(0);
             }
+            // Commands on offer: Up, Down and Tab pick one.
+            WM_KEYDOWN
+                if [VK_UP, VK_DOWN, VK_TAB]
+                    .iter()
+                    .any(|k| k.0 as usize == wp.0)
+                    && !shift
+                    && !ctrl
+                    && with_chat(|c| !c.suggest.is_empty()) == Some(true) =>
+            {
+                let key = match VIRTUAL_KEY(wp.0 as u16) {
+                    VK_UP => 0,
+                    VK_DOWN => 1,
+                    _ => 2,
+                };
+                // Tab's own character, if it follows, is not typed.
+                EAT_TAB.set(key == 2);
+                let _ = PostMessageW(Some(parent), WM_APP_SUGGEST, WPARAM(key), LPARAM(0));
+                return LRESULT(0);
+            }
+            WM_CHAR if wp.0 == 0x09 && EAT_TAB.replace(false) => return LRESULT(0),
+            WM_KEYDOWN if wp.0 == 'C' as usize && ctrl && shift => {
+                let _ = PostMessageW(Some(parent), WM_APP_COPY_LAST, WPARAM(0), LPARAM(0));
+                return LRESULT(0);
+            }
+            WM_KEYDOWN if wp.0 == 'N' as usize && ctrl && !shift => {
+                let _ = PostMessageW(Some(parent), WM_APP_NEW, WPARAM(0), LPARAM(0));
+                return LRESULT(0);
+            }
+            // The control characters those keys also type.
+            WM_CHAR if ctrl && (wp.0 == 0x03 && shift || wp.0 == 0x0E) => return LRESULT(0),
             WM_KEYDOWN if wp.0 == 'C' as usize && ctrl => {
                 // Nothing selected in the input: copy the chat selection instead.
                 let (mut s, mut e) = (0u32, 0u32);
@@ -1767,6 +1895,43 @@ mod tests {
         }
         assert_eq!(key(VK_UP), "first!");
         assert_eq!(key(VK_DOWN), "a draft");
+
+        // Commands on offer as one is typed.
+        let typed = |text: &str| {
+            unsafe {
+                let _ = SetWindowTextW(edit, w!(""));
+                for c in text.encode_utf16() {
+                    SendMessageW(edit, WM_CHAR, Some(WPARAM(c as usize)), Some(LPARAM(0)));
+                }
+            }
+            pump();
+        };
+        let offered = || with_chat(|c| (c.suggest.len(), c.suggest_sel)).unwrap();
+        typed("/war");
+        assert_eq!(offered(), (1, None));
+        assert_eq!(key(VK_TAB), "/wardrobe ");
+        unsafe {
+            SendMessageW(edit, WM_CHAR, Some(WPARAM(9)), Some(LPARAM(0)));
+        }
+        assert_eq!(crate::ui::window_text(edit), "/wardrobe ", "no tab typed");
+        assert_eq!(offered(), (0, None));
+        typed("/");
+        assert_eq!(offered().0, suggest::MAX);
+        key(VK_DOWN);
+        assert_eq!(key(VK_DOWN), "/", "the input stays as it was");
+        assert_eq!(offered().1, Some(1));
+        assert_eq!(key(VK_RETURN), "/tasks ", "Enter takes it");
+        typed("/t");
+        assert!(offered().0 > 0);
+        key(VK_ESCAPE);
+        assert_eq!(offered().0, 0, "Esc closes the list, not the chat");
+        assert_eq!(crate::ui::window_text(edit), "/t");
+        // One recalled from the history offers nothing, so Up goes on.
+        send("/wardrobe list");
+        send("/ta");
+        assert_eq!(key(VK_UP), "/ta");
+        assert_eq!(offered().0, 0);
+        assert_eq!(key(VK_UP), "/wardrobe list");
         destroy();
     }
 }

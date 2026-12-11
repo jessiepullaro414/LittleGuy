@@ -12,19 +12,26 @@
 //!   (a level-up dances).
 //! - [`progress`], [`inventory`], [`equip`], [`unequip`], [`equipped`] and
 //!   [`outfit`] are the wardrobe; [`run_command`] handles `/xp`, `/level`,
-//!   `/wardrobe`, `/wear`, `/unwear` and `/achievements`.
+//!   `/wardrobe`, `/wear`, `/unwear`, `/outfit`, `/surprise` and
+//!   `/achievements`.
+//! - [`dress`], [`save_outfit`] and [`surprise`] put on several at once.
 //!
 //! Time is injected (`now` plus the user's time zone); seasons and streaks
 //! use the local date.
 
 mod catalog;
 mod commands;
+mod outfits;
 
 pub use catalog::{
     achievement, find_item, find_slot, item, AchievementDef, Goal, ItemDef, Season, Unlock,
     ACHIEVEMENTS, CATALOG,
 };
 pub use commands::{run_command, run_command_for, CHARACTER_SETTING};
+pub use outfits::{
+    delete_outfit, dress, find_outfit, save_outfit, saved_outfits, surprise, undress, Dressed,
+    SavedOutfit,
+};
 
 use littleguy_character::{Input, Item, Outfit, Slot};
 use littleguy_store::{JournalKind, Store, StoreError, TaskStatus, XpKind};
@@ -405,6 +412,22 @@ pub fn refresh_season(store: &Store, now: Timestamp, tz: &TimeZone) -> Result<Ve
     Ok(out)
 }
 
+/// Unlocks what the user has earned already: items for everyone, and items
+/// added to the app since they reached its level or achievement. Call at
+/// start-up; returns the new ones.
+pub fn catch_up(store: &Store, now: Timestamp) -> Result<Vec<Reward>> {
+    let now_ms = now.as_millisecond();
+    let mut out = Vec::new();
+    store.atomically(|s| {
+        unlock_level_items(s, progress(s)?.level, now_ms, &mut out)?;
+        for (id, _) in s.achievements()? {
+            unlock_achievement_items(s, &id, now_ms, &mut out)?;
+        }
+        Ok::<_, RewardsError>(())
+    })?;
+    Ok(out)
+}
+
 /// The animation input for a batch of rewards: `Dance` for a level-up,
 /// `Celebrate` for an achievement or a new item, `None` for XP alone (the
 /// app already celebrates a completed task). Event ids are stable per level,
@@ -444,9 +467,13 @@ fn push_achievement(s: &Store, id: &'static str, now_ms: i64, out: &mut Vec<Rewa
         id: a.id,
         name: a.name,
     });
+    unlock_achievement_items(s, id, now_ms, out)
+}
+
+fn unlock_achievement_items(s: &Store, id: &str, now_ms: i64, out: &mut Vec<Reward>) -> Result<()> {
     for i in CATALOG
         .iter()
-        .filter(|i| i.unlock == Unlock::Achievement(id))
+        .filter(|i| matches!(i.unlock, Unlock::Achievement(a) if a == id))
     {
         if s.unlock_item(i.id, "achievement", now_ms)? {
             out.push(Reward::ItemUnlocked {
@@ -633,7 +660,8 @@ pub fn unequip(store: &Store, character_id: &str, slot: Slot) -> Result<Option<&
         .and_then(|id| item(&id)))
 }
 
-/// What `character_id` wears, in slot order (head, face, waist, feet).
+/// What `character_id` wears, in slot order (head, face, waist, feet,
+/// body, back).
 /// Rows naming items or slots this build does not know are skipped.
 pub fn equipped(store: &Store, character_id: &str) -> Result<Vec<Equipped>> {
     let mut out: Vec<Equipped> = store
@@ -665,6 +693,7 @@ pub fn outfit(store: &Store, character_id: &str, items: &[Item]) -> Result<Outfi
 /// How to unlock an item, as a short phrase.
 pub fn unlock_hint(def: &ItemDef) -> String {
     match def.unlock {
+        Unlock::Level(1) => "yours from the start".to_string(),
         Unlock::Level(l) => format!("reach level {l}"),
         Unlock::Achievement(id) => achievement(id).map_or_else(
             || "earn an achievement".to_string(),

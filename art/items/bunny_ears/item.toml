@@ -1,0 +1,8 @@
+# Bunny ears on a band.
+id = "bunny_ears"
+name = "Bunny ears"
+slot = "head"
+pivot = [8, 7]
+
+[packs.kerrigan]
+offset = [0, 2]

@@ -6,6 +6,27 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **42 new things to wear**, 54 in all: capes, wings, a jetpack, a crown, a
+  traffic cone, shades, a tuxedo, a bag of swag, and things for Halloween,
+  Christmas, Hanukkah, Valentine's, spring and summer. There is a new spot
+  to wear them, the back. Four are free from the start; the rest come with
+  levels, achievements and seasons, and anything already earned unlocks by
+  itself.
+- **The wardrobe window has tabs**, one per spot, and "Surprise me", which
+  picks an outfit. `/surprise` does it from the chat.
+- **Outfits**: `/outfit save movie night` keeps the look, `/outfit movie
+  night` puts it back on.
+- **Commands as you type**: `/` in the chat offers the commands. Up and Down
+  choose, Tab takes one.
+- **Reminders**: `/remind 10m check the oven`, `/remind 3pm call Sam`. They
+  outlast a restart.
+- Ctrl+Shift+C copies the last answer and Ctrl+N starts a new chat.
+- For fun: `/dance`, `/roll 2d6`, `/flip`, `/pick pizza, tacos or sushi` and
+  `/8ball`.
+- Hats and wings show whole on the desktop instead of being cut off at the
+  edge of the character, and the chat opens above a tall hat.
+- Fixed: the ugly Christmas sweater could not be worn. The database refused
+  anything on the body.
 - **Up arrow in the chat** brings back what you sent before, to edit and send
   again; Down comes forward to what you were typing. It remembers the last 50
   messages, per workspace.

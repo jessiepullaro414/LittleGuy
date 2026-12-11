@@ -1,0 +1,5 @@
+# Trophy.
+id = "trophy"
+name = "Trophy"
+slot = "feet"
+pivot = [5, 9]

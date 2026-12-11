@@ -1,0 +1,5 @@
+# Cupcake with sprinkles and a cherry.
+id = "cupcake"
+name = "Cupcake"
+slot = "feet"
+pivot = [5, 8]

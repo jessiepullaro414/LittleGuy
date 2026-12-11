@@ -1,0 +1,26 @@
+# Headphones: a band over the head, red cups. Wider heads have a wider pair.
+id = "headphones"
+name = "Headphones"
+slot = "head"
+pivot = [11, 2]
+
+[packs.franklin]
+art = "wide.txt"
+pivot = [13, 2]
+
+[packs.fiona]
+art = "wide.txt"
+pivot = [13, 2]
+
+[packs.kerrigan]
+offset = [0, 1]
+art = "wide.txt"
+pivot = [13, 2]
+
+[packs.kirby]
+art = "wide.txt"
+pivot = [13, 2]
+
+[packs.rob]
+art = "wide.txt"
+pivot = [13, 2]

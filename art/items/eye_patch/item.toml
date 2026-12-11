@@ -1,0 +1,24 @@
+# Eye patch over one eye.
+id = "eye_patch"
+name = "Eye patch"
+slot = "face"
+pivot = [11, 6]
+
+[packs.franklin]
+offset = [1, 0]
+
+[packs.fiona]
+offset = [1, 0]
+
+[packs.kerrigan]
+offset = [-2, 0]
+art = "silver.txt"
+pivot = [11, 6]
+
+[packs.rob]
+art = "silver.txt"
+pivot = [11, 6]
+
+[packs.cruiser]
+art = "cruiser.txt"
+pivot = [-5, 4]

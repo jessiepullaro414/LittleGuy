@@ -1,0 +1,5 @@
+# Game controller.
+id = "game_controller"
+name = "Game controller"
+slot = "feet"
+pivot = [7, 7]

@@ -1,0 +1,27 @@
+# Striped necktie, under the chin.
+id = "necktie"
+name = "Necktie"
+slot = "waist"
+anchor = "face"
+pivot = [3, -4]
+
+[packs.walrus]
+offset = [0, 3]
+
+[packs.penguin]
+offset = [0, -1]
+
+[packs.franklin]
+offset = [0, 2]
+
+[packs.fiona]
+offset = [0, 1]
+
+[packs.kerrigan]
+offset = [0, 2]
+
+[packs.kirby]
+offset = [0, 2]
+
+[packs.cruiser]
+offset = [0, -4]

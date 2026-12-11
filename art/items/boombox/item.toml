@@ -1,0 +1,5 @@
+# Boombox.
+id = "boombox"
+name = "Boombox"
+slot = "feet"
+pivot = [7, 8]

@@ -295,7 +295,10 @@ id: 482"
 
 /// One chat picture: the walrus in `corner` of a pretend work area, the bubble
 /// anchored to it by `geometry::anchor_bubble`, with its tail.
-fn chat(g: &Gfx, theme: &Theme, corner: Corner, scale: f32, path: &str) -> Result<()> {
+///
+/// `typed` is what the input would hold, for the commands it offers.
+fn chat(g: &Gfx, theme: &Theme, corner: Corner, typed: &str, scale: f32, path: &str) -> Result<()> {
+    let offered = super::suggest::matches(typed);
     let dpi = (96.0 * scale).round() as u32;
     let labels = ChatLabels::new(g)?;
     let mut msgs = transcript(g)?;
@@ -348,6 +351,8 @@ fn chat(g: &Gfx, theme: &Theme, corner: Corner, scale: f32, path: &str) -> Resul
                 labels: &labels,
                 clip: None,
                 sel: None,
+                suggest: &offered,
+                suggest_sel: Some(0),
             };
             bubble::paint(&c.rt, g, &res, &view);
             c.rt.SetTransform(&Matrix3x2::identity());
@@ -512,6 +517,7 @@ fn wardrobe_shot(
     g: &Gfx,
     theme: &Theme,
     data: &wardrobe::Data,
+    tab: usize,
     scale: f32,
     path: &str,
 ) -> Result<()> {
@@ -527,6 +533,7 @@ fn wardrobe_shot(
         theme,
         data,
         status: wardrobe::DEFAULT_TIP,
+        tab,
         frame: 0,
         hover_close: false,
         stand_ins: true,
@@ -560,9 +567,15 @@ pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
         written.push(p.clone());
         p
     };
-    chat(&g, &light, Corner::BottomRight, scale, &file("chat-bottom"))?;
-    chat(&g, &light, Corner::TopLeft, scale, &file("chat-top"))?;
-    chat(&g, &dark, Corner::BottomLeft, scale, &file("chat-dark"))?;
+    for (name, theme, corner, typed) in [
+        ("chat-bottom", &light, Corner::BottomRight, ""),
+        ("chat-top", &light, Corner::TopLeft, ""),
+        ("chat-dark", &dark, Corner::BottomLeft, ""),
+        ("chat-commands", &light, Corner::BottomRight, "/w"),
+        ("chat-commands-dark", &dark, Corner::BottomRight, "/"),
+    ] {
+        chat(&g, theme, corner, typed, scale, &file(name))?;
+    }
 
     let (cfg, form) = sample_form(false);
     settings_shot(
@@ -635,11 +648,18 @@ pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
         &file("settings-warning"),
     )?;
     let packs = std::path::Path::new("packs");
-    if let Some(d) = wardrobe::sample(packs, "walrus", &["party_hat", "cozy_scarf"]) {
-        wardrobe_shot(&g, &light, &d, scale, &file("wardrobe-light"))?;
-    }
-    if let Some(d) = wardrobe::sample(packs, "kirby", &["santa_hat", "ugly_sweater"]) {
-        wardrobe_shot(&g, &dark, &d, scale, &file("wardrobe-dark"))?;
+    for (name, theme, pack, worn, tab) in [
+        ("head", &light, "walrus", &["top_hat", "cape"][..], 0),
+        ("face", &dark, "kirby", &["cool_shades", "gold_chain"], 1),
+        ("neck", &light, "fiona", &["crown", "bow_tie"], 2),
+        ("body", &dark, "penguin", &["tuxedo", "jetpack"], 3),
+        ("feet", &light, "kerrigan", &["pirate_hat", "trophy"], 4),
+        ("back", &dark, "rob", &["angel_wings", "halo"], 5),
+    ] {
+        if let Some(d) = wardrobe::sample(packs, pack, worn) {
+            let path = file(&format!("wardrobe-{name}"));
+            wardrobe_shot(&g, theme, &d, tab, scale, &path)?;
+        }
     }
     super::gfx::release_shared();
     Ok(written)

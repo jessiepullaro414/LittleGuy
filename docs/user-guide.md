@@ -96,7 +96,8 @@ the backup in its place, so a restore can itself be undone the same way.
   "Wardrobe..." in the tray menu) opens a window with everything there is to
   wear. Click something to put it on, click it again to take it off; the
   character on your desktop changes at once. `/wear` and `/unwear` do the
-  same from the chat.
+  same from the chat. "Surprise me" picks an outfit for you, and `/outfit
+  save <name>` keeps a look to put on again.
 - **Treats**: `/treat` (or `/treat a biscuit`) when Little Guy did a good job:
   it celebrates and thanks you in its own words.
   Tray > Character > Import character (.zip)... adds a character pack.
@@ -107,6 +108,13 @@ See [helpers.md](helpers.md).
 
 - **Ctrl+Alt+Space** opens the chat from any app (Settings, Companion, "Chat
   hotkey" changes it).
+- Type `/` in the chat for the commands (Up and Down choose, Tab takes one).
+  Up and Down otherwise bring back what you sent before. Ctrl+Shift+C copies
+  the last answer, Ctrl+N starts a new chat.
+- `/remind 10m check the oven`, `/remind 3pm call Sam`: a reminder, even if
+  Little Guy is restarted before then. `/remind` lists them.
+- For fun: `/dance`, `/roll 2d6`, `/flip`, `/pick pizza, tacos or sushi`,
+  `/8ball will it work?`.
 - `/watch cargo` (a running program) or `/watch C:\builds\out.log until
   Finished` (a log): Little Guy tells you when it's done, and looks worried
   if it failed.

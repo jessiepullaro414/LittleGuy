@@ -7,9 +7,9 @@ use littleguy_character::{
     discover, load_items, AnimationName, CharacterPack, Input, Item, Outfit, Slot,
 };
 use littleguy_rewards::{
-    award, award_action, celebration, equip, equipped, inventory, level_for, outfit, progress,
-    refresh_season, run_command, run_command_for, unequip, xp_for_level, ItemState, Reward,
-    RewardEvent, XpReason, CATALOG, CHARACTER_SETTING, JOURNAL_DAILY_CAP, TASK_XP,
+    award, award_action, catch_up, celebration, equip, equipped, inventory, level_for, outfit,
+    progress, refresh_season, run_command, run_command_for, unequip, xp_for_level, ItemState,
+    Reward, RewardEvent, XpReason, CATALOG, CHARACTER_SETTING, JOURNAL_DAILY_CAP, TASK_XP,
 };
 use littleguy_store::{Store, GENERAL_WORKSPACE};
 use littleguy_work::jiff::civil::{date, Date};
@@ -74,7 +74,7 @@ fn has_achievement(r: &[Reward], id: &str) -> bool {
 }
 
 // A day outside every season.
-const PLAIN: (i16, i8, i8) = (2026, 8, 10);
+const PLAIN: (i16, i8, i8) = (2026, 9, 3);
 
 fn plain(offset: i64) -> Timestamp {
     let d = date(PLAIN.0, PLAIN.1, PLAIN.2);
@@ -413,7 +413,7 @@ fn commands_reply_and_ignore_other_text() {
     let m = mine(&s, t, "/xp").markdown;
     assert!(m.contains("**Level 1** · 0 XP"), "{m}");
     assert!(m.contains("0 / 50 XP to level 2"), "{m}");
-    assert!(m.contains("Next unlock: Beanie at level 3"), "{m}");
+    assert!(m.contains("Next unlock: Cowboy hat at level 2"), "{m}");
     assert_eq!(mine(&s, t, "/level").markdown, m);
 
     let m = mine(&s, t, "/wardrobe").markdown;
@@ -423,7 +423,7 @@ fn commands_reply_and_ignore_other_text() {
 
     let r = mine(&s, t, "/wear");
     assert!(r.is_error);
-    let r = mine(&s, t, "/wear <b>cape</b>");
+    let r = mine(&s, t, "/wear <b>robe</b>");
     assert!(r.is_error && !r.markdown.contains("<b>"), "{}", r.markdown);
     let r = mine(&s, t, "/wear party hat");
     assert!(
@@ -516,15 +516,21 @@ fn the_eight_packs_still_load_and_wear_every_item_on_every_frame() {
         ["cruiser", "fiona", "franklin", "kerrigan", "kirby", "penguin", "rob", "walrus"]
     );
     let items = bundled_items();
-    let mut buf = Vec::new();
+    let (mut buf, mut bare) = (Vec::new(), Vec::new());
     for pack in &packs {
         let (fw, fh) = pack.frame_size();
         for item in &items {
             let o = Outfit::new(pack.id(), &[item]);
             let m = o.margins(pack);
-            // Small items stay within a few pixels of the frame.
+            // Most things stay near the frame; what is on the back (wings,
+            // a balloon) reaches further out.
+            let (up, out) = if item.slot == Slot::Back {
+                (20, 12)
+            } else {
+                (14, 4)
+            };
             assert!(
-                m.top <= 6 && m.left <= 2 && m.right <= 2 && m.bottom <= 2,
+                m.top <= up && m.left <= out && m.right <= out && m.bottom <= 5,
                 "{} on {}: {m:?}",
                 item.id,
                 pack.id()
@@ -534,17 +540,12 @@ fn the_eight_packs_still_load_and_wear_every_item_on_every_frame() {
                 for i in 0..anim.frames.len() {
                     o.compose_into(anim, i, &mut buf);
                     assert_eq!(buf.len(), (fw * fh * 4) as usize);
+                    Outfit::empty().compose_padded_into(anim, i, m, &mut bare);
+                    o.compose_padded_into(anim, i, m, &mut buf);
                     // The item really is drawn: the frame changed somewhere.
                     if anim.anchors.contains_key(&item.anchor) {
-                        assert_ne!(
-                            buf,
-                            anim.frames[i].rgba,
-                            "{} on {} {name} {i}",
-                            item.id,
-                            pack.id()
-                        );
+                        assert_ne!(buf, bare, "{} on {} {name} {i}", item.id, pack.id());
                     }
-                    o.compose_padded_into(anim, i, m, &mut buf);
                     assert_eq!(
                         buf.len(),
                         ((fw + m.left + m.right) * (fh + m.top + m.bottom) * 4) as usize
@@ -624,5 +625,120 @@ fn every_bundled_pack_says_thanks_for_a_treat() {
             "{} has no treat line",
             pack.id()
         );
+    }
+}
+
+#[test]
+fn what_was_earned_before_an_item_was_added_unlocks_it() {
+    let s = Store::open_in_memory().unwrap();
+    let utc = TimeZone::UTC;
+    let t = plain(0);
+    let id = |r: &Reward| match r {
+        Reward::ItemUnlocked { id, .. } => *id,
+        r => panic!("{r:?}"),
+    };
+    let first: Vec<_> = catch_up(&s, t).unwrap().iter().map(id).collect();
+    assert_eq!(
+        first,
+        ["propeller_cap", "bandana", "rubber_duck", "balloon"],
+        "everyone's from the start"
+    );
+    assert!(catch_up(&s, t).unwrap().is_empty(), "once");
+    equip(&s, "walrus", "balloon", t, &utc).unwrap();
+    // An achievement and a level reached before their items existed.
+    s.unlock_achievement("ten_tasks", 1).unwrap();
+    s.record_xp("x", littleguy_store::XpKind::Task, 60, "2026-07-01", 1)
+        .unwrap();
+    let more: Vec<_> = catch_up(&s, t).unwrap().iter().map(id).collect();
+    assert!(more.contains(&"cowboy_hat"), "{more:?}");
+    assert!(more.contains(&"top_hat"), "{more:?}");
+    assert!(!more.contains(&"crown"), "{more:?}");
+}
+
+#[test]
+fn outfits_are_saved_worn_and_forgotten() {
+    let s = Store::open_in_memory().unwrap();
+    let t = plain(0);
+    let utc = TimeZone::UTC;
+    catch_up(&s, t).unwrap();
+    assert!(mine(&s, t, "/outfit").markdown.contains("No outfits saved"));
+    assert!(mine(&s, t, "/outfit save party").is_error, "nothing worn");
+    mine(&s, t, "/wear propeller cap");
+    mine(&s, t, "/wear balloon");
+    assert!(!mine(&s, t, "/outfit save  Party  Time").is_error);
+    for bad in ["/outfit save", "/outfit save <b>", "/outfit save list"] {
+        assert!(mine(&s, t, bad).is_error, "{bad}");
+    }
+    mine(&s, t, "/unwear head");
+    mine(&s, t, "/wear bandana");
+    let r = mine(&s, t, "/outfit PARTY time");
+    assert!(
+        r.markdown.contains("Propeller cap, Balloon"),
+        "{}",
+        r.markdown
+    );
+    assert_eq!(r.actions.len(), 1);
+    let worn: Vec<_> = equipped(&s, "walrus")
+        .unwrap()
+        .iter()
+        .map(|e| e.def.id)
+        .collect();
+    assert_eq!(worn, ["propeller_cap", "balloon"], "and nothing else");
+    // Another character can wear it too.
+    let tz = TimeZone::UTC;
+    let k = run_command_for(&s, &ctx(&tz, t), "kirby", "/outfit party time").unwrap();
+    assert!(!k.is_error, "{}", k.markdown);
+    let l = mine(&s, t, "/outfits");
+    assert!(l.markdown.contains("**party time**"), "{}", l.markdown);
+    assert_eq!(l.buttons[0].command, "/outfit party time");
+    assert!(!mine(&s, t, "/outfit delete party time").is_error);
+    assert!(mine(&s, t, "/outfit delete party time").is_error);
+    assert!(mine(&s, t, "/outfit party time").is_error);
+    // What is out of season is left off.
+    let d = littleguy_rewards::dress(
+        &s,
+        "walrus",
+        &[
+            littleguy_rewards::item("elf_hat").unwrap(),
+            littleguy_rewards::item("bandana").unwrap(),
+        ],
+        t,
+        &utc,
+    )
+    .unwrap();
+    assert_eq!((d.on.len(), d.missing[0].id), (1, "elf_hat"));
+}
+
+#[test]
+fn a_surprise_wears_only_what_can_be_worn() {
+    let s = Store::open_in_memory().unwrap();
+    let t = plain(0);
+    let utc = TimeZone::UTC;
+    assert!(mine(&s, t, "/surprise").is_error, "nothing to wear yet");
+    catch_up(&s, t).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..40 {
+        let d = littleguy_rewards::surprise(&s, "walrus", seed, t, &utc).unwrap();
+        assert!(!d.on.is_empty() && d.missing.is_empty());
+        seen.extend(d.on.iter().map(|i| i.id));
+    }
+    assert!(seen.len() >= 4, "{seen:?}");
+    assert!(!mine(&s, t, "/surprise").is_error);
+}
+
+#[test]
+fn there_is_something_to_wear_in_every_spot_and_it_can_be_worn() {
+    let s = Store::open_in_memory().unwrap();
+    let tz = TimeZone::UTC;
+    let t = plain(0);
+    for def in CATALOG {
+        s.unlock_item(def.id, "level", 1).unwrap();
+        s.keep_item(def.id, 1).unwrap();
+        equip(&s, "walrus", def.id, t, &tz).unwrap_or_else(|e| panic!("{}: {e}", def.id));
+    }
+    let worn = equipped(&s, "walrus").unwrap();
+    let slots: Vec<Slot> = worn.iter().map(|e| e.slot).collect();
+    for slot in Slot::ALL {
+        assert!(slots.contains(&slot), "nothing for {slot}");
     }
 }

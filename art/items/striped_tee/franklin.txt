@@ -1,0 +1,7 @@
+bbbbbbbbbbbbbbbbbbbbb.bbbb
+.WWWWWWWWWWWWWWWWWWW.WWWWW
+..bbbbbbbbbbbbbbbbbbb.bbbb
+..bbbbbbbbbbbbbbbbbb.bbbbb
+.WWWWWWWWWWWWWWWWWWW.WWWWW
+.bbb.bbbbb.bbbb.bbb.bbbbbb
+.bbb.bbbbb.bbbb.bbbb.bbbbb

@@ -48,38 +48,42 @@ event id that is stable per level, so the behaviour engine never repeats it.
 | Id | Name | How |
 |---|---|---|
 | `first_task` | First task | complete a task (unlocks the party hat) |
-| `ten_tasks` | Ten down | complete 10 tasks |
-| `hundred_tasks` | Century | complete 100 tasks |
-| `first_journal` | Dear journal | write a journal entry |
+| `ten_tasks` | Ten down | complete 10 tasks (unlocks the top hat) |
+| `hundred_tasks` | Century | complete 100 tasks (unlocks the halo) |
+| `first_journal` | Dear journal | write a journal entry (unlocks the cupcake) |
 | `first_decision` | Decider | record a journal entry of kind `decision` (unlocks the round glasses) |
 | `first_report` | Reporter | draft a report (unlocks the bow tie) |
-| `streak_3` | Three in a row | 3-day streak |
+| `streak_3` | Three in a row | 3-day streak (unlocks the chef hat) |
 | `streak_5` | Five in a row | 5-day streak (unlocks the cozy scarf) |
 | `level_5` | Level 5 | reach level 5 |
-| `level_10` | Level 10 | reach level 10 |
-| `dressed_up` | Dressed up | wear any item |
+| `level_10` | Level 10 | reach level 10 (unlocks the trophy) |
+| `dressed_up` | Dressed up | wear any item (unlocks the cool shades) |
 | `in_season` | In season | wear a seasonal item in its season |
 
 ## Wardrobe
 
-| Item | Slot | Unlocked by |
-|---|---|---|
-| Party hat | head | First task |
-| Beanie | head | level 3 |
-| Round glasses | face | Decider |
-| Bow tie | neck (`waist`) | Reporter |
-| Cozy scarf | neck (`waist`) | Five in a row |
-| Coffee mug | feet (prop) | level 5 |
-| Winter hat (Santa style) | head | winter season |
-| Ugly Christmas sweater | body | winter season |
-| Witch hat | head | Halloween season |
-| Flower crown | head | spring season |
-| Hanukkah scarf (blue and white) | neck (`waist`) | Hanukkah season |
-| Dreidel | feet (prop) | Hanukkah season |
+54 items in six slots: head, face, neck (`waist`), body, feet (props that
+stand in front) and back (behind the character).
+
+| Unlocked by | Items |
+|---|---|
+| The start (level 1) | Propeller cap, bandana, rubber duck, balloon |
+| Level 2 | Cowboy hat, moustache |
+| Level 3 | Beanie, striped tee, game controller |
+| Level 4 | Headphones, necktie, 3D glasses |
+| Level 5 | Coffee mug, hero cape, traffic cone, hi-vis vest |
+| Level 6 | Viking helmet, eye patch, boombox |
+| Level 7 | Pirate hat, gold chain |
+| Level 8 | Tuxedo, jetpack, bag of swag |
+| Level 9 | Crown |
+| Level 10 | Angel wings |
+| An achievement | Party hat, round glasses, bow tie, cozy scarf, cupcake, chef hat, top hat, trophy, halo, cool shades (see above for which) |
+| A season | See below |
 
 One item per slot per character. Level and achievement items are unlocked
 for good. Unlocks are re-checked on every award, so items added to the
-catalog later reach users who already qualify.
+catalog later reach users who already qualify; `catch_up` does the same at
+start-up.
 
 ### Seasons
 
@@ -88,10 +92,12 @@ hemisphere):
 
 | Season | Window | Items |
 |---|---|---|
-| Winter | 1 December to 6 January | Winter hat, ugly Christmas sweater |
-| Halloween | October | Witch hat |
-| Spring | March to May | Flower crown |
-| Hanukkah | 1 December to 2 January | Hanukkah scarf, dreidel |
+| Winter | 1 December to 6 January | Winter hat, ugly Christmas sweater, reindeer antlers, elf hat, fairy lights, candy cane |
+| Halloween | October | Witch hat, pumpkin hat, skeleton suit, bat wings |
+| Valentine's | February | Heart glasses |
+| Spring | March to May | Flower crown, bunny ears |
+| Summer | June to August | Flower lei, aloha shirt |
+| Hanukkah | 1 December to 2 January | Hanukkah scarf, dreidel, menorah |
 
 Hanukkah's dates follow the Hebrew calendar. The window holds every night in
 most years (the eighth night ends by 2 January at the latest); in the rare
@@ -118,7 +124,11 @@ Handled by `littleguy_rewards::run_command` (call it before
   items, and what is still to find with how.
 - `/wear <item>`: by id or name, any case (`/wear santa hat`, `/wear Winter hat`).
 - `/unwear <slot|item>`: `head`, `face`, `neck` (or `waist`), `body` (or
-  `sweater`), `feet`, or the item.
+  `sweater`), `feet`, `back`, or the item.
+- `/outfit`: the saved outfits. `/outfit save <name>` keeps what the character
+  is wearing, `/outfit <name>` puts it on (any character), `/outfit delete
+  <name>` forgets it.
+- `/surprise`: a random outfit from what is unlocked.
 - `/achievements`: earned and still to earn.
 - `/treat [what]`: a treat for a job well done (`/treat`, `/treat a biscuit`).
   The character celebrates and thanks you in its own words (the pack's
@@ -133,10 +143,12 @@ into the celebrate animation.
 ## The wardrobe window
 
 `crates/desktop/src/ui/wardrobe.rs`, opened by `/wardrobe` and the tray's
-"Wardrobe..." item: the character in its outfit (its idle animation) and a
-tile for every item, in slot order. A click wears an item or takes it off
+"Wardrobe..." item: the character in its outfit (its idle animation), a tab
+for each slot (a dot marks one with something worn) and a tile for every item
+on the open tab. A click wears an item or takes it off
 at once (`equip` / `unequip`, the same rules as the commands); a locked one
-says how to get it. "Take it all off" clears every slot. Arrow keys move
+says how to get it. "Surprise me" picks an outfit; "Take it all off" clears
+every slot. Arrow keys move
 around the tiles, Enter or Space picks, Esc closes. The window follows
 `/wear`, `/unwear`, a character switch and new unlocks while it is open.
 
@@ -149,21 +161,23 @@ pixel placed on the anchor) and optional per-pack fits: a nudge, or a whole
 drawing for packs whose eyes or heads differ.
 
 `littleguy_character::Outfit` draws the worn items over each frame at that
-frame's anchors (they move in sleep, dance and drag), in the order body,
-neck, face, head, feet. A per-pack fit can list `in_front` colours: pixels of
+frame's anchors (they move in sleep, dance and drag): the back first, behind
+the character, then body, neck, face, head, feet over it. A per-pack fit can list `in_front` colours: pixels of
 the frame in those colours stay on top of the item, so the sweater keeps
 each pack's outline (arms read over the knit), the laptop in the work pose
 and the walrus's tusks in front. `compose_into` writes into a caller-kept buffer the size of
 the frame, clipping anything outside it; after the first frame it allocates
 nothing. `Outfit::margins(pack)` reports how far the items reach outside the
-frame over every animation (only hats, upwards, at most 6 px with the bundled
-art, in the penguin's celebration jump); `compose_padded_into` draws on a
-canvas grown by those margins so tall hats are never cut.
+frame over every animation; `compose_padded_into` draws on a canvas grown by
+those margins, which is what the desktop does, so tall hats and wings are
+never cut (except below the feet, where the taskbar often is).
+`Outfit::hat_height(pack)` is how far a hat rises above the frame, so the
+chat can open above it.
 
 Preview of every item on every pack: `docs/art-preview-wardrobe.png`
 (`python tools/preview/wardrobe.py docs/art-preview-wardrobe.png 3 packs/items
 packs/walrus packs/penguin packs/franklin packs/fiona packs/kerrigan
-packs/kirby packs/rob`).
+packs/kirby packs/rob packs/cruiser`).
 
 ## Pack import
 
