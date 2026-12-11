@@ -6,6 +6,9 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Cheat codes**: type one at the bottom of Settings. Sixteen to find:
+  silly effects, secret things to wear, and free XP. (`docs/cheats.md` has
+  them all.)
 - **Every message earns XP**, and work earns more: opening a pull request or
   merging one 20, a review 15, a ticket 8, a comment 4, a commit 5, and so
   on, from what Little Guy does for you in Jira, GitHub and the like. It

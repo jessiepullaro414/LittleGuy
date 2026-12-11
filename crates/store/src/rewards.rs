@@ -52,11 +52,13 @@ pub enum XpKind {
     Lookup,
     /// Anything else done with a connected tool.
     Tool,
+    /// A cheat code.
+    Cheat,
 }
 
 impl XpKind {
     /// Every kind.
-    pub const ALL: [XpKind; 21] = [
+    pub const ALL: [XpKind; 22] = [
         XpKind::Task,
         XpKind::Journal,
         XpKind::Report,
@@ -78,6 +80,7 @@ impl XpKind {
         XpKind::Page,
         XpKind::Lookup,
         XpKind::Tool,
+        XpKind::Cheat,
     ];
 
     /// Stored name.
@@ -104,6 +107,7 @@ impl XpKind {
             XpKind::Page => "page",
             XpKind::Lookup => "lookup",
             XpKind::Tool => "tool",
+            XpKind::Cheat => "cheat",
         }
     }
 }
@@ -141,6 +145,8 @@ pub struct InventoryEntry {
     /// When a seasonal item was first worn in season (then it is kept for
     /// good); `None` otherwise.
     pub kept_ms: Option<i64>,
+    /// It came from a cheat code and hasn't been earned.
+    pub cheat: bool,
 }
 
 /// One worn item.
@@ -288,15 +294,16 @@ impl Store {
     }
 
     /// Distinct days something was done on (an achievement's own XP, which
-    /// can come at start-up, doesn't count), newest first, at most `limit`.
+    /// can come at start-up, doesn't count, and nor do cheat codes), newest
+    /// first, at most `limit`.
     pub fn xp_days(&self, limit: u32) -> Result<Vec<String>> {
         // One step of the index for each day, not each event.
         let mut stmt = self.conn().prepare(
             "WITH RECURSIVE days(day) AS (
-                 SELECT max(day) FROM xp_events WHERE kind <> 'achievement'
+                 SELECT max(day) FROM xp_events WHERE kind NOT IN ('achievement', 'cheat')
                  UNION ALL
                  SELECT (SELECT max(e.day) FROM xp_events e
-                         WHERE e.day < days.day AND e.kind <> 'achievement')
+                         WHERE e.day < days.day AND e.kind NOT IN ('achievement', 'cheat'))
                  FROM days WHERE days.day IS NOT NULL
              )
              SELECT day FROM days WHERE day IS NOT NULL LIMIT ?1",
@@ -333,8 +340,9 @@ impl Store {
     // ---- inventory ----
 
     /// Add an item to the inventory. Returns `false` if it was already there
-    /// (the first unlock's time and source are kept). `source` is `level`,
-    /// `achievement` or `season`.
+    /// (the first unlock's time and source are kept), unless it came from a
+    /// cheat code: now it is earned. `source` is `level`, `achievement` or
+    /// `season`.
     pub fn unlock_item(&self, item_id: &str, source: &str, now_ms: i64) -> Result<bool> {
         check_id("item", item_id)?;
         if !matches!(source, "level" | "achievement" | "season") {
@@ -342,8 +350,22 @@ impl Store {
         }
         Ok(self.conn().execute(
             "INSERT INTO character_inventory (item_id, unlocked_ms, source) VALUES (?1, ?2, ?3)
-             ON CONFLICT(item_id) DO NOTHING",
+             ON CONFLICT(item_id) DO UPDATE
+             SET unlocked_ms = excluded.unlocked_ms, source = excluded.source, cheat = 0
+             WHERE cheat = 1",
             params![item_id, now_ms, source],
+        )? == 1)
+    }
+
+    /// Add an item from a cheat code: to wear, not earned. Returns `false`
+    /// if it was already there.
+    pub fn cheat_item(&self, item_id: &str, now_ms: i64) -> Result<bool> {
+        check_id("item", item_id)?;
+        Ok(self.conn().execute(
+            "INSERT INTO character_inventory (item_id, unlocked_ms, source, cheat)
+             VALUES (?1, ?2, 'achievement', 1)
+             ON CONFLICT(item_id) DO NOTHING",
+            params![item_id, now_ms],
         )? == 1)
     }
 
@@ -361,7 +383,7 @@ impl Store {
         Ok(self
             .conn()
             .query_row(
-                "SELECT item_id, unlocked_ms, source, kept_ms FROM character_inventory
+                "SELECT item_id, unlocked_ms, source, kept_ms, cheat FROM character_inventory
                  WHERE item_id = ?1",
                 [item_id],
                 |r| {
@@ -370,6 +392,7 @@ impl Store {
                         unlocked_ms: r.get(1)?,
                         source: r.get(2)?,
                         kept_ms: r.get(3)?,
+                        cheat: r.get(4)?,
                     })
                 },
             )
@@ -379,7 +402,7 @@ impl Store {
     /// Every owned item, oldest unlock first.
     pub fn inventory_items(&self) -> Result<Vec<InventoryEntry>> {
         let mut stmt = self.conn().prepare(
-            "SELECT item_id, unlocked_ms, source, kept_ms FROM character_inventory
+            "SELECT item_id, unlocked_ms, source, kept_ms, cheat FROM character_inventory
              ORDER BY unlocked_ms, item_id",
         )?;
         let rows = stmt
@@ -389,6 +412,7 @@ impl Store {
                     unlocked_ms: r.get(1)?,
                     source: r.get(2)?,
                     kept_ms: r.get(3)?,
+                    cheat: r.get(4)?,
                 })
             })?
             .collect::<std::result::Result<_, _>>()?;
@@ -538,20 +562,44 @@ mod tests {
         let path = dir.join("t.db");
         {
             let s = Store::open_with_migrations(&path, &crate::MIGRATIONS[..5]).unwrap();
-            s.unlock_item("beanie", "level", 1).unwrap();
-            s.equip_item("walrus", "head", "beanie", 7).unwrap();
-            assert!(s.equip_item("walrus", "body", "beanie", 1).is_err());
+            // As the app of then did it.
+            let sql = "INSERT INTO character_inventory (item_id, unlocked_ms, source)
+                       VALUES ('beanie', 1, 'level')";
+            s.conn().execute(sql, []).unwrap();
+            let wear = |slot: &str| {
+                let sql = "INSERT INTO equipped VALUES ('walrus', ?1, 'beanie', 7)";
+                s.conn().execute(sql, [slot])
+            };
+            wear("head").unwrap();
+            assert!(wear("body").is_err());
         }
         let s = Store::open(&path).unwrap();
         let w = s.equipped_items("walrus").unwrap();
         assert_eq!((w.len(), w[0].equipped_ms), (1, 7));
         s.equip_item("walrus", "body", "beanie", 8).unwrap();
         s.equip_item("walrus", "back", "beanie", 8).unwrap();
+        // Earned, so it's no news.
+        assert!(!s.unlock_item("beanie", "level", 9).unwrap());
         // Still tied to the inventory.
         assert!(s.equip_item("walrus", "face", "nope", 8).is_err());
         assert_eq!(s.equipped_items("walrus").unwrap().len(), 3);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_item_from_a_cheat_code_can_still_be_earned() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.cheat_item("beanie", 1).unwrap());
+        assert!(!s.cheat_item("beanie", 2).unwrap());
+        let cheat = |s: &Store| s.inventory_item("beanie").unwrap().unwrap().cheat;
+        assert!(cheat(&s));
+        s.equip_item("walrus", "head", "beanie", 3).unwrap();
+        assert!(s.unlock_item("beanie", "level", 4).unwrap());
+        assert!(!cheat(&s));
+        assert!(!s.unlock_item("beanie", "level", 5).unwrap());
+        assert!(!s.cheat_item("beanie", 6).unwrap() && !cheat(&s));
+        assert_eq!(s.equipped_items("walrus").unwrap().len(), 1);
     }
 
     #[test]

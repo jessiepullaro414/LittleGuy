@@ -297,7 +297,7 @@ impl Stats {
             progress: progress(s)?,
             all: s.xp_tally(None)?,
             today: s.xp_tally(Some(day))?,
-            items: s.inventory_items()?.len() as u64,
+            items: s.inventory_items()?.iter().filter(|i| !i.cheat).count() as u64,
         })
     }
 

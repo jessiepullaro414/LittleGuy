@@ -31,6 +31,7 @@ use super::{colorref, lparam_pt};
 use crate::geometry::Rect;
 use littleguy_core::config::AppConfig;
 use littleguy_core::credentials;
+use littleguy_rewards::CHEATS;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -141,6 +142,11 @@ pub enum Ctl {
     OnTop,
     HideFs,
     Login,
+    /// Where cheat codes are typed, and the button that tries one.
+    Cheat,
+    CheatEnter,
+    /// A found cheat code's box, by index into `CHEATS`.
+    CheatOn(usize),
 }
 
 pub fn ctl_for_field(f: Field) -> Ctl {
@@ -723,6 +729,57 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         l.check(ctl, FIELD_X, CHECK_H, text, enabled)?;
         l.y += CHECK_H + 2.0;
     }
+
+    // ---- Cheat codes
+    let cheats = &comp.cheats;
+    let note = format!(
+        "Psst. Some words do things. Found so far: {} of {}.",
+        cheats.found.len(),
+        CHEATS.len()
+    );
+    l.section("Cheat codes", Some(&note))?;
+    l.label("Enter a code", FIELD_H)?;
+    l.field(Ctl::Cheat, FIELD_X, 220.0, FieldKind::Edit);
+    l.button(
+        Ctl::CheatEnter,
+        FIELD_X + 230.0,
+        80.0,
+        "Try it",
+        ButtonStyle::Secondary,
+        true,
+    );
+    l.row();
+    if !cheats.said.is_empty() {
+        let h = l.text(&cheats.said, &g.label, FIELD_X, l.y - 4.0, full, Tone::Text)?;
+        l.y += h + 10.0;
+    }
+    if !cheats.found.is_empty() {
+        l.label("Found", CHECK_H)?;
+        // The ones to turn on and off first.
+        for (c, _) in cheats.found.iter().filter(|(c, _)| c.effect().is_some()) {
+            let at = CHEATS.iter().position(|x| x.code == c.code).unwrap_or(0);
+            let text = format!("{} ({})", c.name, c.code);
+            l.check(Ctl::CheatOn(at), FIELD_X, CHECK_H, &text, true)?;
+            l.y += CHECK_H + 2.0;
+        }
+        let rest: Vec<String> = cheats
+            .found
+            .iter()
+            .filter(|(c, _)| c.effect().is_none())
+            .map(|(c, _)| format!("{} ({})", c.name, c.code))
+            .collect();
+        if !rest.is_empty() {
+            let h = l.text(
+                &rest.join("\n"),
+                &g.label,
+                FIELD_X,
+                l.y + 4.0,
+                full,
+                Tone::Muted,
+            )?;
+            l.y += h + 8.0;
+        }
+    }
     l.y += 14.0;
     Ok(Layout {
         height: l.y,
@@ -1059,6 +1116,11 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::OnTop => c.always_on_top,
         Ctl::HideFs => c.hide_in_fullscreen,
         Ctl::Login => c.launch_at_login,
+        Ctl::CheatOn(i) => c
+            .cheats
+            .found
+            .iter()
+            .any(|(x, on)| *on && x.code == CHEATS[i].code),
         _ => false,
     }
 }
@@ -1528,6 +1590,8 @@ struct Fixed {
     on_top: HWND,
     hide_fs: HWND,
     login: HWND,
+    cheat: HWND,
+    cheat_enter: HWND,
     save: HWND,
     cancel: HWND,
 }
@@ -1579,6 +1643,8 @@ struct Settings {
     fixed: Fixed,
     /// One owner-drawn button per character.
     tiles: Vec<HWND>,
+    /// One box per cheat code that can be on or off (none for the others).
+    cheat_on: Vec<HWND>,
     font: HFONT,
     line_px: i32,
     layout: Layout,
@@ -1606,6 +1672,9 @@ enum Action {
     Test(usize),
     SignIn(usize),
     EditInstructions,
+    /// Try the cheat code typed.
+    Cheat,
+    CheatOn(usize),
 }
 
 fn with_settings<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
@@ -1812,6 +1881,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
             servers: Vec::new(),
             fixed: Fixed::default(),
             tiles: Vec::new(),
+            cheat_on: Vec::new(),
             font,
             line_px,
             layout,
@@ -2038,6 +2108,8 @@ impl Settings {
             on_top: self.check(on_top, true, false)?,
             hide_fs: self.check(hide, true, false)?,
             login: self.check(login, true, false)?,
+            cheat: self.edit("", false, None, false)?,
+            cheat_enter: self.button(self.body, "Try it", 0, true)?,
             cancel: self.button(self.hwnd, "Cancel", 0, true)?,
             save: self.button(self.hwnd, "Save", F_PRIMARY, true)?,
         };
@@ -2060,11 +2132,45 @@ impl Settings {
             tiles.push(h);
         }
         self.tiles = tiles;
+        self.cheat_on = CHEATS
+            .iter()
+            .map(|c| match c.effect() {
+                Some(_) => self.check(false, true, false),
+                None => Ok(HWND::default()),
+            })
+            .collect::<Result<_>>()?;
+        self.tick_cheats();
         PORTRAITS.with(|p| *p.borrow_mut() = c.portraits.clone());
         SEL.set(c.character);
         FRAME.set(0);
         self.set_tab_stops();
         Ok(())
+    }
+
+    /// Tick the boxes of the cheat codes that are on.
+    fn tick_cheats(&self) {
+        for (i, h) in self.cheat_on.iter().enumerate() {
+            if h.is_invalid() {
+                continue;
+            }
+            let on = checked(&self.form, Ctl::CheatOn(i));
+            let state = if on { BST_CHECKED } else { BST_UNCHECKED };
+            unsafe {
+                SendMessageW(*h, BM_SETCHECK, Some(WPARAM(state.0 as usize)), None);
+            }
+        }
+    }
+
+    /// Show what came of a cheat code, or of a box's click.
+    fn show_cheats(&mut self, cheats: super::form::CheatsForm) {
+        // The rest of what is typed stays as it is.
+        self.read_controls();
+        self.form.companion.cheats = cheats;
+        self.tick_cheats();
+        self.rebuild();
+        // All of what was found if it fits, but the box at least.
+        self.set_scroll(self.max_scroll());
+        self.reveal(Ctl::Cheat);
     }
 
     /// Only the selected tile is a tab stop (radio-button style).
@@ -2273,6 +2379,9 @@ impl Settings {
             Ctl::OnTop => f.on_top,
             Ctl::HideFs => f.hide_fs,
             Ctl::Login => f.login,
+            Ctl::Cheat => f.cheat,
+            Ctl::CheatEnter => f.cheat_enter,
+            Ctl::CheatOn(i) => *self.cheat_on.get(i)?,
             Ctl::M(i, c) => self.models.get(i)?.get(c),
             Ctl::S(i, c) => self.servers.get(i)?.get(c),
         };
@@ -2294,6 +2403,8 @@ impl Settings {
             (Ctl::OnTop, f.on_top),
             (Ctl::HideFs, f.hide_fs),
             (Ctl::Login, f.login),
+            (Ctl::Cheat, f.cheat),
+            (Ctl::CheatEnter, f.cheat_enter),
         ] {
             if hh == h {
                 return Some(ctl);
@@ -2301,6 +2412,9 @@ impl Settings {
         }
         if let Some(i) = self.tiles.iter().position(|t| *t == h) {
             return Some(Ctl::Char(i));
+        }
+        if let Some(i) = self.cheat_on.iter().position(|t| *t == h) {
+            return Some(Ctl::CheatOn(i));
         }
         const M: [MCtl; 15] = [
             MCtl::Id,
@@ -2487,6 +2601,7 @@ impl Settings {
                 self.fixed.hide_fs,
                 self.fixed.login,
             ])
+            .chain(self.cheat_on.iter().copied())
             .filter(|h| !h.is_invalid())
             .collect();
         for h in all {
@@ -2625,6 +2740,8 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.cheat,
+                self.fixed.cheat_enter,
             ])
             .filter(|h| !h.is_invalid())
             .collect();
@@ -2893,6 +3010,8 @@ impl Settings {
             Ctl::EditInstructions => return Action::EditInstructions,
             Ctl::Char(i) => self.select_char(i),
             Ctl::Reduced => self.start_anim(),
+            Ctl::CheatEnter => return Action::Cheat,
+            Ctl::CheatOn(i) => return Action::CheatOn(i),
             _ => {}
         }
         Action::None
@@ -3005,6 +3124,11 @@ impl Settings {
                     // Enter / Esc from IsDialogMessage arrive as IDOK / IDCANCEL.
                     let save = from == self.fixed.save || (lp.0 == 0 && id == IDOK.0);
                     let cancel = from == self.fixed.cancel || (lp.0 == 0 && id == IDCANCEL.0);
+                    // Enter in the cheat codes' box tries what is there.
+                    let f = &self.fixed;
+                    if save && id == IDOK.0 && [f.cheat, f.cheat_enter].contains(&GetFocus()) {
+                        return Some((0, Action::Cheat));
+                    }
                     if save || cancel {
                         let a = match (code == BN_CLICKED, save) {
                             (true, true) => Action::Save,
@@ -3375,6 +3499,51 @@ struct Prepared {
     applied: Applied,
 }
 
+/// Try the cheat code in the box. What it does happens at once, whether or
+/// not the settings are saved.
+fn try_cheat() {
+    let Some(edit) = with_settings(|s| s.fixed.cheat) else {
+        return;
+    };
+    let typed = super::window_text(edit);
+    if typed.trim().is_empty() {
+        return;
+    }
+    let Some(cheats) = crate::app::cheat(&typed) else {
+        return;
+    };
+    let right = littleguy_rewards::find_cheat(&typed).is_some();
+    unsafe {
+        if right {
+            let _ = SetWindowTextW(edit, w!(""));
+        }
+        let _ = SetFocus(Some(edit));
+        // To type over it.
+        SendMessageW(edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+    }
+    with_settings(|s| s.show_cheats(cheats));
+}
+
+/// A found cheat code's box was clicked.
+fn cheat_clicked(i: usize) {
+    let Some(effect) = CHEATS.get(i).and_then(|c| c.effect()) else {
+        return;
+    };
+    let on = with_settings(|s| {
+        s.cheat_on.get(i).is_some_and(|h| unsafe {
+            SendMessageW(*h, BM_GETCHECK, None, None).0 == BST_CHECKED.0 as isize
+        })
+    });
+    let Some(on) = on else { return };
+    if let Some(cheats) = crate::app::set_effect(effect, on) {
+        with_settings(|s| {
+            s.form.companion.cheats = cheats;
+            // Giant and tiny take turns.
+            s.tick_cheats();
+        });
+    }
+}
+
 fn save() {
     let prepared = with_settings(|s| -> std::result::Result<Prepared, Option<HWND>> {
         s.read_controls();
@@ -3721,6 +3890,8 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     Action::Test(i) => test_connection(i),
                     Action::SignIn(i) => sign_in_clicked(i),
                     Action::EditInstructions => crate::app::edit_instructions(),
+                    Action::Cheat => try_cheat(),
+                    Action::CheatOn(i) => cheat_clicked(i),
                     Action::Focus(h) => {
                         if !h.is_invalid() {
                             let _ = SetFocus(Some(h));

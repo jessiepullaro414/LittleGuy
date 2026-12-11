@@ -43,6 +43,15 @@ const RISE: f32 = 38.0;
 const SIDE: [i32; 8] = [0, -11, 9, -5, 13, -14, 4, -8];
 
 const GOLD: [u8; 3] = [0xff, 0xd4, 0x47];
+/// With a cheat code.
+const RAINBOW: [[u8; 3]; 6] = [
+    [0xff, 0x5c, 0x5c],
+    [0xff, 0xa0, 0x3c],
+    [0xff, 0xe0, 0x4a],
+    [0x6e, 0xe0, 0x6a],
+    [0x5c, 0xb8, 0xff],
+    [0xc9, 0x8a, 0xff],
+];
 const WHITE: [u8; 3] = [0xff, 0xfa, 0xf0];
 const EDGE: [u8; 3] = [0x1e, 0x1b, 0x24];
 
@@ -51,6 +60,7 @@ struct Pop {
     born: u64,
     side: i32,
     level_up: bool,
+    color: [u8; 3],
 }
 
 impl Pop {
@@ -125,12 +135,17 @@ impl Show {
         } else {
             SIDE[self.sent % SIDE.len()]
         };
+        let color = match RAINBOW_ON.get() {
+            true => RAINBOW[self.sent % RAINBOW.len()],
+            false => GOLD,
+        };
         self.sent += 1;
         self.pops.push(Pop {
             text: format!("+{step}"),
             born: now,
             side,
             level_up: false,
+            color,
         });
         if littleguy_rewards::level_for(self.shown) > was {
             self.pops.push(Pop {
@@ -138,6 +153,7 @@ impl Show {
                 born: now,
                 side: 0,
                 level_up: true,
+                color: GOLD,
             });
         }
         self.next = now + self.gap;
@@ -178,7 +194,7 @@ impl Show {
                 }
                 // A level-up twinkles.
                 let twinkle = up && !self.still && (now / 120) % 2 == 1;
-                let color = if twinkle { WHITE } else { GOLD };
+                let color = if twinkle { WHITE } else { p.color };
                 draw_text(&mut px, &p.text, x, y, color, alpha);
             }
         }
@@ -306,6 +322,12 @@ thread_local! {
     static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
     /// The XP the chat's circle shows, once known.
     static SHOWN: Cell<Option<u64>> = const { Cell::new(None) };
+    static RAINBOW_ON: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Every colour, rather than gold.
+pub fn set_rainbow(on: bool) {
+    RAINBOW_ON.set(on);
 }
 
 /// The chat's circle for a total of `xp`.
@@ -581,6 +603,7 @@ mod tests {
                 born: 0,
                 side,
                 level_up: false,
+                color: GOLD,
             }];
             let lit = |px: &[u8]| px.chunks(4).filter(|p| p[..3] == GOLD && p[3] > 0).count();
             let whole = lit(&s.draw(0));

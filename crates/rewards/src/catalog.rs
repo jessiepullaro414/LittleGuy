@@ -79,6 +79,8 @@ pub enum Unlock {
     Achievement(&'static str),
     /// Available in this season; kept for good once worn in season.
     Season(Season),
+    /// With a cheat code; not mentioned anywhere until then.
+    Secret,
 }
 
 /// A wardrobe item. The art is `packs/items/<id>/`.
@@ -360,6 +362,10 @@ pub const CATALOG: &[ItemDef] = &[
         Slot::Body,
         Unlock::Season(Season::Summer),
     ),
+    thing("pixel_shades", "Pixel shades", Slot::Face, Unlock::Secret),
+    thing("pixel_crown", "Pixel crown", Slot::Head, Unlock::Secret),
+    thing("star_cape", "Star cape", Slot::Back, Unlock::Secret),
+    thing("pixel_heart", "Pixel heart", Slot::Feet, Unlock::Secret),
 ];
 
 /// An item by id.

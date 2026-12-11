@@ -5,6 +5,7 @@ mod app;
 mod backup;
 mod clip;
 mod digest;
+mod effects;
 mod focus;
 mod fun;
 mod geometry;

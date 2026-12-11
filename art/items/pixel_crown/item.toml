@@ -1,0 +1,9 @@
+# Pixel crown: teal, with pink jewels on its points. Only a cheat code
+# gives it.
+id = "pixel_crown"
+name = "Pixel crown"
+slot = "head"
+pivot = [6, 8]
+
+[packs.kerrigan]
+offset = [0, 2]

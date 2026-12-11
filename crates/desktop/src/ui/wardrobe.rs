@@ -38,14 +38,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const CLASS: PCWSTR = w!("LittleGuyWardrobe");
 
 // ---- metrics (DIP) ------------------------------------------------------------
-pub const W: f32 = 760.0;
+pub const W: f32 = 858.0;
 const HEADER_H: f32 = 52.0;
 const FOOTER_H: f32 = 72.0;
 const PAD_X: f32 = 24.0;
 const STAGE_W: f32 = 212.0;
 const TABS_H: f32 = 34.0;
 const GRID_Y: f32 = HEADER_H + TABS_H + 12.0;
-const COLS: usize = 5;
+const COLS: usize = 6;
 const TILE_H: f32 = 112.0;
 const GAP: f32 = 8.0;
 const GRID_X: f32 = PAD_X + STAGE_W + 16.0;

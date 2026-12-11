@@ -7,6 +7,7 @@
 //! `DefWindowProcW` instead of panicking. Modal loops (the tray menu) run with
 //! nothing borrowed.
 
+use crate::effects::{Effects, Picture};
 use crate::geometry::{self, Corner, Rect};
 use crate::local_tools::LocalTools;
 use crate::monitor;
@@ -165,6 +166,11 @@ struct App {
     pad: Margins,
     reminders: crate::remind::Reminders,
     compose_buf: Vec<u8>,
+    /// What cheat codes do to the picture, a buffer for it, and the codes
+    /// found so far.
+    effects: Effects,
+    effects_buf: Vec<u8>,
+    cheats_found: Vec<&'static str>,
     /// Reward lines (XP, level, achievements) not yet shown.
     reward_notes: Vec<String>,
     /// Tool calls from here on haven't been looked at for XP.
@@ -384,6 +390,14 @@ pub fn run() -> Result<(), BoxError> {
     let text_size = setting("text_size")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
+    let effects = Effects::from_codes(&setting("cheat_effects").unwrap_or_default());
+    pops::set_rainbow(effects.has(littleguy_rewards::Effect::RainbowOnes));
+    let cheats_found = setting("cheats_found")
+        .iter()
+        .flat_map(|s| s.split(','))
+        .filter_map(|s| littleguy_rewards::CHEATS.iter().find(|c| c.code == s))
+        .map(|c| c.code)
+        .collect();
     let chat_size = setting("chat_size").and_then(|v| parse_size(&v));
     let wanted = setting("character").unwrap_or_else(|| cfg.app.character.clone());
     let workspace = setting("workspace")
@@ -443,7 +457,10 @@ pub fn run() -> Result<(), BoxError> {
         sprite,
         surface: Surface::new(),
         tray: Tray::new(sprite, WM_TRAY),
-        scale: geometry::pixel_scale(unsafe { GetDpiForSystem() }, cfg.app.scale),
+        scale: effects.scale(geometry::pixel_scale(
+            unsafe { GetDpiForSystem() },
+            cfg.app.scale,
+        )),
         pos: (0, 0),
         corner: None,
         drag: None,
@@ -478,6 +495,9 @@ pub fn run() -> Result<(), BoxError> {
         pad: Margins::ZERO,
         reminders: Default::default(),
         compose_buf: Vec::new(),
+        effects,
+        effects_buf: Vec::new(),
+        cheats_found,
         reward_notes: Vec::new(),
         calls_since: now_ms(),
         context: None,
@@ -692,6 +712,33 @@ impl App {
         &self.packs[self.current]
     }
 
+    /// How many screen pixels one of the character's is.
+    fn scale_for(&self, dpi: u32) -> u32 {
+        self.effects
+            .scale(geometry::pixel_scale(dpi, self.cfg.app.scale))
+    }
+
+    /// Where on a monitor the character's frame may be.
+    fn area(&self, mon: &monitor::MonitorInfo) -> Rect {
+        self.area_at(mon, self.scale)
+    }
+
+    fn area_at(&self, mon: &monitor::MonitorInfo, scale: u32) -> Rect {
+        let side = (self.effects.overhang(self.pack().frame_size().0) * scale) as i32;
+        Rect {
+            left: mon.work.left + side,
+            right: mon.work.right - side,
+            ..mon.work
+        }
+    }
+
+    /// How far the character reaches above its frame, in screen pixels.
+    fn headroom(&self) -> i32 {
+        let hat = self.outfit.hat_height(self.pack());
+        let neck = neck(self.pack().animation(AnimationName::Idle), 0);
+        (self.effects.headroom(hat, neck.map(|(_, y)| y as u32)) * self.scale) as i32
+    }
+
     fn size(&self) -> (i32, i32) {
         let (w, h) = self.pack().frame_size();
         ((w * self.scale) as i32, (h * self.scale) as i32)
@@ -707,29 +754,48 @@ impl App {
     }
 
     fn draw(&mut self) {
+        let tick = match self.reduced_motion {
+            true => 0,
+            false => self.now() / crate::effects::TICK_MS,
+        };
         let pack = &self.packs[self.current];
         let anim = pack.animation(self.player.name());
         let index = self.player.frame().min(anim.frames.len() - 1);
         let frame = &anim.frames[index];
-        let rgba: &[u8] = if self.outfit.is_empty() {
+        let pad = self.pad;
+        // The window is the frame and the room around it; `pos` is where
+        // the frame is.
+        let mut w = (frame.width + pad.left + pad.right) as usize;
+        let mut h = (frame.height + pad.top + pad.bottom) as usize;
+        let mut room = (pad.left as usize, pad.top as usize);
+        let repaint = self.effects.repaints();
+        let rgba: &[u8] = if self.outfit.is_empty() && !repaint {
             &frame.rgba
         } else {
             self.outfit
-                .compose_padded_into(anim, index, self.pad, &mut self.compose_buf);
+                .compose_padded_into(anim, index, pad, &mut self.compose_buf);
+            if repaint {
+                let neck = neck(anim, index).map(|(x, y)| (x + room.0, y + room.1));
+                let px = &mut self.compose_buf;
+                let mut pic = Picture { px, w, h };
+                let (left, top) = self
+                    .effects
+                    .paint(&mut pic, neck, tick, &mut self.effects_buf);
+                (w, h) = (pic.w, pic.h);
+                room = (room.0 + left, room.1 + top);
+            }
             &self.compose_buf
         };
-        // The window is the frame and the room around it; `pos` is where
-        // the frame is.
-        let (pad, s) = (self.pad, self.scale as i32);
+        let s = self.scale as i32;
         if let Err(e) = self.surface.present(
             self.sprite,
             rgba,
-            frame.width + pad.left + pad.right,
-            frame.height + pad.top + pad.bottom,
+            w as u32,
+            h as u32,
             self.scale,
             false,
-            self.pos.0 - pad.left as i32 * s,
-            self.pos.1 - pad.top as i32 * s,
+            self.pos.0 - room.0 as i32 * s,
+            self.pos.1 - room.1 as i32 * s,
         ) {
             tracing::warn!(error = %e, "UpdateLayeredWindow failed");
         }
@@ -777,13 +843,13 @@ impl App {
         let placed = saved.and_then(|ws| {
             // Is the saved spot still on a monitor? (Monitors come and go.)
             let mon = monitor::at_point_exact(ws.x, ws.y)?;
-            let scale = geometry::pixel_scale(mon.dpi, self.cfg.app.scale);
+            let scale = self.scale_for(mon.dpi);
             let (fw, fh) = self.pack().frame_size();
             let (w, h) = ((fw * scale) as i32, (fh * scale) as i32);
             let corner = ws.corner.as_deref().and_then(Corner::parse);
             let (x, y) = match corner {
-                Some(c) => geometry::corner_position(c, w, h, mon.work),
-                None => geometry::clamp_into(ws.x, ws.y, w, h, mon.work),
+                Some(c) => geometry::corner_position(c, w, h, self.area_at(&mon, scale)),
+                None => geometry::clamp_into(ws.x, ws.y, w, h, self.area_at(&mon, scale)),
             };
             Some((x, y, corner, scale))
         });
@@ -795,9 +861,9 @@ impl App {
             }
             None => {
                 let mon = monitor::primary();
-                self.scale = geometry::pixel_scale(mon.dpi, self.cfg.app.scale);
+                self.scale = self.scale_for(mon.dpi);
                 let (w, h) = self.size();
-                self.pos = geometry::corner_position(Corner::BottomRight, w, h, mon.work);
+                self.pos = geometry::corner_position(Corner::BottomRight, w, h, self.area(&mon));
                 self.corner = Some(Corner::BottomRight);
             }
         }
@@ -812,7 +878,7 @@ impl App {
     /// Re-fit after a resolution, work-area or DPI change.
     fn keep_inside(&mut self) {
         let mon = self.monitor();
-        let scale = geometry::pixel_scale(mon.dpi, self.cfg.app.scale);
+        let scale = self.scale_for(mon.dpi);
         if scale != self.scale {
             self.pos = geometry::keep_ground(
                 self.pos.0,
@@ -825,8 +891,8 @@ impl App {
         }
         let (w, h) = self.size();
         self.pos = match self.corner {
-            Some(c) => geometry::corner_position(c, w, h, mon.work),
-            None => geometry::clamp_into(self.pos.0, self.pos.1, w, h, mon.work),
+            Some(c) => geometry::corner_position(c, w, h, self.area(&mon)),
+            None => geometry::clamp_into(self.pos.0, self.pos.1, w, h, self.area(&mon)),
         };
         self.draw();
         self.place_chat();
@@ -864,7 +930,7 @@ impl App {
             let mon = self.monitor();
             let (w, h) = self.size();
             let x = self.pos.0 + out.nudge_px * self.scale as i32;
-            self.pos = geometry::clamp_into(x, self.pos.1, w, h, mon.work);
+            self.pos = geometry::clamp_into(x, self.pos.1, w, h, self.area(&mon));
             self.corner = None;
         }
     }
@@ -915,7 +981,9 @@ impl App {
         let mut probe = self.player.clone();
         let next_frame = probe.advance(anim, now).next_change_ms;
         let preview_end = self.preview.map(|(_, until)| until);
-        let next = [next_frame, self.behavior_wake, preview_end]
+        let lights = (self.effects.moving() && !self.reduced_motion)
+            .then(|| (now / crate::effects::TICK_MS + 1) * crate::effects::TICK_MS);
+        let next = [next_frame, self.behavior_wake, preview_end, lights]
             .into_iter()
             .flatten()
             .min();
@@ -1007,7 +1075,7 @@ impl App {
         }
         let grab = self.drag.as_ref().map(|d| d.grab).unwrap_or_default();
         let mon = monitor::nearest(c.x, c.y);
-        self.scale = geometry::pixel_scale(mon.dpi, self.cfg.app.scale);
+        self.scale = self.scale_for(mon.dpi);
         let s = self.scale as f32;
         self.pos = (c.x - (grab.0 * s) as i32, c.y - (grab.1 * s) as i32);
         self.corner = None;
@@ -1025,7 +1093,8 @@ impl App {
             let mon = self.monitor();
             let (w, h) = self.size();
             let threshold = 24 * mon.dpi as i32 / 96;
-            let (x, y, corner) = geometry::snap(self.pos.0, self.pos.1, w, h, mon.work, threshold);
+            let (x, y, corner) =
+                geometry::snap(self.pos.0, self.pos.1, w, h, self.area(&mon), threshold);
             self.pos = (x, y);
             self.corner = corner;
             self.save_position();
@@ -1061,7 +1130,7 @@ impl App {
         let gap = (chat::GAP * s).round() as i32;
         // The bubble goes above the hat.
         let mut sprite = self.sprite_rect();
-        sprite.top -= (self.outfit.hat_height(self.pack()) * self.scale) as i32;
+        sprite.top -= self.headroom();
         let bubble = geometry::anchor_bubble(sprite, w, h, min_h, mon.work, gap, tail::size_px(s));
         chat::Placement {
             bubble,
@@ -2970,7 +3039,7 @@ impl App {
             None
         } else {
             let r = self.sprite_rect();
-            let hat = (self.outfit.hat_height(self.pack()) * self.scale) as i32;
+            let hat = self.headroom();
             Some(pops::Anchor {
                 owner: self.sprite,
                 at: POINT {
@@ -3176,6 +3245,106 @@ impl App {
         }
         self.apply_action(WorkAction::WardrobeChanged { character_id });
         Some("All off.".into())
+    }
+
+    /// Settings' "Cheat codes": someone typed `typed`. Returns what to say.
+    fn cheat(&mut self, typed: &str) -> String {
+        let Some(cheat) = littleguy_rewards::find_cheat(typed) else {
+            return "That's not one of them. Keep looking!".into();
+        };
+        if self.store.is_none() {
+            return "Codes need the database, which isn't open.".into();
+        }
+        let found = !self.cheats_found.contains(&cheat.code);
+        if found {
+            self.cheats_found.push(cheat.code);
+            let all = self.cheats_found.join(",");
+            self.save_setting("cheats_found", &all);
+            tracing::info!(code = cheat.code, "cheat code found");
+        }
+        if let Some(effect) = cheat.effect() {
+            let on = !self.effects.has(effect);
+            self.set_effect(effect, on);
+            return format!("{}: {}.", cheat.name, if on { "on" } else { "off" });
+        }
+        // Said in Settings rather than in the chat.
+        let notes = self.reward_notes.len();
+        let mut items = 0;
+        let mut party = self.earn(|store, _, now, tz| {
+            let c = littleguy_rewards::use_cheat(store, cheat, now, tz)?;
+            items = c.items;
+            Ok(c.rewards)
+        });
+        let mut said = self
+            .reward_notes
+            .split_off(notes.min(self.reward_notes.len()));
+        if items > 0 {
+            self.refresh_wardrobe();
+            party = party.or(Some(Input::Celebrate {
+                event_id: now_ms() as u64,
+            }));
+        }
+        if let Some(input) = party {
+            self.feed(input);
+        }
+        use littleguy_rewards::CheatKind;
+        match cheat.kind {
+            CheatKind::EveryItem if items > 0 => {
+                "Every item in the wardrobe is yours. Try them on with /wardrobe.".into()
+            }
+            CheatKind::EveryItem => "The whole wardrobe is yours already.".into(),
+            CheatKind::Item(_) if items > 0 => {
+                format!(
+                    "New in the wardrobe: {}. Try it on with /wardrobe.",
+                    cheat.name
+                )
+            }
+            CheatKind::Item(_) => format!("The {} is yours already.", cheat.name.to_lowercase()),
+            _ if said.is_empty() => "You're at the top already.".into(),
+            _ => {
+                // The biggest news right after the XP.
+                if let Some(i) = said.iter().position(|s| s.starts_with("Level up")) {
+                    let level = said.remove(i);
+                    said.insert(1.min(said.len()), level);
+                }
+                if said.len() > 3 {
+                    let more = said.len() - 2;
+                    said.truncate(2);
+                    said.push(format!("And {more} more things!"));
+                }
+                said.iter_mut()
+                    .filter(|s| !s.ends_with(['.', '!']))
+                    .for_each(|s| s.push('.'));
+                said.join(" ")
+            }
+        }
+    }
+
+    /// Turn something a cheat code does on or off.
+    fn set_effect(&mut self, effect: littleguy_rewards::Effect, on: bool) {
+        use littleguy_rewards::Effect;
+        self.effects.set(effect, on);
+        self.save_setting("cheat_effects", &self.effects.codes());
+        pops::set_rainbow(self.effects.has(Effect::RainbowOnes));
+        // Another size, or another picture.
+        self.keep_inside();
+        if effect == Effect::Disco && on && !self.reduced_motion {
+            self.preview(AnimationName::Dance);
+        } else {
+            self.step();
+        }
+    }
+
+    /// The cheat codes found, for Settings.
+    fn cheats_form(&self, said: String) -> crate::ui::form::CheatsForm {
+        crate::ui::form::CheatsForm {
+            found: littleguy_rewards::CHEATS
+                .iter()
+                .filter(|c| self.cheats_found.contains(&c.code))
+                .map(|c| (c, c.effect().is_some_and(|e| self.effects.has(e))))
+                .collect(),
+            said,
+        }
     }
 
     /// Seasonal items coming into (or out of) season: say so once at start.
@@ -3610,6 +3779,7 @@ impl App {
                 always_on_top: base.app.always_on_top,
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
+                cheats: self.cheats_form(String::new()),
                 workspace: self.workspace.clone(),
             },
             mcp_signed_in,
@@ -3930,6 +4100,15 @@ fn post_to_sprite(msg: u32) {
     }
 }
 
+/// Where a frame's head ends: its middle, and the first row below it.
+fn neck(anim: &littleguy_character::Animation, index: usize) -> Option<(usize, usize)> {
+    use littleguy_character::AnchorName;
+    let at = |a| anim.anchors.get(&a).and_then(|p| p.get(index));
+    let (head, face) = (at(AnchorName::Head)?, at(AnchorName::Face)?);
+    let chin = face.1 + (face.1.saturating_sub(head.1) * 2 / 3).max(3);
+    Some((face.0 as usize, chin as usize))
+}
+
 /// Run `f` on the app (a scheduler step), then show any results in the chat.
 fn jobs_tick(f: impl FnOnce(&mut App)) {
     let notes = with_app(|a| {
@@ -3987,6 +4166,25 @@ pub fn wardrobe_clear() -> Option<String> {
 /// Called by the settings window after a successful Save.
 pub fn apply_settings(cfg: &AppConfig, applied: &settings::Applied) {
     with_app(|a| a.apply_settings(cfg, applied));
+}
+
+/// Settings: a cheat code was typed.
+pub fn cheat(typed: &str) -> Option<crate::ui::form::CheatsForm> {
+    with_app(|a| {
+        let said = a.cheat(typed);
+        a.cheats_form(said)
+    })
+}
+
+/// Settings: a found cheat code's box was ticked or unticked.
+pub fn set_effect(
+    effect: littleguy_rewards::Effect,
+    on: bool,
+) -> Option<crate::ui::form::CheatsForm> {
+    with_app(|a| {
+        a.set_effect(effect, on);
+        a.cheats_form(String::new())
+    })
 }
 
 /// Ctrl with + (1), - (-1) or 0 (0) in the chat: the text's size.

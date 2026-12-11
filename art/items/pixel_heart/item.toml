@@ -1,0 +1,5 @@
+# Pixel heart: one more life, to keep by the feet. Only a cheat code gives it.
+id = "pixel_heart"
+name = "Pixel heart"
+slot = "feet"
+pivot = [5, 9]

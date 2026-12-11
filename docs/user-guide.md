@@ -104,6 +104,8 @@ the backup in its place, so a restore can itself be undone the same way.
   character on your desktop changes at once. `/wear` and `/unwear` do the
   same from the chat. "Surprise me" picks an outfit for you, and `/outfit
   save <name>` keeps a look to put on again.
+- **Cheat codes**: at the bottom of Settings there is a box to type one in.
+  Try a few. ([cheats.md](cheats.md) gives them all away.)
 - **Treats**: `/treat` (or `/treat a biscuit`) when Little Guy did a good job:
   it celebrates and thanks you in its own words.
   Tray > Character > Import character (.zip)... adds a character pack.

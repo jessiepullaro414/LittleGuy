@@ -126,6 +126,15 @@ impl Portrait {
     }
 }
 
+/// The cheat codes found so far.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct CheatsForm {
+    /// In the order of `CHEATS`; whether it is on, for the ones that can be.
+    pub found: Vec<(&'static littleguy_rewards::Cheat, bool)>,
+    /// What the last one typed did.
+    pub said: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct CompanionForm {
     /// Loaded character packs as (id, display name).
@@ -146,6 +155,7 @@ pub struct CompanionForm {
     pub launch_at_login: bool,
     /// The open workspace: (id, name).
     pub workspace: (String, String),
+    pub cheats: CheatsForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -696,6 +706,7 @@ mod tests {
             hide_in_fullscreen: true,
             launch_at_login: false,
             workspace: ("ws-1".into(), "General".into()),
+            cheats: CheatsForm::default(),
         }
     }
 

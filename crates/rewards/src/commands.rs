@@ -180,6 +180,7 @@ fn sources(store: &Store) -> Result<String> {
             | XpKind::Code => "code",
             XpKind::Ticket | XpKind::TicketUpdate | XpKind::Comment | XpKind::Page => "tickets",
             XpKind::Lookup | XpKind::Tool => "tools",
+            XpKind::Cheat => "cheat codes",
         };
         match by.iter_mut().find(|(n, _)| *n == name) {
             Some((_, xp)) => *xp += t.xp,

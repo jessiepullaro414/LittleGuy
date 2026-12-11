@@ -462,6 +462,14 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         hide_in_fullscreen: true,
         launch_at_login: false,
         workspace: ("general".into(), "General".into()),
+        cheats: super::form::CheatsForm {
+            found: littleguy_rewards::CHEATS
+                .iter()
+                .step_by(3)
+                .map(|c| (c, c.code == "DOUBLERAINBOW"))
+                .collect(),
+            said: "Rainbow: on.".into(),
+        },
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

@@ -1,0 +1,27 @@
+# Star cape: the hero cape cut from the night sky. Only a cheat code gives it.
+id = "star_cape"
+name = "Star cape"
+slot = "back"
+anchor = "waist"
+pivot = [24, 17]
+
+[packs.walrus]
+offset = [0, -1]
+
+[packs.penguin]
+offset = [0, 2]
+
+[packs.franklin]
+offset = [0, -1]
+
+[packs.fiona]
+offset = [0, -1]
+
+[packs.kerrigan]
+offset = [0, 2]
+
+[packs.kirby]
+offset = [0, 1]
+
+[packs.rob]
+offset = [0, -1]

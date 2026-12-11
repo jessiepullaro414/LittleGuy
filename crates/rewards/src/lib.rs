@@ -17,6 +17,7 @@
 //!   [`outfit`] are the wardrobe; [`run_command`] handles `/xp`, `/level`,
 //!   `/wardrobe`, `/wear`, `/unwear`, `/outfit`, `/surprise`, `/quests`
 //!   and `/achievements`.
+//! - [`find_cheat`] and [`use_cheat`] are the cheat codes.
 //! - [`dress`], [`save_outfit`] and [`surprise`] put on several at once.
 //!
 //! Time is injected (`now` plus the user's time zone); seasons and streaks
@@ -24,6 +25,7 @@
 
 mod achievements;
 mod catalog;
+mod cheats;
 mod commands;
 mod outfits;
 mod quests;
@@ -31,6 +33,7 @@ mod tools;
 
 pub use achievements::{achievement, AchievementDef, Goal, Group, Tier, ACHIEVEMENTS};
 pub use catalog::{find_item, find_slot, item, ItemDef, Season, Unlock, CATALOG};
+pub use cheats::{find_cheat, use_cheat, Cheat, CheatKind, Cheated, Effect, CHEATS};
 pub use commands::{run_command, run_command_for, CHARACTER_SETTING};
 pub use outfits::{
     delete_outfit, dress, find_outfit, save_outfit, saved_outfits, surprise, undress, Dressed,
@@ -151,6 +154,7 @@ pub enum XpReason {
     Streak {
         days: u32,
     },
+    Cheat,
 }
 
 /// Something to tell (and maybe celebrate with) the user.
@@ -209,6 +213,7 @@ impl Reward {
                 XpReason::Journal => format!("+{amount} XP for the journal entry"),
                 XpReason::Report => format!("+{amount} XP for the report"),
                 XpReason::Streak { days } => format!("+{amount} XP: {days}-day streak"),
+                XpReason::Cheat => format!("+{amount} XP from a cheat code"),
             },
             Reward::LevelUp { level } => {
                 format!("Level up! Now level {level}: {}.", rank(*level))
@@ -920,7 +925,9 @@ fn unlock_level_items(s: &Store, level: u32, now_ms: i64, out: &mut Vec<Reward>)
 fn unlock_season_items(s: &Store, today: Date, now_ms: i64, out: &mut Vec<Reward>) -> Result<()> {
     for i in CATALOG {
         if let Unlock::Season(season) = i.unlock {
-            if season.contains(today) && s.unlock_item(i.id, "season", now_ms)? {
+            // Not news if a cheat code gave it: that one can be kept already.
+            let had = season.contains(today) && s.inventory_item(i.id)?.is_some();
+            if season.contains(today) && s.unlock_item(i.id, "season", now_ms)? && !had {
                 out.push(Reward::ItemUnlocked {
                     id: i.id,
                     name: i.name,
@@ -964,14 +971,18 @@ impl WardrobeItem {
     }
 }
 
-/// Every catalog item with its state on the user's local date.
+/// Every catalog item with its state on the user's local date, but for the
+/// secret ones the user hasn't found.
 pub fn inventory(store: &Store, now: Timestamp, tz: &TimeZone) -> Result<Vec<WardrobeItem>> {
     let today = local_date(now, tz);
     let owned = store.inventory_items()?;
     Ok(CATALOG
         .iter()
-        .map(|def| {
+        .filter_map(|def| {
             let row = owned.iter().find(|o| o.item_id == def.id);
+            if def.unlock == Unlock::Secret && row.is_none() {
+                return None;
+            }
             let state = match (def.season(), row) {
                 (None, Some(_)) => ItemState::Owned,
                 (None, None) => ItemState::Locked,
@@ -980,7 +991,7 @@ pub fn inventory(store: &Store, now: Timestamp, tz: &TimeZone) -> Result<Vec<War
                 (Some(_), Some(_)) => ItemState::OutOfSeason,
                 (Some(_), None) => ItemState::Locked,
             };
-            WardrobeItem { def, state }
+            Some(WardrobeItem { def, state })
         })
         .collect())
 }
@@ -1101,5 +1112,6 @@ pub fn unlock_hint(def: &ItemDef) -> String {
             |a| format!("{} ({})", a.hint, a.name),
         ),
         Unlock::Season(s) => format!("in season {}", s.window()),
+        Unlock::Secret => "it's a secret".to_string(),
     }
 }

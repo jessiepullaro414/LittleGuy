@@ -1024,3 +1024,82 @@ fn there_is_something_to_wear_in_every_spot_and_it_can_be_worn() {
         assert!(slots.contains(&slot), "nothing for {slot}");
     }
 }
+
+fn cheat(s: &Store, code: &str, t: Timestamp) -> littleguy_rewards::Cheated {
+    let c = littleguy_rewards::find_cheat(code).unwrap();
+    littleguy_rewards::use_cheat(s, c, t, &TimeZone::UTC).unwrap()
+}
+
+#[test]
+fn a_secret_item_shows_up_only_with_its_code() {
+    let s = Store::open_in_memory().unwrap();
+    let (tz, t) = (TimeZone::UTC, plain(0));
+    let seen = |s: &Store| {
+        let all = inventory(s, t, &tz).unwrap();
+        all.iter().filter(|w| w.def.id == "pixel_crown").count()
+    };
+    assert_eq!(seen(&s), 0);
+    assert!(equip(&s, "walrus", "pixel_crown", t, &tz).is_err());
+    let got = cheat(&s, "insert coin", t);
+    assert_eq!(got.items, 1);
+    assert!(matches!(
+        got.rewards[..],
+        [Reward::ItemUnlocked {
+            id: "pixel_crown",
+            ..
+        }]
+    ));
+    assert_eq!(seen(&s), 1);
+    equip(&s, "walrus", "pixel_crown", t, &tz).unwrap();
+    // Once.
+    assert_eq!(cheat(&s, "insert coin", t), Default::default());
+}
+
+#[test]
+fn the_code_for_everything_opens_the_wardrobe_and_gives_no_xp() {
+    let s = Store::open_in_memory().unwrap();
+    let (tz, t) = (TimeZone::UTC, plain(0));
+    let got = cheat(&s, "OPENSESAME", t);
+    assert_eq!((got.rewards.len(), got.items), (0, CATALOG.len()));
+    assert_eq!(s.total_xp().unwrap(), 0);
+    let all = inventory(&s, t, &tz).unwrap();
+    assert_eq!(all.len(), CATALOG.len());
+    assert!(all.iter().all(|w| w.state == ItemState::Owned));
+    // Having them isn't earning them: no collector's achievements...
+    littleguy_rewards::catch_up(&s, t, &tz).unwrap();
+    let earned = s.achievements().unwrap();
+    assert!(earned.is_empty(), "{earned:?}");
+    // ...and earning one later still is.
+    assert!(s.unlock_item("beanie", "level", 5).unwrap());
+    assert!(!s.unlock_item("beanie", "level", 6).unwrap());
+    assert_eq!(cheat(&s, "OPENSESAME", t).items, 0);
+}
+
+#[test]
+fn xp_codes_work_every_time_and_are_not_a_day_of_work() {
+    let s = Store::open_in_memory().unwrap();
+    let t = plain(0);
+    assert_eq!(
+        cheat(&s, "rosebud", t).rewards[0],
+        Reward::Xp {
+            amount: 50,
+            reason: XpReason::Cheat
+        }
+    );
+    let later = t + littleguy_work::jiff::SignedDuration::from_secs(1);
+    cheat(&s, "rosebud", later);
+    let cheated = |s: &Store| {
+        let all = s.xp_tally(None).unwrap();
+        all.iter()
+            .find(|t| t.kind == littleguy_store::XpKind::Cheat)
+            .map_or(0, |t| t.xp)
+    };
+    assert_eq!(cheated(&s), 100);
+    assert!(s.xp_days(10).unwrap().is_empty());
+    // To the next level, whatever is missing.
+    let before = progress(&s).unwrap().level;
+    let got = cheat(&s, "levelup", later);
+    let now = progress(&s).unwrap().level;
+    assert!(now > before, "{before} to {now}");
+    assert!(got.rewards.contains(&Reward::LevelUp { level: now }));
+}

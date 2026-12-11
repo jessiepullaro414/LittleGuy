@@ -68,8 +68,11 @@ A plain message's point and a look-up's only float up as a "+1" (below);
 the rest gets a line under the reply too.
 
 A day is the user's local date (the app's time zone). A streak is the number
-of days in a row with any XP but an achievement's; a weekend off doesn't
+of days in a row with any XP but an achievement's or a cheat code's; a weekend off doesn't
 break it. It ends quietly after a working day without.
+
+Cheat codes give XP too, as often as they are typed: [cheats.md](cheats.md).
+`/xp` shows it apart.
 
 ### The chat's header
 
@@ -126,7 +129,7 @@ magnifying glass (first review), medal (first merge) and rocket (10 merges).
 
 ## Wardrobe
 
-60 items in six slots: head, face, neck (`waist`), body, feet (props that
+64 items in six slots: head, face, neck (`waist`), body, feet (props that
 stand in front) and back (behind the character).
 
 | Unlocked by | Items |
@@ -145,6 +148,7 @@ stand in front) and back (behind the character).
 | Level 20 | Dragon wings |
 | An achievement | Party hat, round glasses, bow tie, cozy scarf, cupcake, chef hat, top hat, trophy, halo, cool shades, clipboard, magnifying glass, medal, rocket (see above for which) |
 | A season | See below |
+| A cheat code | Four secret ones: [cheats.md](cheats.md) |
 
 One item per slot per character. Level and achievement items are unlocked
 for good. Unlocks are re-checked on every award, so items added to the
