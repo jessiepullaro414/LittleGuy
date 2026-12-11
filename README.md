@@ -83,6 +83,10 @@ release install puts `packs/` next to `little-guy.exe`.
   `/watch gh owner/repo then get files` waits for a run and saves what it
   made; `/get <address>` saves a file; and the model can read pages and files
   when you let it.
+- **Notes** ([docs/notes.md](docs/notes.md)): turn it on in Settings and
+  Little Guy keeps a folder of Markdown files, with what's been happening,
+  what needs you (`/notes`) and what it has learned, laid out so that you and
+  any AI can use it.
 - **Rewards**: every message earns XP, and finishing tasks, opening tickets
   and merging pull requests earn more. Levels, 75 achievements, three quests
   a day and a wardrobe to unlock: `/xp`, `/quests`, `/achievements`,
@@ -116,6 +120,7 @@ to `out-*.png` files and exits, to check the look without clicking.
 | `crates/agent` | OpenAI-compatible model client: streaming, tool loop, budgets, summaries |
 | `crates/mcp` | MCP client: transports, OAuth sign-in, policy, approvals, audit |
 | `crates/reach` | web pages, downloads, files and GitHub runs, and what is never opened |
+| `crates/notes` | the notes folder's Markdown pages |
 | `crates/jobs` | scheduler and script runner |
 | `crates/rewards` | XP, achievements, wardrobe |
 | `crates/desktop` | the `little-guy` exe: Win32 layered sprite window, chat bubble and settings (Direct2D, `src/ui`), tray, UI Automation |

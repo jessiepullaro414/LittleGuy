@@ -1,0 +1,12 @@
+[package]
+name = "littleguy-notes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1.0.157"

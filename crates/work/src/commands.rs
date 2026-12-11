@@ -168,6 +168,7 @@ const HELP: &str = "\
 - `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
 - `/watch gh owner/repo` · `/watch gh owner/repo then get files` (a GitHub Actions run, and what it made)
 - `/get https://example.com/file.zip` · `/reach` (what the model can open by itself)
+- `/notes` (what needs you) · `/notes open` · `/notes today` · `/notes add call Sam` · `/notes done 1` · `/notes update`
 - `/focus 25 write the report` · `/focus` · `/focus stop`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`

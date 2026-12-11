@@ -470,6 +470,12 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
                 .collect(),
             said: "Rainbow: on.".into(),
         },
+        notes: super::form::NotesForm {
+            on: true,
+            folder: "C:\\Users\\you\\Little Guy".into(),
+            recap: true,
+            own: "C:\\lg-own".into(),
+        },
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

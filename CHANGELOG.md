@@ -6,6 +6,10 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Notes in a folder**: turn it on in Settings and Little Guy keeps Markdown
+  files of what's been happening, what needs you and what it has learned,
+  laid out so that you and any AI can use them. `/notes` shows what needs
+  you. (`docs/notes.md`)
 - **The web, your files and GitHub Actions**: `/watch gh owner/repo then get
   files` waits for a run to finish and saves what it made in Downloads, and
   `/get <address>` saves a file from the web. The model can open pages and

@@ -145,10 +145,17 @@ site or folder; saving and writing ask every time. `/reach` shows what is
 allowed, and `/reach web off` and `/reach files off` turn it off. Files that
 hold passwords or keys are never opened.
 
+## Notes
+
+See [notes.md](notes.md). Tick "Keep notes in a folder" in Settings and Little
+Guy keeps Markdown files of what's been happening, what needs you, and what
+it has learned. `/notes` shows what needs you and `/notes open` opens the
+folder. Edit anything in there: it only rewrites the parts that are marked.
+
 ## Privacy, in one paragraph
 
 Everything stays on your PC except what you send to the model endpoint and
 tool servers you configure, and the addresses of the web pages and files you
-let it open. Secrets go to Windows Credential Manager, never to
+let it open. The notes folder, if you turn it on, is plain files. Secrets go to Windows Credential Manager, never to
 `config.toml`, the database, logs or backups. Logs redact keys and tokens. The
 threat model is in [threat-model.md](threat-model.md).

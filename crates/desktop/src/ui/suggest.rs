@@ -43,6 +43,7 @@ pub const COMMANDS: &[Command] = &[
     ("/watch", "tell me when a program or GitHub run finishes"),
     ("/get", "save a file from the web"),
     ("/reach", "what the model can open"),
+    ("/notes", "what needs you, and the notes folder"),
     ("/digest", "wrap up the day"),
     ("/clip", "use what's on the clipboard"),
     ("/wear", "put something on"),

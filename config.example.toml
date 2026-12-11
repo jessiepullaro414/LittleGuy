@@ -39,3 +39,10 @@ credential_ref = "LittleGuy/jira"
 # files = true
 # sites = ["github.com"]      # pages that open without asking
 # folders = ['C:\work']       # files that are read without asking
+
+# Notes in a folder of Markdown files (docs/notes.md). Off unless turned on
+# here, in Settings or with /notes on.
+# [notes]
+# on = true
+# folder = 'C:\Notes'         # `Little Guy` in your user folder if left out
+# recap = true                # have the model write up chats

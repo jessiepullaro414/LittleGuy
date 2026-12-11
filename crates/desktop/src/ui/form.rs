@@ -136,6 +136,17 @@ pub struct CheatsForm {
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
+pub struct NotesForm {
+    pub on: bool,
+    /// As typed.
+    pub folder: String,
+    /// The model writes up chats.
+    pub recap: bool,
+    /// Little Guy's data folder, where they can't be.
+    pub own: std::path::PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct CompanionForm {
     /// Loaded character packs as (id, display name).
     pub characters: Vec<(String, String)>,
@@ -156,6 +167,7 @@ pub struct CompanionForm {
     /// The open workspace: (id, name).
     pub workspace: (String, String),
     pub cheats: CheatsForm,
+    pub notes: NotesForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -195,6 +207,7 @@ pub enum Field {
     Server(usize, SField),
     Character,
     Hotkey,
+    NotesFolder,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -416,6 +429,27 @@ impl Form {
             Ok(None) => "off".into(),
             Err(e) => return Err(FormError::at(Field::Hotkey, format!("Chat hotkey: {e}."))),
         };
+        let notes = &self.companion.notes;
+        cfg.notes.on = notes.on;
+        cfg.notes.recap = notes.recap;
+        if notes.folder.trim().is_empty() {
+            cfg.notes.folder = None;
+        } else {
+            match crate::notes::check_folder(&notes.folder, &notes.own) {
+                Ok(p) if crate::notes::default_folder().as_ref() == Some(&p) => {
+                    cfg.notes.folder = None;
+                }
+                Ok(p) => cfg.notes.folder = Some(p),
+                // It doesn't matter while they are off.
+                Err(_) if !notes.on => {}
+                Err(e) => {
+                    return Err(FormError::at(
+                        Field::NotesFolder,
+                        format!("Notes folder: {e}."),
+                    ))
+                }
+            }
+        }
         cfg.models = Vec::with_capacity(self.models.len());
         for (i, m) in self.models.iter().enumerate() {
             let num = |s: &str, f: MField, what: &str| -> Result<u32, FormError> {
@@ -538,6 +572,9 @@ impl Form {
         }
         if msg.starts_with("app.hotkey") {
             return Some(Field::Hotkey);
+        }
+        if msg.starts_with("notes.folder") {
+            return Some(Field::NotesFolder);
         }
         if let Some(rest) = msg.strip_prefix("models.") {
             let end = rest.find(['.', ':']).unwrap_or(rest.len());
@@ -707,6 +744,11 @@ mod tests {
             launch_at_login: false,
             workspace: ("ws-1".into(), "General".into()),
             cheats: CheatsForm::default(),
+            notes: NotesForm {
+                recap: true,
+                own: "C:\\lg-own".into(),
+                ..NotesForm::default()
+            },
         }
     }
 
@@ -716,6 +758,27 @@ mod tests {
 
     fn none(_: &str) -> bool {
         false
+    }
+
+    #[test]
+    fn notes_folder() {
+        let cfg = base();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        assert_eq!(f.to_config(&cfg).unwrap().notes, cfg.notes);
+        f.companion.notes.on = true;
+        f.companion.notes.folder = "C:\\Notes".into();
+        let out = f.to_config(&cfg).unwrap();
+        assert!(out.notes.on);
+        assert_eq!(out.notes.folder, Some("C:\\Notes".into()));
+        // The usual one isn't written down.
+        let usual = crate::notes::default_folder().unwrap();
+        f.companion.notes.folder = usual.display().to_string();
+        assert_eq!(f.to_config(&out).unwrap().notes.folder, None);
+        f.companion.notes.folder = "notes".into();
+        let e = f.to_config(&cfg).unwrap_err();
+        assert_eq!(e.field, Some(Field::NotesFolder));
+        f.companion.notes.on = false;
+        assert!(f.to_config(&cfg).is_ok());
     }
 
     #[test]

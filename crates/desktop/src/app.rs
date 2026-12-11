@@ -76,6 +76,12 @@ const TIMER_REMIND: usize = 6;
 /// Look again at what came in while the app was busy.
 const TIMER_LATER: usize = 7;
 const LATER_MS: u32 = 250;
+/// The notes folder's pages are out of date.
+const TIMER_NOTES: usize = 8;
+const NOTES_MS: u32 = 5_000;
+/// The chat has been quiet for a while: write it up.
+const TIMER_RECAP: usize = 9;
+const RECAP_MS: u32 = 300_000;
 /// A script finished on its worker thread.
 const WM_SCRIPT_DONE: u32 = WM_APP + 6;
 /// An MCP tool call is waiting for approval (or stopped waiting).
@@ -86,6 +92,8 @@ const WM_MCP: u32 = WM_APP + 8;
 const WM_WATCH: u32 = WM_APP + 9;
 /// `/wardrobe`: open the window once the command is done.
 const WM_WARDROBE: u32 = WM_APP + 10;
+/// The notes' thread is done, or (wparam 1) their folder is to be opened.
+const WM_NOTES: u32 = WM_APP + 11;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -109,6 +117,26 @@ struct Drag {
     /// under the cursor even when the scale changes on a monitor with another DPI.
     grab: (f32, f32),
     moving: bool,
+}
+
+/// A chat being written up in the notes.
+struct NotesJob {
+    /// None once the model has answered, while that is filed.
+    job: Option<JobId>,
+    workspace: String,
+    /// The heads-ups, as the model was shown them.
+    shown: Vec<String>,
+    /// Up to when it covers.
+    upto: i64,
+    /// The user asked for it, so it says when it's done.
+    asked: bool,
+}
+
+/// What the notes' thread did.
+enum NotesDone {
+    /// The pages were brought up to date, with what had happened.
+    Refreshed(Vec<(String, littleguy_notes::Event)>, Result<(), String>),
+    Filed(Result<(), String>),
 }
 
 /// When the once-a-day things were last looked at.
@@ -175,6 +203,12 @@ struct App {
     fold_wanted: bool,
     /// A summary being written: (job, conversation, turns it folds).
     summary_job: Option<(JobId, String, usize)>,
+    /// What happened that isn't in the notes yet, by workspace.
+    notes_events: Vec<(String, littleguy_notes::Event)>,
+    notes_job: Option<NotesJob>,
+    notes_done: Arc<Mutex<Vec<NotesDone>>>,
+    /// What last went wrong with the notes, so that it is said once.
+    notes_trouble: String,
     /// Follow-ups from the model's tool calls (filled on the agent's thread).
     tool_actions: Arc<Mutex<Vec<WorkAction>>>,
     tz: TimeZone,
@@ -515,6 +549,10 @@ pub fn run() -> Result<(), BoxError> {
         summary: None,
         fold_wanted: false,
         summary_job: None,
+        notes_events: Vec::new(),
+        notes_job: None,
+        notes_done: Default::default(),
+        notes_trouble: String::new(),
         tool_actions: Arc::new(Mutex::new(Vec::new())),
         tz,
         transcript_stale: true,
@@ -567,6 +605,7 @@ pub fn run() -> Result<(), BoxError> {
         }
     }
     app.warm_mcp();
+    app.sync_notes();
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -1270,6 +1309,7 @@ impl App {
         }
         // A command can earn some itself (`/wear`, `/treat`).
         self.show_level();
+        self.touch_notes();
         if matches!(done, Submitted::Reset { .. }) {
             self.show_context(None);
         }
@@ -1320,6 +1360,7 @@ impl App {
                 "I'm still answering your last message. Press Stop first.".into(),
             );
         }
+        self.put_off_notes();
         let mut notes = Vec::new();
         let instr = match self.instructions.get(&self.paths.root) {
             None => None,
@@ -1345,6 +1386,14 @@ impl App {
                     tracing::warn!(error = %e, "local tools unavailable");
                     None
                 }
+            };
+            let local = match self.notes_for(&self.workspace.0) {
+                Some(notes) => Some(Arc::new(crate::notes::NotesTools {
+                    base: local,
+                    notes,
+                    tz: self.tz.clone(),
+                }) as Arc<dyn ToolExecutor>),
+                None => local,
             };
             self.chat_tools(local, conversation.as_deref())
         } else {
@@ -1426,10 +1475,11 @@ impl App {
 
     /// The policy plus a compact, data-labelled summary of this workspace.
     fn system_prompt(&self, profile: &ModelProfile) -> String {
-        self.system_prompt_for(profile, &self.workspace.0)
+        self.system_prompt_for(profile, &self.workspace.0, profile.supports_tools)
     }
 
-    fn system_prompt_for(&self, profile: &ModelProfile, workspace: &str) -> String {
+    /// `tools`: the model has the notes' tools.
+    fn system_prompt_for(&self, profile: &ModelProfile, workspace: &str, tools: bool) -> String {
         let max_chars = (profile.context_tokens as usize * 3 / 8).min(6000);
         let block = self.store.as_ref().map_or(String::new(), |s| {
             littleguy_work::context_block(s, workspace, Timestamp::now(), &self.tz, max_chars)
@@ -1438,11 +1488,20 @@ impl App {
                     String::new()
                 })
         });
-        if block.is_empty() {
-            SYSTEM_POLICY.to_string()
-        } else {
-            format!("{SYSTEM_POLICY}\n\n{block}")
+        // The notes change less often than the workspace's block, which has
+        // the time in it: first, so that a server can keep what it has read.
+        let room = (profile.context_tokens as usize / 2).min(2400);
+        let notes = self
+            .notes_for(workspace)
+            .map_or(String::new(), |n| n.prompt(room, tools));
+        let mut out = SYSTEM_POLICY.to_string();
+        for part in [notes, block] {
+            if !part.is_empty() {
+                out.push_str("\n\n");
+                out.push_str(&part);
+            }
         }
+        out
     }
 
     /// A slash command, run locally (no model needed). `None` when `text` is
@@ -1549,6 +1608,7 @@ impl App {
             "get" => crate::reach::parse_get(rest)
                 .and_then(|d| self.start_watch(crate::watch::Request::Get(d))),
             "reach" => self.reach_command(rest),
+            "notes" => crate::notes::parse(rest).and_then(|a| self.notes_command(a)),
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
@@ -1803,6 +1863,7 @@ impl App {
                 text.push_str("```");
             }
             self.job_note(&ws, &text);
+            self.note_event(&ws, &format!("Watch: {}", d.summary), !d.ok);
             if !self.hushed() || !d.ok {
                 let plain = d.summary.replace('`', "");
                 self.tray
@@ -1859,6 +1920,7 @@ impl App {
             for r in &due {
                 let what = crate::remind::what(r);
                 self.job_note(&ws, &format!("**Reminder:** {what}"));
+                self.note_event(&ws, &format!("Reminder: {what}"), false);
             }
             let plain: Vec<&str> = due
                 .iter()
@@ -2134,11 +2196,365 @@ impl App {
         }
         let ws = self.workspace.0.clone();
         self.job_note(&ws, &text);
+        self.note_event(&ws, text.lines().next().unwrap_or_default(), false);
         if !self.quiet {
             self.tray.notify(
                 "Focus done",
                 text.replace("**", "").lines().next().unwrap_or_default(),
             );
+        }
+    }
+
+    // ---- notes (docs/notes.md) ---------------------------------------------
+
+    /// A workspace's notes, if they are kept.
+    fn notes_for(&self, workspace: &str) -> Option<littleguy_notes::Notes> {
+        crate::notes::open(self.store.as_ref()?, &self.cfg.notes, workspace)
+    }
+
+    /// Notes may have been turned on or off, or moved.
+    fn sync_notes(&mut self) {
+        const SETTING: &str = "notes_on";
+        let on = self.cfg.notes.on;
+        let Some(store) = &self.store else { return };
+        let was = store.get_setting(SETTING).ok().flatten();
+        let was = was.as_deref() == Some("true");
+        if on && !was {
+            // What was said before they were kept stays out of them.
+            for w in store.list_workspaces().unwrap_or_default() {
+                if let Err(e) = crate::notes::set_upto(store, &w.id, now_ms()) {
+                    tracing::warn!(error = %e, "could not start the notes");
+                }
+            }
+        }
+        if on != was {
+            tracing::info!(on, "notes");
+            self.save_setting(SETTING, if on { "true" } else { "false" });
+        }
+        if !on || !self.cfg.notes.recap {
+            self.put_off_notes();
+            unsafe {
+                let _ = KillTimer(Some(self.sprite), TIMER_RECAP);
+            }
+        }
+        if !on {
+            self.notes_events.clear();
+            unsafe {
+                let _ = KillTimer(Some(self.sprite), TIMER_NOTES);
+            }
+            return;
+        }
+        self.notes_trouble.clear();
+        self.touch_notes();
+        self.arm_recap(RECAP_MS);
+    }
+
+    /// Something in the notes may have changed: bring them up to date soon.
+    fn touch_notes(&self) {
+        if self.cfg.notes.on {
+            unsafe {
+                SetTimer(Some(self.sprite), TIMER_NOTES, NOTES_MS, None);
+            }
+        }
+    }
+
+    /// Something happened.
+    fn note_event(&mut self, workspace: &str, text: &str, heads_up: bool) {
+        if !self.cfg.notes.on {
+            return;
+        }
+        let at = crate::notes::stamp(Timestamp::now(), &self.tz);
+        let e = crate::notes::event(at, text, heads_up);
+        self.notes_events.push((workspace.to_string(), e));
+        self.touch_notes();
+    }
+
+    /// TIMER_NOTES: bring the pages up to date, on a thread.
+    fn pump_notes(&mut self) {
+        if !self.cfg.notes.on || self.store.is_none() {
+            return;
+        }
+        let events = std::mem::take(&mut self.notes_events);
+        let mut all = vec![self.workspace.0.clone()];
+        for (ws, _) in &events {
+            if !all.contains(ws) {
+                all.push(ws.clone());
+            }
+        }
+        let (cfg, tz) = (self.cfg.notes.clone(), self.tz.clone());
+        self.notes_thread(move |store| {
+            let store = match store {
+                Ok(s) => s,
+                Err(e) => return NotesDone::Refreshed(events, Err(e)),
+            };
+            let done = all.iter().try_for_each(|ws| {
+                let these: Vec<_> = events
+                    .iter()
+                    .filter(|(w, _)| w == ws)
+                    .map(|(_, e)| e.clone())
+                    .collect();
+                crate::notes::refresh(store, &cfg, ws, &these, Timestamp::now(), &tz)
+            });
+            NotesDone::Refreshed(events, done)
+        });
+    }
+
+    /// Run `work` on a thread, with a database connection of its own.
+    fn notes_thread(
+        &self,
+        work: impl FnOnce(Result<&Store, String>) -> NotesDone + Send + 'static,
+    ) {
+        let (db, out) = (self.paths.database(), self.notes_done.clone());
+        let run = move || {
+            let store = Store::open(&db).map_err(|e| e.to_string());
+            let done = work(store.as_ref().map_err(Clone::clone));
+            out.lock().unwrap_or_else(|e| e.into_inner()).push(done);
+            post_to_sprite(WM_NOTES);
+        };
+        let spawned = std::thread::Builder::new()
+            .name("littleguy-notes".into())
+            .spawn(run);
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "could not start the notes' thread");
+        }
+    }
+
+    /// WM_NOTES: the thread is done.
+    fn on_notes_done(&mut self) {
+        let done = std::mem::take(&mut *self.notes_done.lock().unwrap_or_else(|e| e.into_inner()));
+        for d in done {
+            match d {
+                NotesDone::Refreshed(_, Ok(())) => self.notes_trouble.clear(),
+                NotesDone::Refreshed(mut events, Err(e)) => {
+                    // For next time, but not for ever.
+                    events.append(&mut self.notes_events);
+                    events.truncate(200);
+                    self.notes_events = events;
+                    self.say_notes_trouble(e);
+                }
+                NotesDone::Filed(r) => {
+                    let Some(n) = self.notes_job.take() else {
+                        continue;
+                    };
+                    match r {
+                        Ok(()) => {
+                            tracing::info!("chat written up");
+                            if n.asked {
+                                let said =
+                                    "The notes are up to date: `/notes` shows what needs you.";
+                                self.job_note(&n.workspace, said);
+                            }
+                            // There may be more.
+                            self.arm_recap(10_000);
+                        }
+                        Err(e) => self.say_notes_trouble(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn say_notes_trouble(&mut self, e: String) {
+        tracing::warn!(error = %e, "notes");
+        if self.notes_trouble != e {
+            let ws = self.workspace.0.clone();
+            let said = format!(
+                "I couldn't update the notes. {}",
+                littleguy_work::fmt::md(&e)
+            );
+            self.job_note(&ws, &said);
+            self.notes_trouble = e;
+        }
+    }
+
+    /// Write up what has been said, once it is quiet for `ms`.
+    fn arm_recap(&self, ms: u32) {
+        if self.cfg.notes.on && self.cfg.notes.recap {
+            unsafe {
+                SetTimer(Some(self.sprite), TIMER_RECAP, ms, None);
+            }
+        }
+    }
+
+    /// The model is needed for something else. The write-up waits its turn.
+    fn put_off_notes(&mut self) {
+        if let Some(job) = self.notes_job.as_ref().and_then(|n| n.job) {
+            self.notes_job = None;
+            if let Some(a) = &self.agent {
+                a.cancel(job);
+            }
+            self.arm_recap(RECAP_MS);
+        }
+    }
+
+    /// TIMER_RECAP
+    fn on_recap_timer(&mut self) {
+        if !self.cfg.notes.recap {
+            return;
+        }
+        if let Err(e) = self.write_up(false) {
+            tracing::info!(why = %e, "chat not written up");
+        }
+    }
+
+    /// Have the model write up the talk that isn't yet: `asked` by the user,
+    /// or when it is quiet.
+    fn write_up(&mut self, asked: bool) -> Result<String, String> {
+        if !self.cfg.notes.on {
+            return Err("Notes are off.".into());
+        }
+        if let Some(n) = &mut self.notes_job {
+            n.asked |= asked;
+            return Ok("I'm writing it up now.".into());
+        }
+        let busy = self.chat_turn.is_some()
+            || self.summary_job.is_some()
+            || self
+                .active_runs
+                .iter()
+                .any(|r| matches!(r.kind, RunKind::Prompt { .. }));
+        if busy {
+            self.arm_recap(60_000);
+            return Err("I'm busy with something else just now. Try again in a minute.".into());
+        }
+        let Some(profile) = self.cfg.chat_profile().cloned() else {
+            return Err("Writing up a chat needs a model. Add one in Settings.".into());
+        };
+        let Some(store) = &self.store else {
+            return Err("Notes need the local database, and it isn't available.".into());
+        };
+        let mut all = vec![self.workspace.0.clone()];
+        if !asked {
+            let others = store.list_workspaces().unwrap_or_default().into_iter();
+            let others = others.filter(|w| !w.archived && w.id != self.workspace.0);
+            all.extend(others.map(|w| w.id));
+        }
+        let room = crate::notes::room(&profile);
+        let mut found = None;
+        for ws in all {
+            let since = crate::notes::upto(store, &ws);
+            let talk = crate::notes::talk(store, &ws, since, room, asked, &self.tz)?;
+            if let Some(t) = talk {
+                found = Some((ws, t));
+                break;
+            }
+        }
+        let Some((ws, talk)) = found else {
+            return Ok("There's nothing new to write up.".into());
+        };
+        let Some(notes) = self.notes_for(&ws) else {
+            return Err("I can't find the notes folder.".into());
+        };
+        let key = load_key(&profile)?;
+        let shown = notes.heads_up();
+        let request = crate::notes::recap_request(&profile, &talk, &shown, &notes.topics());
+        tracing::info!(
+            prompt_tokens = request.estimated_prompt_tokens,
+            "writing up a chat"
+        );
+        let job = self.agent().send_summary(profile, key, request);
+        self.notes_job = Some(NotesJob {
+            job: Some(job),
+            workspace: ws,
+            shown,
+            upto: talk.upto,
+            asked,
+        });
+        Ok("I'm writing it up now.".into())
+    }
+
+    /// The model's write-up of a chat: file it.
+    fn on_recap(&mut self, answer: Result<String, String>) {
+        let answer = answer.and_then(|a| match a.trim().is_empty() {
+            true => Err("the model's answer was empty".into()),
+            false => Ok(a),
+        });
+        let Some(n) = &mut self.notes_job else { return };
+        n.job = None;
+        let answer = match answer {
+            Ok(a) => a,
+            Err(e) => {
+                // Tried again after the next chat.
+                tracing::warn!(error = %e, "chat not written up");
+                let Some(n) = self.notes_job.take() else {
+                    return;
+                };
+                if n.asked {
+                    let e = littleguy_work::fmt::md(&e);
+                    self.job_note(&n.workspace, &format!("I couldn't write that up: {e}"));
+                }
+                return;
+            }
+        };
+        let (ws, shown, upto) = (n.workspace.clone(), n.shown.clone(), n.upto);
+        let at = crate::notes::stamp_ms(upto, &self.tz);
+        let notes = self.notes_for(&ws);
+        self.notes_thread(move |store| {
+            let file = || {
+                if let Some(notes) = notes {
+                    notes.file(&crate::notes::recap(&answer), &shown, &at)?;
+                }
+                crate::notes::set_upto(store?, &ws, upto)
+            };
+            NotesDone::Filed(file())
+        });
+    }
+
+    /// `/notes`
+    fn notes_command(&mut self, ask: crate::notes::Ask) -> Result<String, String> {
+        use crate::notes::Ask;
+        let turn = match ask {
+            Ask::On => Some(true),
+            Ask::Off => Some(false),
+            _ => None,
+        };
+        if let Some(on) = turn {
+            if on {
+                let dir = crate::notes::root(&self.cfg.notes);
+                let dir =
+                    dir.ok_or("I can't find your user folder. Choose a folder in Settings.")?;
+                let dir = dir.display().to_string();
+                crate::notes::check_folder(&dir, &self.paths.root)
+                    .map_err(|e| format!("I can't keep notes in {dir}: {e}."))?;
+            }
+            self.edit_config(|c| c.notes.on = on)?;
+            self.sync_notes();
+        }
+        let Some(notes) = self.notes_for(&self.workspace.0) else {
+            return match turn {
+                Some(false) => Ok("I've stopped keeping notes. What's there stays.".into()),
+                _ => Err("Notes are off. `/notes on` (or Settings) turns them on: a folder of what's been happening and what needs you.".into()),
+            };
+        };
+        let now = crate::notes::stamp(Timestamp::now(), &self.tz);
+        match ask {
+            Ask::On => Ok(format!(
+                "I'll keep notes in {} from now on. `/notes` shows what needs you, `/notes open` opens the folder, and `/notes off` stops.",
+                crate::mcp_glue::code(&notes.dir().display().to_string())
+            )),
+            Ask::Off => Err("I couldn't turn notes off.".into()),
+            Ask::Show => Ok(crate::notes::show(&notes)),
+            Ask::Today => Ok(crate::notes::today(&notes, &now)),
+            Ask::Open => {
+                std::fs::create_dir_all(notes.dir())
+                    .map_err(|e| format!("I can't open the notes folder: {e}"))?;
+                unsafe {
+                    let _ = PostMessageW(Some(self.sprite), WM_NOTES, WPARAM(1), LPARAM(0));
+                }
+                Ok("Here are the notes.".into())
+            }
+            Ask::Update => self.write_up(true),
+            Ask::Add(t) => notes.write("now", &t, false, &now).map(|s| format!("{s}.")),
+            Ask::Done(which) => {
+                let heads = notes.heads_up();
+                let gone: Option<Vec<String>> = which
+                    .iter()
+                    .map(|n| heads.get(n.checked_sub(1)?).cloned())
+                    .collect();
+                let gone = gone.ok_or("There's no heads-up with that number. `/notes` lists them.")?;
+                notes.settle(&gone, &now)?;
+                Ok(crate::notes::show(&notes))
+            }
         }
     }
 
@@ -2716,6 +3132,7 @@ impl App {
             crate::backup::spawn_if_due(&self.paths);
         }
         if day != self.looked.day {
+            self.touch_notes();
             self.refresh_season();
             self.refresh_wardrobe();
         }
@@ -2862,7 +3279,7 @@ impl App {
                 .as_ref()
                 .map_or(0, |t| estimate_tools_tokens(&t.specs())),
         );
-        let system = self.system_prompt_for(&profile, &run.workspace_id);
+        let system = self.system_prompt_for(&profile, &run.workspace_id, false);
         let request = match build_request(
             &budget,
             &system,
@@ -3062,6 +3479,11 @@ impl App {
                         outcome.text()
                     );
                     self.job_note(&d.workspace, &text);
+                    let said = outcome.text();
+                    let said = said.lines().next().unwrap_or_default();
+                    let line = format!("Script {}: {said}", d.name);
+                    let trouble = matches!(outcome, RunOutcome::Failed { .. });
+                    self.note_event(&d.workspace, &line, trouble);
                 }
             }
         }
@@ -3095,6 +3517,17 @@ impl App {
                 outcome.text()
             );
             self.job_note(&run.workspace_id, &text);
+            // Trouble is said the same way each time, to be listed once.
+            let trouble = matches!(
+                outcome,
+                RunOutcome::Failed { .. } | RunOutcome::Blocked { .. }
+            );
+            let said = match trouble {
+                true => String::new(),
+                false => format!(": {}", outcome.text().lines().next().unwrap_or_default()),
+            };
+            let line = format!("Job {}{status}{said}", run.job_name);
+            self.note_event(&run.workspace_id, &line, trouble);
         }
         self.pump_jobs();
     }
@@ -3711,6 +4144,8 @@ impl App {
             self.apply_action(a);
         }
         self.award_calls();
+        self.touch_notes();
+        self.arm_recap(RECAP_MS);
     }
 
     /// Take every queued agent event and turn it into panel updates.
@@ -3830,6 +4265,11 @@ impl App {
                     if step_limit_reached {
                         tracing::info!("tool step limit reached");
                     }
+                }
+                AgentEvent::Summary { job, result }
+                    if self.notes_job.as_ref().and_then(|n| n.job) == Some(job) =>
+                {
+                    self.on_recap(result.map_err(|e| e.to_string()));
                 }
                 AgentEvent::Summary { job, result } => {
                     let Some((want, conv, n)) = self.summary_job.take() else {
@@ -3982,6 +4422,13 @@ impl App {
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
                 cheats: self.cheats_form(String::new()),
+                notes: crate::ui::form::NotesForm {
+                    on: base.notes.on,
+                    folder: crate::notes::root(&base.notes)
+                        .map_or(String::new(), |p| p.display().to_string()),
+                    recap: base.notes.recap,
+                    own: self.paths.root.clone(),
+                },
                 workspace: self.workspace.clone(),
             },
             mcp_signed_in,
@@ -4022,6 +4469,7 @@ impl App {
             self.register_hotkey(true);
         }
         self.update_mcp(&removed);
+        self.sync_notes();
         if cfg.app.launch_at_login != crate::startup::is_enabled() {
             match crate::startup::set(cfg.app.launch_at_login) {
                 Ok(()) => tracing::info!(on = cfg.app.launch_at_login, "launch at login changed"),
@@ -4244,6 +4692,27 @@ pub fn edit_instructions() {
                 );
             }
         }
+    }
+}
+
+/// Show a folder in Explorer.
+pub fn open_folder(dir: &Path) {
+    if !dir.is_dir() {
+        return;
+    }
+    let path = wide(&dir.display().to_string());
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("explore"),
+            PCWSTR(path.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if (r.0 as isize) <= 32 {
+        tracing::warn!(code = r.0 as isize, "could not open a folder");
     }
 }
 
@@ -4599,6 +5068,27 @@ unsafe extern "system" fn sprite_proc(
                 }
                 After::Nothing
             }
+            WM_NOTES if wparam.0 == 1 => {
+                let dir = with_app(|a| a.notes_for(&a.workspace.0)).flatten();
+                if let Some(n) = dir {
+                    open_folder(n.dir());
+                }
+                After::Nothing
+            }
+            WM_NOTES => {
+                if !jobs_tick(App::on_notes_done) {
+                    look_later(hwnd);
+                }
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_NOTES => {
+                timer_tick(hwnd, TIMER_NOTES, App::pump_notes);
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_RECAP => {
+                timer_tick(hwnd, TIMER_RECAP, App::on_recap_timer);
+                After::Nothing
+            }
             WM_TIMER if wparam.0 == TIMER_REMIND => {
                 timer_tick(hwnd, TIMER_REMIND, App::pump_reminders);
                 After::Nothing
@@ -4621,7 +5111,7 @@ unsafe extern "system" fn sprite_proc(
             }
             WM_TIMER if wparam.0 == TIMER_LATER => {
                 let _ = KillTimer(Some(hwnd), TIMER_LATER);
-                for m in [WM_SCRIPT_DONE, WM_WATCH, WM_APPROVAL, WM_MCP] {
+                for m in [WM_SCRIPT_DONE, WM_WATCH, WM_APPROVAL, WM_MCP, WM_NOTES] {
                     post_to_sprite(m);
                 }
                 After::Nothing

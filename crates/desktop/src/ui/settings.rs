@@ -133,6 +133,11 @@ pub enum Ctl {
     S(usize, SCtl),
     AddServer,
     EditInstructions,
+    NotesOn,
+    NotesFolder,
+    NotesBrowse,
+    NotesRecap,
+    NotesOpen,
     /// A character tile, by index into `CompanionForm::characters`.
     Char(usize),
     Hotkey,
@@ -174,6 +179,7 @@ pub fn ctl_for_field(f: Field) -> Ctl {
         ),
         Field::Character => Ctl::Char(0),
         Field::Hotkey => Ctl::Hotkey,
+        Field::NotesFolder => Ctl::NotesFolder,
     }
 }
 
@@ -663,6 +669,57 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     );
     l.row();
 
+    // ---- Notes
+    l.section(
+        "Notes",
+        Some("A folder of Markdown files with what's been happening, what needs you, and what Little Guy has learned. You and other AI tools can read and edit them too. They're plain files, so anyone who can open the folder can read them."),
+    )?;
+    l.check(
+        Ctl::NotesOn,
+        FIELD_X,
+        CHECK_H,
+        "Keep notes in a folder",
+        true,
+    )?;
+    l.y += CHECK_H + 8.0;
+    l.label("Folder", FIELD_H)?;
+    l.field(Ctl::NotesFolder, FIELD_X, full - 106.0, FieldKind::Edit);
+    l.button(
+        Ctl::NotesBrowse,
+        FIELD_R - 96.0,
+        96.0,
+        "Browse...",
+        ButtonStyle::Secondary,
+        true,
+    );
+    l.row();
+    l.check(
+        Ctl::NotesRecap,
+        FIELD_X,
+        CHECK_H,
+        "Let the model write up each chat",
+        true,
+    )?;
+    l.y += CHECK_H;
+    let h = l.text(
+        "When a chat has been quiet for 5 minutes, the model notes what's worth keeping.",
+        &g.small,
+        FIELD_X + 26.0,
+        l.y,
+        full - 26.0,
+        Tone::Muted,
+    )?;
+    l.y += h + 12.0;
+    l.button(
+        Ctl::NotesOpen,
+        FIELD_X,
+        130.0,
+        "Open folder",
+        ButtonStyle::Secondary,
+        true,
+    );
+    l.row();
+
     // ---- Companion
     l.section(
         "Companion",
@@ -1116,6 +1173,8 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::OnTop => c.always_on_top,
         Ctl::HideFs => c.hide_in_fullscreen,
         Ctl::Login => c.launch_at_login,
+        Ctl::NotesOn => c.notes.on,
+        Ctl::NotesRecap => c.notes.recap,
         Ctl::CheatOn(i) => c
             .cheats
             .found
@@ -1137,6 +1196,7 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
             f.companion.hotkey.clone(),
             Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
         ),
+        Ctl::NotesFolder => (f.companion.notes.folder.clone(), None),
         Ctl::TextSize => (
             text_size_labels(&f.companion)[text_size_index(f.companion.text_size)].clone(),
             None,
@@ -1583,6 +1643,11 @@ struct Fixed {
     remove_profile: HWND,
     add_server: HWND,
     instructions: HWND,
+    notes_on: HWND,
+    notes_folder: HWND,
+    notes_browse: HWND,
+    notes_recap: HWND,
+    notes_open: HWND,
     hotkey: HWND,
     text_size: HWND,
     quiet: HWND,
@@ -1672,6 +1737,8 @@ enum Action {
     Test(usize),
     SignIn(usize),
     EditInstructions,
+    NotesBrowse,
+    NotesOpen,
     /// Try the cheat code typed.
     Cheat,
     CheatOn(usize),
@@ -2096,6 +2163,11 @@ impl Settings {
             remove_profile: self.button(self.body, "Remove", 0, true)?,
             add_server: self.button(self.body, "Add server", 0, true)?,
             instructions: self.button(self.body, "Edit instructions...", 0, true)?,
+            notes_on: self.check(c.notes.on, true, false)?,
+            notes_folder: self.edit(&c.notes.folder, false, None, false)?,
+            notes_browse: self.button(self.body, "Browse...", 0, true)?,
+            notes_recap: self.check(c.notes.recap, true, false)?,
+            notes_open: self.button(self.body, "Open folder", 0, true)?,
             hotkey: self.edit(
                 &self.form.companion.hotkey,
                 false,
@@ -2371,6 +2443,11 @@ impl Settings {
             Ctl::RemoveProfile => f.remove_profile,
             Ctl::AddServer => f.add_server,
             Ctl::EditInstructions => f.instructions,
+            Ctl::NotesOn => f.notes_on,
+            Ctl::NotesFolder => f.notes_folder,
+            Ctl::NotesBrowse => f.notes_browse,
+            Ctl::NotesRecap => f.notes_recap,
+            Ctl::NotesOpen => f.notes_open,
             Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Hotkey => f.hotkey,
             Ctl::TextSize => f.text_size,
@@ -2396,6 +2473,11 @@ impl Settings {
             (Ctl::RemoveProfile, f.remove_profile),
             (Ctl::AddServer, f.add_server),
             (Ctl::EditInstructions, f.instructions),
+            (Ctl::NotesOn, f.notes_on),
+            (Ctl::NotesFolder, f.notes_folder),
+            (Ctl::NotesBrowse, f.notes_browse),
+            (Ctl::NotesRecap, f.notes_recap),
+            (Ctl::NotesOpen, f.notes_open),
             (Ctl::Hotkey, f.hotkey),
             (Ctl::TextSize, f.text_size),
             (Ctl::Quiet, f.quiet),
@@ -2593,6 +2675,11 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.notes_on,
+                self.fixed.notes_folder,
+                self.fixed.notes_browse,
+                self.fixed.notes_recap,
+                self.fixed.notes_open,
                 self.fixed.hotkey,
                 self.fixed.text_size,
                 self.fixed.quiet,
@@ -2740,6 +2827,9 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.notes_folder,
+                self.fixed.notes_browse,
+                self.fixed.notes_open,
                 self.fixed.cheat,
                 self.fixed.cheat_enter,
             ])
@@ -3008,6 +3098,8 @@ impl Settings {
                 self.read_controls();
             }
             Ctl::EditInstructions => return Action::EditInstructions,
+            Ctl::NotesBrowse => return Action::NotesBrowse,
+            Ctl::NotesOpen => return Action::NotesOpen,
             Ctl::Char(i) => self.select_char(i),
             Ctl::Reduced => self.start_anim(),
             Ctl::CheatEnter => return Action::Cheat,
@@ -3063,6 +3155,9 @@ impl Settings {
         comp.always_on_top = checked(f.on_top);
         comp.hide_in_fullscreen = checked(f.hide_fs);
         comp.launch_at_login = checked(f.login);
+        comp.notes.on = checked(f.notes_on);
+        comp.notes.folder = super::window_text(f.notes_folder);
+        comp.notes.recap = checked(f.notes_recap);
     }
 
     fn show_error(&mut self, e: &FormError) -> Option<HWND> {
@@ -3526,6 +3621,48 @@ fn try_cheat() {
     with_settings(|s| s.show_cheats(cheats));
 }
 
+/// Pick the notes folder.
+fn browse_notes() {
+    let at = with_settings(|s| (s.hwnd, s.fixed.notes_folder, s.fixed.notes_on));
+    let Some((owner, edit, on)) = at else { return };
+    let Some(p) = super::pick::folder(owner) else {
+        return;
+    };
+    // Whoever picks one means to use it.
+    unsafe {
+        let _ = SetWindowTextW(edit, &windows::core::HSTRING::from(p.as_os_str()));
+        let ticked = Some(WPARAM(BST_CHECKED.0 as usize));
+        SendMessageW(on, BM_SETCHECK, ticked, None);
+    }
+}
+
+/// Open the notes folder, or say why not.
+fn open_notes() {
+    let Some((edit, own)) = with_settings(|s| {
+        let own = s.form.companion.notes.own.clone();
+        (s.fixed.notes_folder, own)
+    }) else {
+        return;
+    };
+    let typed = super::window_text(edit);
+    let problem = match crate::notes::check_folder(&typed, &own) {
+        Ok(p) if p.is_dir() => {
+            crate::app::open_folder(&p);
+            return;
+        }
+        Ok(_) => {
+            "It isn't there yet. Tick \"Keep notes in a folder\" and Save, and it's made.".into()
+        }
+        Err(e) => format!("Notes folder: {e}."),
+    };
+    with_settings(|s| {
+        s.show_error(&FormError {
+            message: problem,
+            field: Some(Field::NotesFolder),
+        })
+    });
+}
+
 /// A found cheat code's box was clicked.
 fn cheat_clicked(i: usize) {
     let Some(effect) = CHEATS.get(i).and_then(|c| c.effect()) else {
@@ -3589,7 +3726,7 @@ fn save() {
                                 "the token for server \"{}\"",
                                 s.form.servers.get(*i).map_or("", |m| m.id.trim())
                             ),
-                            Field::Character | Field::Hotkey => String::new(),
+                            Field::Character | Field::Hotkey | Field::NotesFolder => String::new(),
                         },
                     ),
                     _ => (None, String::new()),
@@ -3907,6 +4044,8 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     Action::Test(i) => test_connection(i),
                     Action::SignIn(i) => sign_in_clicked(i),
                     Action::EditInstructions => crate::app::edit_instructions(),
+                    Action::NotesBrowse => browse_notes(),
+                    Action::NotesOpen => open_notes(),
                     Action::Cheat => try_cheat(),
                     Action::CheatOn(i) => cheat_clicked(i),
                     Action::Focus(h) => {

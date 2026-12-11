@@ -27,6 +27,37 @@ pub struct AppConfig {
     pub digest: DigestSection,
     #[serde(default, skip_serializing_if = "ReachSection::is_default")]
     pub reach: ReachSection,
+    #[serde(default, skip_serializing_if = "NotesSection::is_default")]
+    pub notes: NotesSection,
+}
+
+/// The notes folder (docs/notes.md). Set in Settings, or with `/notes`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NotesSection {
+    /// Keep notes.
+    pub on: bool,
+    /// Where; `Little Guy` in the user's own folder if not set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<std::path::PathBuf>,
+    /// Have the model write up chats.
+    pub recap: bool,
+}
+
+impl Default for NotesSection {
+    fn default() -> Self {
+        Self {
+            on: false,
+            folder: None,
+            recap: true,
+        }
+    }
+}
+
+impl NotesSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// What the model may reach outside Little Guy (docs/reach.md). Set with
@@ -432,6 +463,11 @@ impl AppConfig {
         for d in &self.reach.folders {
             if !d.is_absolute() {
                 return bad(format!("reach.folders: {} is not a full path", d.display()));
+            }
+        }
+        if let Some(d) = &self.notes.folder {
+            if !d.is_absolute() {
+                return bad(format!("notes.folder: {} is not a full path", d.display()));
             }
         }
         for d in &self.scripts.approved_dirs {
@@ -904,6 +940,17 @@ mod tests {
             assert!(AppConfig::parse(&t).is_err(), "{bad}");
         }
         assert!(AppConfig::parse("[reach]\nfolders = ['docs']").is_err());
+    }
+
+    #[test]
+    fn notes_are_off_and_stay_out_of_the_file_until_changed() {
+        let c = AppConfig::parse("").unwrap();
+        assert!(!c.notes.on && c.notes.recap);
+        assert!(!toml::to_string(&c).unwrap().contains("notes"));
+        let c = AppConfig::parse("[notes]\non = true\nfolder = 'C:\\a'").unwrap();
+        assert!(c.notes.on && c.notes.recap);
+        assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+        assert!(AppConfig::parse("[notes]\nfolder = 'a'").is_err());
     }
 
     #[test]

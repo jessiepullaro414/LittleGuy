@@ -13,6 +13,7 @@ mod hotkey;
 mod local_tools;
 mod mcp_glue;
 mod monitor;
+mod notes;
 mod reach;
 mod reach_tools;
 mod remind;
