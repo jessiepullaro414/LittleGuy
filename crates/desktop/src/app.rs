@@ -2878,7 +2878,8 @@ impl App {
             return;
         };
         let topmost = self.cfg.app.always_on_top;
-        let from = if self.reduced_motion || !self.visible() {
+        let still = self.reduced_motion;
+        let from = if !self.visible() {
             None
         } else if chat::is_open() {
             chat::xp_circle().map(|(owner, at, dpi)| pops::Anchor {
@@ -2886,6 +2887,7 @@ impl App {
                 at,
                 dpi,
                 topmost,
+                still,
             })
         } else if self.hushed() {
             None
@@ -2900,6 +2902,7 @@ impl App {
                 },
                 dpi: self.monitor().dpi,
                 topmost,
+                still,
             })
         };
         pops::set_xp(total, from);

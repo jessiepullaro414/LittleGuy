@@ -1980,11 +1980,12 @@ impl Settings {
 
     fn create_fixed(&mut self) -> Result<()> {
         let c = &self.form.companion;
-        let (quiet, reduced, on_top, hide) = (
+        let (quiet, reduced, on_top, hide, login) = (
             c.quiet,
             c.reduced_motion,
             c.always_on_top,
             c.hide_in_fullscreen,
+            c.launch_at_login,
         );
         let f = Fixed {
             profile: self.combo()?,
@@ -2002,7 +2003,7 @@ impl Settings {
             reduced: self.check(reduced, true, false)?,
             on_top: self.check(on_top, true, false)?,
             hide_fs: self.check(hide, true, false)?,
-            login: self.check(false, false, false)?,
+            login: self.check(login, true, false)?,
             cancel: self.button(self.hwnd, "Cancel", 0, true)?,
             save: self.button(self.hwnd, "Save", F_PRIMARY, true)?,
         };

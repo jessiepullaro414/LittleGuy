@@ -1,7 +1,7 @@
 //! "+1"s that float up as XP is earned, like in an old game: one for each
 //! point (or one for a few, when there are many), from the chat's XP circle,
 //! or from the character's head while the chat is closed. The circle counts
-//! up with them.
+//! up with them. With reduced motion one "+5" shows, and stays put.
 //!
 //! They are drawn in a small click-through window of their own, so they can
 //! rise past the chat's edge. It exists only while something floats; the
@@ -35,6 +35,8 @@ const MOST: u64 = 30;
 const SPREAD_MS: u64 = 1300;
 const LIFE_MS: u64 = 850;
 const LEVEL_LIFE_MS: u64 = 1900;
+/// How long one that doesn't move stays.
+const STILL_MS: u64 = 1600;
 /// How far one rises.
 const RISE: f32 = 38.0;
 /// Where each sets off, left or right of the middle, in turn.
@@ -74,12 +76,15 @@ struct Show {
     next: u64,
     sent: usize,
     pops: Vec<Pop>,
+    /// For reduced motion: all of it at once, in one that stays in place.
+    still: bool,
 }
 
 impl Show {
-    fn new(from: u64, to: u64) -> Self {
+    fn new(from: u64, to: u64, still: bool) -> Self {
         let mut s = Show {
             shown: from,
+            still,
             ..Default::default()
         };
         s.aim(to);
@@ -93,21 +98,33 @@ impl Show {
         }
         self.target = to;
         let left = to.saturating_sub(self.shown).max(1);
-        self.step = left.div_ceil(MOST);
+        self.step = if self.still {
+            left
+        } else {
+            left.div_ceil(MOST)
+        };
         // A few take their time; many come in a stream.
         self.gap = (SPREAD_MS / left.div_ceil(self.step)).clamp(30, 150);
     }
 
     /// Send off what is due at `now`; whether the count changed.
     fn tick(&mut self, now: u64) -> bool {
-        self.pops.retain(|p| now < p.born + p.life());
+        let still = self.still;
+        let life = |p: &Pop| if still { STILL_MS } else { p.life() };
+        self.pops.retain(|p| now < p.born + life(p));
         if self.shown >= self.target || now < self.next {
             return false;
         }
         let step = self.step.clamp(1, self.target - self.shown);
         let was = littleguy_rewards::level_for(self.shown);
         self.shown += step;
-        let side = SIDE[self.sent % SIDE.len()];
+        let side = if still {
+            // They would all be in the same place.
+            self.pops.clear();
+            0
+        } else {
+            SIDE[self.sent % SIDE.len()]
+        };
         self.sent += 1;
         self.pops.push(Pop {
             text: format!("+{step}"),
@@ -139,9 +156,14 @@ impl Show {
             for p in self.pops.iter().filter(|p| p.level_up == up) {
                 let t = (now.saturating_sub(p.born) as f32 / p.life() as f32).min(1.0);
                 // Fast, then slower, in whole pixels.
-                let y = H - 9 - (RISE * (1.0 - (1.0 - t) * (1.0 - t))) as i32;
+                let y = match self.still {
+                    true if up => H - 22,
+                    true => H - 11,
+                    false => H - 9 - (RISE * (1.0 - (1.0 - t) * (1.0 - t))) as i32,
+                };
                 let x = (W - text_w(&p.text)) / 2 + p.side;
                 let alpha = match t {
+                    _ if self.still => 255,
                     t if t < 0.6 => 255,
                     t if t < 0.8 => 170,
                     _ => 85,
@@ -155,7 +177,7 @@ impl Show {
                     }
                 }
                 // A level-up twinkles.
-                let twinkle = up && (now / 120) % 2 == 1;
+                let twinkle = up && !self.still && (now / 120) % 2 == 1;
                 let color = if twinkle { WHITE } else { GOLD };
                 draw_text(&mut px, &p.text, x, y, color, alpha);
             }
@@ -265,6 +287,8 @@ pub struct Anchor {
     pub at: POINT,
     pub dpi: u32,
     pub topmost: bool,
+    /// Reduced motion: shown, but nothing moves.
+    pub still: bool,
 }
 
 struct Run {
@@ -370,7 +394,7 @@ fn start(from: u64, to: u64, a: Anchor) -> Result<()> {
         off: (x - rc.left, y - rc.top),
         scale,
         start: Instant::now(),
-        show: Show::new(from, to),
+        show: Show::new(from, to, a.still),
         surface: Surface::new(),
     };
     RUN.with(|r| *r.borrow_mut() = Some(run));
@@ -468,7 +492,7 @@ mod tests {
 
     /// Runs a show to its end; how many floated, the texts, and how long it took.
     fn play(from: u64, to: u64) -> (Vec<String>, u64) {
-        let mut s = Show::new(from, to);
+        let mut s = Show::new(from, to, false);
         let (mut seen, mut now, mut sent) = (Vec::new(), 0, 0);
         while !s.done() {
             s.tick(now);
@@ -514,8 +538,29 @@ mod tests {
     }
 
     #[test]
+    fn reduced_motion_shows_one_that_stays_put() {
+        let mut s = Show::new(45, 55, true);
+        assert!(s.tick(0));
+        assert_eq!(s.shown, 55);
+        let texts: Vec<_> = s.pops.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, ["+10", "LEVEL UP!"]);
+        let first = s.draw(0);
+        assert!(first.chunks(4).any(|p| p[3] > 0));
+        for now in (0..STILL_MS).step_by(40) {
+            s.tick(now);
+            assert!(s.draw(now) == first, "moved at {now}");
+        }
+        // More takes its place.
+        s.aim(57);
+        s.tick(STILL_MS - 1);
+        assert_eq!((s.pops.len(), s.pops[0].text.as_str()), (1, "+2"));
+        s.tick(2 * STILL_MS);
+        assert!(s.done());
+    }
+
+    #[test]
     fn more_xp_while_it_runs_is_counted_too() {
-        let mut s = Show::new(0, 2);
+        let mut s = Show::new(0, 2, false);
         s.tick(0);
         s.aim(5);
         let mut now = 0;
@@ -529,7 +574,7 @@ mod tests {
     #[test]
     fn everything_drawn_fits() {
         // Even the widest texts, and every side: nothing is cut off.
-        let mut s = Show::new(0, 0);
+        let mut s = Show::new(0, 0, false);
         for side in SIDE {
             s.pops = vec![Pop {
                 text: "+88".into(),
@@ -560,7 +605,7 @@ mod tests {
         let (n, k) = (8u64, 3u32);
         let (w, h) = (W as u32 * k, H as u32 * k);
         let mut img = image::RgbImage::from_pixel(w * 4, h * 2, image::Rgb([0x9f, 0xb3, 0xc8]));
-        let mut s = Show::new(40, 60);
+        let mut s = Show::new(40, 60, false);
         let mut now = 0;
         for i in 0..n {
             while now < 100 + i * 260 {
@@ -613,6 +658,7 @@ mod tests {
             at: POINT { x: 400, y: 320 },
             dpi: 96,
             topmost: false,
+            still: false,
         };
         unsafe {
             let _ = ShowWindow(owner, SW_SHOWNOACTIVATE);

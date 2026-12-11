@@ -10,6 +10,8 @@ installer.
   merging one 20, a review 15, a ticket 8, a comment 4, a commit 5, and so
   on, from what Little Guy does for you in Jira, GitHub and the like. It
   floats up as "+1"s, one for each point, like in an old game.
+- Fixed: saving Settings turned off "Launch at Windows login", and the box
+  for it couldn't be ticked.
 - **Two circles at the top of the chat**: your level and how close the next
   one is, and how full the model's context is. Click one for more
   (`/xp`, `/context`).

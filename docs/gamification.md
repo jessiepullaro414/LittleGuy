@@ -88,7 +88,8 @@ asks for more (and earns no XP, unlike a message).
 for each point (past 30 at once, in bigger steps), and the XP ring counts up
 with them; a new level says "LEVEL UP!". They rise from the ring while the
 chat is open, else from the character's head (not in quiet mode or a focus
-session). With reduced motion the header says "+5 XP" instead. They are drawn
+session). With reduced motion a single "+5"
+shows for a moment and stays put. They are drawn
 in a click-through window that exists only while something floats.
 
 ### Quests

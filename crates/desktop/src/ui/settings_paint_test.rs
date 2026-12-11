@@ -180,6 +180,7 @@ fn check_at(dpi: u32, wa: RECT, bad: &mut Vec<String>) {
     let mut companion = form.companion.clone();
     // Keep the picture still.
     companion.reduced_motion = true;
+    companion.launch_at_login = true;
     let characters = companion.characters.len();
     create(OpenData {
         base,
@@ -197,6 +198,13 @@ fn check_at(dpi: u32, wa: RECT, bad: &mut Vec<String>) {
         mcp_signed_in: Vec::new(),
     })
     .unwrap();
+    // Saving writes what the box says, so it must say how it is.
+    let login = with_settings(|s| s.hwnd_of(Ctl::Login)).flatten().unwrap();
+    unsafe {
+        let on = SendMessageW(login, BM_GETCHECK, None, None).0;
+        assert_eq!(on, BST_CHECKED.0 as isize, "launch at login");
+        assert!(IsWindowEnabled(login).as_bool());
+    }
     let h = hwnd().unwrap();
     let body = with_settings(|s| s.body).unwrap();
     unsafe {
