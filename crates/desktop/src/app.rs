@@ -1061,12 +1061,17 @@ impl App {
         }
     }
 
-    /// Everything typed or clicked in the chat: earn its XP, and answer it.
-    fn submit_chat(&mut self, text: &str) -> Submitted {
+    /// Everything typed or clicked in the chat: earn its XP (if it `earns`
+    /// any), and answer it.
+    fn submit_chat(&mut self, text: &str, earns: bool) -> Submitted {
         let text = text.trim();
         // Earned first, so `/xp` counts it; celebrated after, so thinking
         // about the answer doesn't cut that short.
-        let party = self.award_message(text);
+        let party = if earns {
+            self.award_message(text)
+        } else {
+            None
+        };
         let mut done = self.answer_chat(text);
         if let Some(notes) = self.take_reward_notes() {
             match &mut done {
@@ -3717,7 +3722,17 @@ fn toggle_chat() {
 
 /// The chat bubble's Enter: capture to the inbox and return the reply bubble's text.
 pub fn submit_chat(text: &str) -> Submitted {
-    with_app(|a| a.submit_chat(text))
+    answer(text, true)
+}
+
+/// A click on one of the chat's circles: the command's answer, without the
+/// XP of a message.
+pub fn look_up(text: &str) -> Submitted {
+    answer(text, false)
+}
+
+fn answer(text: &str, earns: bool) -> Submitted {
+    with_app(|a| a.submit_chat(text, earns))
         .unwrap_or_else(|| Submitted::Reply("I'm busy for a moment - try again.".into()))
 }
 

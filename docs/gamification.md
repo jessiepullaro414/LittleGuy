@@ -74,7 +74,7 @@ break it. It ends quietly after a working day without.
 ### The chat's header
 
 After the title, two circles. Pointing at one says what it counts; a click
-asks for more.
+asks for more (and earns no XP, unlike a message).
 
 - **XP**: the level, in a ring that fills towards the next. A click is `/xp`.
 - **Context**: how much of the model's context window the chat fills, in

@@ -92,6 +92,9 @@ enum Action {
     },
     Focus(HWND),
     Submit(String),
+    /// The same for a click on one of the header's circles: just a look, so
+    /// no XP for it.
+    Look(String),
     Stop,
     OpenSettings,
 }
@@ -1194,7 +1197,7 @@ impl Chat {
                     _ => "/context",
                 };
                 self.push(true, ask);
-                return Action::Submit(ask.into());
+                return Action::Look(ask.into());
             }
             Hit::Suggest(i) => {
                 self.take_offer(i);
@@ -1583,6 +1586,32 @@ fn move_tail(panel: HWND, show: Option<bool>) {
     }
 }
 
+/// What the app said to something sent.
+fn show_answer(answer: crate::app::Submitted) {
+    match answer {
+        crate::app::Submitted::Reply(reply) => push_reply(&reply),
+        crate::app::Submitted::WithButtons(reply, buttons) => push_note_with(&reply, &buttons),
+        crate::app::Submitted::Reset {
+            transcript,
+            reply,
+            switched,
+        } => {
+            if switched {
+                // Each workspace keeps to itself.
+                with_chat(|c| c.history.clear());
+            }
+            set_transcript(&transcript);
+            push_reply(&reply);
+        }
+        crate::app::Submitted::Streaming { notes } => {
+            for n in notes {
+                push_reply(&n);
+            }
+            begin_reply();
+        }
+    }
+}
+
 fn run_action(hwnd: HWND, a: Action) {
     unsafe {
         match a {
@@ -1593,30 +1622,8 @@ fn run_action(hwnd: HWND, a: Action) {
             Action::Focus(h) => {
                 let _ = SetFocus(Some(h));
             }
-            Action::Submit(text) => match crate::app::submit_chat(&text) {
-                crate::app::Submitted::Reply(reply) => push_reply(&reply),
-                crate::app::Submitted::WithButtons(reply, buttons) => {
-                    push_note_with(&reply, &buttons)
-                }
-                crate::app::Submitted::Reset {
-                    transcript,
-                    reply,
-                    switched,
-                } => {
-                    if switched {
-                        // Each workspace keeps to itself.
-                        with_chat(|c| c.history.clear());
-                    }
-                    set_transcript(&transcript);
-                    push_reply(&reply);
-                }
-                crate::app::Submitted::Streaming { notes } => {
-                    for n in notes {
-                        push_reply(&n);
-                    }
-                    begin_reply();
-                }
-            },
+            Action::Submit(text) => show_answer(crate::app::submit_chat(&text)),
+            Action::Look(text) => show_answer(crate::app::look_up(&text)),
             Action::Stop => {
                 crate::app::stop_chat();
                 if let Some(e) = hwnd_edit() {
@@ -1970,7 +1977,8 @@ mod tests {
                 c.on_click(got)
             });
             match asked {
-                Some(Action::Submit(t)) => assert_eq!(t, ask),
+                // A look, not a message: no XP for it.
+                Some(Action::Look(t)) => assert_eq!(t, ask),
                 _ => assert_eq!(ask, ""),
             }
         }
