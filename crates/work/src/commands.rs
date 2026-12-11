@@ -161,6 +161,7 @@ const HELP: &str = "\
 
 **Helpers**
 - Ctrl+Alt+Space opens this chat from any app (change it in Settings).
+- The Up arrow brings back what you sent before, to edit and send again.
 - `/watch cargo` · `/watch C:\\builds\\out.log until Finished` · `/watch stop 1`
 - `/focus 25 write the report` · `/focus` · `/focus stop`
 - `/digest` · `/digest save` · `/digest add C:\\code`

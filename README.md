@@ -33,7 +33,8 @@ release install puts `packs/` next to `little-guy.exe`.
 
 - **Click** the character: open or close the chat bubble, which pops up above
   it (or below, near the top of the screen) with its tail pointing at it.
-  Enter sends, Shift+Enter starts a new line, Esc closes. **Drag**: move it; it
+  Enter sends, Shift+Enter starts a new line, Up recalls what you sent
+  before, Esc closes. **Drag**: move it; it
   snaps to the nearest corner or edge and remembers where it was per monitor.
 - **Right-click** it, or use the tray icon: hide/show, settings, quiet mode,
   reduced motion, switch character, preview any animation, open the data

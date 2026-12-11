@@ -6,6 +6,9 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Up arrow in the chat** brings back what you sent before, to edit and send
+  again; Down comes forward to what you were typing. It remembers the last 50
+  messages, per workspace.
 - **The wardrobe is a window**: `/wardrobe`, or "Wardrobe..." in the tray
   menu, shows the character and everything there is to wear. Click to put
   something on or take it off; locked items say how to get them.

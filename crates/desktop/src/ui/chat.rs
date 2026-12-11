@@ -15,6 +15,7 @@
 
 use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
 use super::gfx::{self, Gfx, Theme};
+use super::history::History;
 use super::{colorref, lparam_pt, set_clipboard, tail};
 use crate::geometry::{BubblePlacement, TailEdge};
 use std::cell::{Cell, RefCell};
@@ -25,8 +26,8 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::{
-    EM_GETLINECOUNT, EM_GETRECT, EM_GETSEL, EM_SETLIMITTEXT, EM_SETMARGINS, EM_SETSEL,
-    WM_MOUSELEAVE,
+    EM_GETLINECOUNT, EM_GETRECT, EM_GETSEL, EM_LINEFROMCHAR, EM_SCROLLCARET, EM_SETLIMITTEXT,
+    EM_SETMARGINS, EM_SETSEL, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{
@@ -40,6 +41,8 @@ const WM_APP_SEND: u32 = WM_APP + 1;
 const WM_APP_PAGE: u32 = WM_APP + 2;
 const WM_APP_COPY: u32 = WM_APP + 3;
 const WM_APP_ESCAPE: u32 = WM_APP + 4;
+/// Up (0) or Down (1) at the edge of the input's text.
+const WM_APP_RECALL: u32 = WM_APP + 5;
 const ID_EDIT: i32 = 100;
 const MAX_INPUT_LINES: i32 = 6;
 const MAX_INPUT_CHARS: usize = 8000;
@@ -114,6 +117,8 @@ struct Chat {
     input_lines: i32,
     input_empty: bool,
     input_focus: bool,
+    /// What was sent, for the Up and Down arrows.
+    history: History,
     hover: Hit,
     pressed: Hit,
     tracking: bool,
@@ -401,6 +406,7 @@ fn create(dpi: u32, topmost: bool) -> Result<()> {
             input_lines: 1,
             input_empty: true,
             input_focus: false,
+            history: History::default(),
             hover: Hit::None,
             pressed: Hit::None,
             tracking: false,
@@ -859,6 +865,12 @@ impl Chat {
             }
             self.msgs.push(m);
         }
+        // What was typed in a conversation opened for the first time.
+        if self.history.is_empty() {
+            for (_, text) in items.iter().filter(|(user, _)| *user) {
+                self.history.push(text);
+            }
+        }
         self.scroll = 0.0;
         self.stick = true;
         self.relayout();
@@ -967,7 +979,34 @@ impl Chat {
             let _ = SetWindowTextW(self.edit, w!(""));
         }
         self.on_edit_change();
+        self.history.push(&text);
         Some(text)
+    }
+
+    /// Up or Down: put an earlier (or later) message in the input, ready to
+    /// edit and send, with the cursor at its end.
+    fn recall(&mut self, older: bool) {
+        let now = super::window_text(self.edit).replace("\r\n", "\n");
+        let text = if older {
+            self.history.older(&now)
+        } else {
+            self.history.newer(&now)
+        };
+        let Some(text) = text else { return };
+        unsafe {
+            let t = HSTRING::from(text.replace('\n', "\r\n"));
+            let _ = SetWindowTextW(self.edit, &t);
+            // The input may grow first, so that the cursor's line shows.
+            self.on_edit_change();
+            let end = t.len();
+            SendMessageW(
+                self.edit,
+                EM_SETSEL,
+                Some(WPARAM(end)),
+                Some(LPARAM(end as isize)),
+            );
+            SendMessageW(self.edit, EM_SCROLLCARET, None, None);
+        }
     }
 
     fn on_edit_change(&mut self) {
@@ -1111,6 +1150,10 @@ impl Chat {
                     Some((0, Action::None))
                 }
                 WM_APP_SEND => Some((0, self.send())),
+                WM_APP_RECALL => {
+                    self.recall(wp.0 == 0);
+                    Some((0, Action::None))
+                }
                 WM_APP_PAGE => {
                     let page = self.view_h() * 0.85;
                     let d = if wp.0 == 0 { -page } else { page };
@@ -1377,7 +1420,15 @@ fn run_action(hwnd: HWND, a: Action) {
                 crate::app::Submitted::WithButtons(reply, buttons) => {
                     push_note_with(&reply, &buttons)
                 }
-                crate::app::Submitted::Reset { transcript, reply } => {
+                crate::app::Submitted::Reset {
+                    transcript,
+                    reply,
+                    switched,
+                } => {
+                    if switched {
+                        // Each workspace keeps to itself.
+                        with_chat(|c| c.history.clear());
+                    }
                     set_transcript(&transcript);
                     push_reply(&reply);
                 }
@@ -1572,6 +1623,28 @@ unsafe extern "system" fn edit_proc(
                 SendMessageW(hwnd, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
                 return LRESULT(0);
             }
+            // On the first line Up recalls what was sent before, and Down on
+            // the last line comes back. In between they move the cursor.
+            WM_KEYDOWN
+                if (wp.0 == VK_UP.0 as usize || wp.0 == VK_DOWN.0 as usize) && !shift && !ctrl =>
+            {
+                let up = wp.0 == VK_UP.0 as usize;
+                let (mut s, mut e) = (0u32, 0u32);
+                SendMessageW(
+                    hwnd,
+                    EM_GETSEL,
+                    Some(WPARAM(&mut s as *mut u32 as usize)),
+                    Some(LPARAM(&mut e as *mut u32 as isize)),
+                );
+                // usize::MAX: the line the cursor is on.
+                let line = SendMessageW(hwnd, EM_LINEFROMCHAR, Some(WPARAM(usize::MAX)), None).0;
+                let last = SendMessageW(hwnd, EM_GETLINECOUNT, None, None).0 - 1;
+                if s == e && line == if up { 0 } else { last } {
+                    let dir = WPARAM(usize::from(!up));
+                    let _ = PostMessageW(Some(parent), WM_APP_RECALL, dir, LPARAM(0));
+                    return LRESULT(0);
+                }
+            }
             WM_KEYDOWN if wp.0 == VK_PRIOR.0 as usize || wp.0 == VK_NEXT.0 as usize => {
                 let down = usize::from(wp.0 == VK_NEXT.0 as usize);
                 let _ = PostMessageW(Some(parent), WM_APP_PAGE, WPARAM(down), LPARAM(0));
@@ -1623,5 +1696,77 @@ unsafe extern "system" fn edit_proc(
             _ => {}
         }
         DefSubclassProc(hwnd, msg, wp, lp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::settings::paint_test::{alone, pump};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    /// The real panel (never shown), typed into through its input.
+    /// `cargo test -p little-guy chat_input -- --ignored`
+    #[test]
+    #[ignore = "makes a real window; reads the real Shift and Ctrl keys"]
+    fn chat_input_recalls_what_was_sent() {
+        let _turn = alone();
+        unsafe {
+            register(GetModuleHandleW(None).unwrap().into()).unwrap();
+        }
+        create(96, false).unwrap();
+        set_transcript(&[(true, "from before".into()), (false, "a reply".into())]);
+        let (panel, edit) = with_chat(|c| (c.hwnd, c.edit)).unwrap();
+        let key = |k: VIRTUAL_KEY| {
+            unsafe {
+                SendMessageW(
+                    edit,
+                    WM_KEYDOWN,
+                    Some(WPARAM(k.0 as usize)),
+                    Some(LPARAM(0)),
+                );
+            }
+            pump();
+            crate::ui::window_text(edit)
+        };
+        let send = |text: &str| {
+            unsafe {
+                let _ = SetWindowTextW(edit, &HSTRING::from(text));
+                SendMessageW(panel, WM_APP_SEND, None, None);
+            }
+            pump();
+            assert_eq!(crate::ui::window_text(edit), "");
+        };
+        assert_eq!(key(VK_UP), "from before");
+        assert_eq!(key(VK_DOWN), "");
+        send("first");
+        send("two\r\nlines");
+        // Recalled with the cursor at the end of its last line: Up walks to
+        // the first line before it goes further back.
+        assert_eq!(key(VK_UP), "two\r\nlines");
+        let caret =
+            || unsafe { (SendMessageW(edit, EM_GETSEL, None, None).0 as u32 & 0xffff) as usize };
+        assert_eq!(caret(), "two\r\nlines".len());
+        assert_eq!(with_chat(|c| c.input_lines).unwrap(), 2, "the input grew");
+        assert_eq!(key(VK_UP), "two\r\nlines");
+        assert_eq!(key(VK_UP), "first");
+        assert_eq!(key(VK_UP), "from before");
+        assert_eq!(key(VK_UP), "from before");
+        assert_eq!(key(VK_DOWN), "first");
+        // A recalled message is sent again, edited or not.
+        unsafe {
+            SendMessageW(edit, WM_CHAR, Some(WPARAM('!' as usize)), Some(LPARAM(0)));
+            SendMessageW(panel, WM_APP_SEND, None, None);
+        }
+        pump();
+        let sent = with_chat(|c| c.msgs.iter().rfind(|m| m.user).map(|m| m.source.clone()));
+        assert_eq!(sent.flatten().as_deref(), Some("first!"));
+        // A draft is kept while looking back.
+        unsafe {
+            let _ = SetWindowTextW(edit, w!("a draft"));
+        }
+        assert_eq!(key(VK_UP), "first!");
+        assert_eq!(key(VK_DOWN), "a draft");
+        destroy();
     }
 }

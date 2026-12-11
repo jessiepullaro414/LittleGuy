@@ -273,6 +273,8 @@ pub enum Submitted {
     Reset {
         transcript: Vec<(bool, String)>,
         reply: String,
+        /// It is another workspace.
+        switched: bool,
     },
 }
 
@@ -1246,6 +1248,7 @@ impl App {
             Submitted::Reset {
                 transcript: self.take_transcript(),
                 reply: markdown,
+                switched,
             }
         } else if !buttons.is_empty() {
             Submitted::WithButtons(markdown, buttons)
@@ -1732,6 +1735,7 @@ impl App {
                 "New chat in **{}**. The last one is still saved, and `/search` finds it.",
                 littleguy_work::fmt::md(&self.workspace.1)
             ),
+            switched: false,
         }
     }
 

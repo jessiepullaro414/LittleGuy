@@ -65,8 +65,9 @@ the backup in its place, so a restore can itself be undone the same way.
   position on screen, and the input box is a named edit field ("Message
   Little Guy"). A finished reply, and each tool note, is announced as it
   arrives, so you hear it without moving focus.
-- **Keyboard**: Enter sends, Shift+Enter makes a new line, Esc closes the
-  bubble, and Tab moves through the settings window (in the character
+- **Keyboard**: Enter sends, Shift+Enter makes a new line, Up brings back
+  what you sent before (to edit and send again) and Down comes forward to
+  what you were typing, Esc closes the bubble, and Tab moves through the settings window (in the character
   grid, the arrow keys pick a character). The bubble's own
   buttons (Stop, the gear) are mouse-only for now; Settings is also in the
   tray menu (Win+B, then arrow to the icon and press the menu key).

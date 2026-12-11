@@ -7,6 +7,7 @@
 //! - `bubble`: message layout, painting and hit-testing for the chat
 //! - `tail`: the bubble's tail bitmap (both edges, both leans)
 //! - `chat`: the chat panel window and its state
+//! - `history`: what was sent, for the chat input's Up and Down arrows
 //! - `form`: the settings form model (pure, tested)
 //! - `settings`: the settings window
 //! - `wardrobe`: the wardrobe window
@@ -16,6 +17,7 @@ pub mod bubble;
 pub mod chat;
 pub mod form;
 pub mod gfx;
+pub mod history;
 pub mod md;
 pub mod pick;
 pub mod settings;
