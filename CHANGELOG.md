@@ -6,6 +6,8 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- Fixed: in Settings, clicking a cheat code's name rather than its box
+  moved the tick but left the code on.
 - **Cheat codes**: type one at the bottom of Settings. Sixteen to find:
   silly effects, secret things to wear, and free XP. (`docs/cheats.md` has
   them all.)

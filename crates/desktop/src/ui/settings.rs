@@ -3225,10 +3225,12 @@ impl Settings {
                                     )),
                                     None,
                                 );
-                                if ctl == Ctl::Reduced {
-                                    self.start_anim();
-                                }
-                                return Some((0, Action::Focus(h)));
+                                // As if the box itself was clicked.
+                                let action = match self.command(ctl, BN_CLICKED) {
+                                    Action::None => Action::Focus(h),
+                                    a => a,
+                                };
+                                return Some((0, action));
                             }
                         }
                     } else {
@@ -3530,16 +3532,31 @@ fn cheat_clicked(i: usize) {
         return;
     };
     let on = with_settings(|s| {
-        s.cheat_on.get(i).is_some_and(|h| unsafe {
-            SendMessageW(*h, BM_GETCHECK, None, None).0 == BST_CHECKED.0 as isize
-        })
+        let h = *s.cheat_on.get(i)?;
+        let state = unsafe { SendMessageW(h, BM_GETCHECK, None, None) };
+        Some((h, state.0 == BST_CHECKED.0 as isize))
     });
-    let Some(on) = on else { return };
+    let Some((h, on)) = on.flatten() else { return };
+    unsafe {
+        // Its words may have been clicked instead.
+        let _ = SetFocus(Some(h));
+    }
     if let Some(cheats) = crate::app::set_effect(effect, on) {
         with_settings(|s| {
-            s.form.companion.cheats = cheats;
+            let old = &mut s.form.companion.cheats;
+            // Say it where the last one said something; a new line would
+            // move the box from under the mouse.
+            let said = !old.said.is_empty();
+            *old = cheats;
+            if !said {
+                old.said.clear();
+            }
             // Giant and tiny take turns.
             s.tick_cheats();
+            if said {
+                s.read_controls();
+                s.rebuild();
+            }
         });
     }
 }

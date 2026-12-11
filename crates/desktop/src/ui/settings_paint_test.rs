@@ -130,7 +130,8 @@ fn settings_scroll_leaves_a_clean_window() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     std::env::set_current_dir(root).unwrap();
     unsafe {
-        register(GetModuleHandleW(None).unwrap().into()).unwrap();
+        // Another test may have.
+        let _ = register(GetModuleHandleW(None).unwrap().into());
     }
     let mut wa = RECT::default();
     unsafe {
@@ -327,5 +328,56 @@ fn check_at(dpi: u32, wa: RECT, bad: &mut Vec<String>) {
     with_settings(|s| s.set_scroll(123.4));
     with_settings(|s| s.reveal(Ctl::Hotkey));
     still_clean("revealing a field");
+    close();
+}
+
+/// A cheat code's box, and the words beside it, both turn it on and off.
+#[test]
+#[ignore = "opens a real window"]
+fn settings_words_work_like_their_box() {
+    let _turn = alone();
+    unsafe {
+        let _ = register(GetModuleHandleW(None).unwrap().into());
+    }
+    let (base, form) = crate::ui::snapshot::sample_form(false);
+    create(OpenData {
+        base,
+        load_error: None,
+        config_path: PathBuf::from("unused.toml"),
+        companion: form.companion,
+        work: Rect::new(0, 0, 1600, 1000),
+        dpi: 96,
+        topmost: false,
+        mcp_signed_in: Vec::new(),
+    })
+    .unwrap();
+    let body = with_settings(|s| s.body).unwrap();
+    let mut seen = 0;
+    for i in 0..CHEATS.len() {
+        let ctl = Ctl::CheatOn(i);
+        with_settings(|s| {
+            let words = s.layout.items.iter().find_map(|it| match it {
+                Item::Check { ctl: c, hit, .. } if *c == ctl => Some(*hit),
+                _ => None,
+            });
+            let Some(r) = words else { return };
+            seen += 1;
+            s.reveal(ctl);
+            let h = s.hwnd_of(ctl).unwrap();
+            let on = || unsafe { SendMessageW(h, BM_GETCHECK, None, None).0 };
+            let was = on();
+            let (x, y) = (r.right - 10.0, (r.top + r.bottom) / 2.0 - s.scroll);
+            let k = s.scale();
+            let at = ((y * k) as isize) << 16 | (x * k) as isize;
+            let (_, action) = s
+                .handle(body, WM_LBUTTONDOWN, WPARAM(1), LPARAM(at))
+                .unwrap();
+            assert!(matches!(action, Action::CheatOn(n) if n == i), "{i}");
+            assert_ne!(on(), was, "{i}");
+            // And the box.
+            assert!(matches!(s.command(ctl, BN_CLICKED), Action::CheatOn(n) if n == i));
+        });
+    }
+    assert!(seen >= 2, "{seen}");
     close();
 }

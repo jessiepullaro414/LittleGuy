@@ -880,6 +880,8 @@ impl App {
         let mon = self.monitor();
         let scale = self.scale_for(mon.dpi);
         if scale != self.scale {
+            // Standing on the taskbar, or the screen's edge.
+            let floor = self.pos.1 + self.size().1 == mon.work.bottom;
             self.pos = geometry::keep_ground(
                 self.pos.0,
                 self.pos.1,
@@ -888,6 +890,9 @@ impl App {
                 scale,
             );
             self.scale = scale;
+            if floor {
+                self.pos.1 = mon.work.bottom - self.size().1;
+            }
         }
         let (w, h) = self.size();
         self.pos = match self.corner {
@@ -3264,8 +3269,7 @@ impl App {
         }
         if let Some(effect) = cheat.effect() {
             let on = !self.effects.has(effect);
-            self.set_effect(effect, on);
-            return format!("{}: {}.", cheat.name, if on { "on" } else { "off" });
+            return self.set_effect(effect, on);
         }
         // Said in Settings rather than in the chat.
         let notes = self.reward_notes.len();
@@ -3320,8 +3324,8 @@ impl App {
         }
     }
 
-    /// Turn something a cheat code does on or off.
-    fn set_effect(&mut self, effect: littleguy_rewards::Effect, on: bool) {
+    /// Turn something a cheat code does on or off. Returns what to say.
+    fn set_effect(&mut self, effect: littleguy_rewards::Effect, on: bool) -> String {
         use littleguy_rewards::Effect;
         self.effects.set(effect, on);
         self.save_setting("cheat_effects", &self.effects.codes());
@@ -3331,8 +3335,18 @@ impl App {
         if effect == Effect::Disco && on && !self.reduced_motion {
             self.preview(AnimationName::Dance);
         } else {
+            if effect == Effect::Disco {
+                // The dance stops with the lights.
+                self.preview = None;
+                self.player.start(self.behavior.current(), self.now());
+            }
             self.step();
         }
+        let cheat = littleguy_rewards::CHEATS
+            .iter()
+            .find(|c| c.effect() == Some(effect));
+        let name = cheat.map_or("", |c| c.name);
+        format!("{name}: {}.", if on { "on" } else { "off" })
     }
 
     /// The cheat codes found, for Settings.
@@ -4182,8 +4196,8 @@ pub fn set_effect(
     on: bool,
 ) -> Option<crate::ui::form::CheatsForm> {
     with_app(|a| {
-        a.set_effect(effect, on);
-        a.cheats_form(String::new())
+        let said = a.set_effect(effect, on);
+        a.cheats_form(said)
     })
 }
 
