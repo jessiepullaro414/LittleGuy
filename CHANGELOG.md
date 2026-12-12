@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-12
 
 - **Getting started**: on the first start, the chat opens with a short
   walkthrough: pick who keeps you company, pick a model (model servers
