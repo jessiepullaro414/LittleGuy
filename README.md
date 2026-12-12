@@ -39,6 +39,9 @@ release install puts `packs/` next to `little-guy.exe`.
 - **Right-click** it, or use the tray icon: hide/show, settings, quiet mode,
   reduced motion, switch character, preview any animation, open the data
   folder, exit.
+- **Your own pet**: `/make` (or the tray's Character menu) turns a picture of
+  your pet into a character, with every animation drawn for you. See
+  [docs/character-packs.md](docs/character-packs.md#making-a-character-from-a-picture).
 - **Settings** (the gear in the bubble, or "Settings..." in the tray menu): model
   profiles (base URL, model id, API key, limits), tool servers (MCP over HTTP,
   with a token) and companion options. Save checks everything first and points

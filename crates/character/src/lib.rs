@@ -11,6 +11,7 @@
 //! * [`Item`] is a wardrobe item (`packs/items/<id>/`, see [`load_items`]);
 //!   an [`Outfit`] draws the worn items over each frame at that frame's
 //!   anchors ([`Outfit::compose_into`]).
+//! * [`maker`] makes a pack from one picture of a pet.
 //! * [`import_pack`] installs a user pack from a folder or `.zip` after the
 //!   loader's safety checks.
 //!
@@ -21,6 +22,7 @@ mod behavior;
 mod compose;
 mod import;
 mod item;
+pub mod maker;
 mod pack;
 mod par;
 mod player;

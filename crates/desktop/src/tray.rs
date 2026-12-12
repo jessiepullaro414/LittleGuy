@@ -31,6 +31,7 @@ pub mod cmd {
     pub const PAUSE_JOBS: u32 = 107;
     pub const WARDROBE: u32 = 108;
     pub const UPDATE: u32 = 109;
+    pub const MAKE_CHARACTER: u32 = 110;
     pub const EXIT: u32 = 199;
     pub const CHARACTER_BASE: u32 = 1000;
 }
@@ -189,6 +190,12 @@ impl Tray {
                     );
                 }
                 add(sub, MF_SEPARATOR, 0, "");
+                add(
+                    sub,
+                    MF_STRING,
+                    cmd::MAKE_CHARACTER as usize,
+                    "Make one from a picture...",
+                );
                 add(
                     sub,
                     MF_STRING,

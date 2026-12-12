@@ -6,6 +6,11 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Make your own pet**: `/make` or the tray's Character menu turns a picture
+  of your pet into a pixel-art character with every animation (a breath, a
+  blink, Zzz, a dance...). Pick its size, how much background to take away
+  and whether it has an outline, watch the animations, and it's on screen.
+  (`docs/character-packs.md`)
 - **Updates**: Little Guy looks for a new version once a day and says when
   one is out. `/update install` (or the tray menu) downloads it, checks it
   against the release's SHA-256, and installs it. Pushing a `v*` tag

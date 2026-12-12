@@ -14,7 +14,7 @@ use crate::monitor;
 use crate::reach_tools::{self, ReachTools};
 use crate::surface::Surface;
 use crate::tray::{self, MenuState, Tray};
-use crate::ui::{chat, pops, settings, tail, wardrobe};
+use crate::ui::{chat, maker, pops, settings, tail, wardrobe};
 use crate::win::{wide, LOWORD};
 use littleguy_agent::{
     build_request, build_summary_request, estimate_tokens, estimate_tools_tokens, AgentError,
@@ -644,7 +644,7 @@ pub fn run() -> Result<(), BoxError> {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             // Tab, Enter and Esc in the settings and wardrobe windows.
-            let dialogs = [settings::hwnd(), wardrobe::hwnd()];
+            let dialogs = [settings::hwnd(), wardrobe::hwnd(), maker::hwnd()];
             if dialogs
                 .into_iter()
                 .flatten()
@@ -661,6 +661,7 @@ pub fn run() -> Result<(), BoxError> {
     }
     settings::close();
     wardrobe::close();
+    maker::close();
     chat::destroy();
     // MCP servers first: their processes and readers live on the model
     // client's runtime, which waits for them when it shuts down.
@@ -1612,6 +1613,13 @@ impl App {
                 let _ = PostMessageW(Some(self.sprite), WM_WARDROBE, WPARAM(0), LPARAM(0));
             }
             let reply = "The wardrobe is open: pick something to try on.";
+            return Some(self.helper_reply(text, Ok(reply.into())));
+        }
+        if name == "make" && rest.is_empty() {
+            unsafe {
+                let _ = PostMessageW(Some(self.sprite), WM_WARDROBE, WPARAM(1), LPARAM(0));
+            }
+            let reply = "Choose a picture of your pet, and I'll make a character of it.";
             return Some(self.helper_reply(text, Ok(reply.into())));
         }
         if name == "clip" {
@@ -4213,6 +4221,24 @@ impl App {
 
     /// Install a character pack from a folder or .zip, asking before it
     /// replaces one of the user's own packs; then switch to it.
+    /// A character made from a picture: written as a pack, then imported.
+    fn make_character(&mut self, w: maker::Wanted) {
+        let bundled = bundled_ids();
+        let ids: Vec<&str> = bundled.iter().map(String::as_str).collect();
+        let id = littleguy_character::maker::pack_id(&w.name, &ids);
+        let stage = self.paths.root.join("made");
+        let _ = std::fs::remove_dir_all(&stage);
+        let dir = stage.join(&id);
+        match littleguy_character::maker::write_pack(&dir, &id, &w.name, w.size, &w.anims) {
+            Ok(()) => {
+                tracing::info!(id = %id, "character made");
+                self.import_pack(&dir);
+            }
+            Err(e) => message_box(&e),
+        }
+        let _ = std::fs::remove_dir_all(&stage);
+    }
+
     fn import_pack(&mut self, source: &Path) {
         let bundled = bundled_ids();
         let ids: Vec<&str> = bundled.iter().map(String::as_str).collect();
@@ -4747,6 +4773,7 @@ impl App {
             tray::cmd::SETTINGS => return Some(ChatAction::Settings),
             tray::cmd::WARDROBE => return Some(ChatAction::Wardrobe),
             tray::cmd::IMPORT_PACK => return Some(ChatAction::Import),
+            tray::cmd::MAKE_CHARACTER => return Some(ChatAction::Make),
             tray::cmd::PAUSE_JOBS => {
                 self.jobs_paused = !self.jobs_paused;
                 self.save_setting(
@@ -4801,6 +4828,7 @@ enum ChatAction {
     Settings,
     Wardrobe,
     Import,
+    Make,
     Exit,
 }
 
@@ -5065,6 +5093,26 @@ pub fn open_wardrobe() {
     }
 }
 
+/// The "Make a character" window.
+pub fn open_maker() {
+    let at = with_app(|a| {
+        let mon = a.monitor();
+        maker::Place {
+            work: mon.work,
+            dpi: crate::ui::zoomed(mon.dpi),
+            topmost: a.cfg.app.always_on_top,
+        }
+    });
+    if let Some(at) = at {
+        maker::open(at);
+    }
+}
+
+/// "Make it" in that window: save the character and put it on screen.
+pub fn make_character(w: maker::Wanted) {
+    with_app(|a| a.make_character(w));
+}
+
 /// The wardrobe window: an item was clicked. Returns what to say there.
 pub fn wardrobe_pick(id: &str) -> Option<String> {
     with_app(|a| a.wardrobe_pick(id)).flatten()
@@ -5195,6 +5243,7 @@ fn tray_menu(hwnd: HWND) {
                 with_app(|a| a.import_pack(&path));
             }
         }
+        Some(ChatAction::Make) => open_maker(),
         Some(ChatAction::Exit) => exit_app(),
         None => {}
     }
@@ -5281,6 +5330,10 @@ unsafe extern "system" fn sprite_proc(
                 if !jobs_tick(App::on_script_done) {
                     look_later(hwnd);
                 }
+                After::Nothing
+            }
+            WM_WARDROBE if wparam.0 == 1 => {
+                open_maker();
                 After::Nothing
             }
             WM_WARDROBE => {

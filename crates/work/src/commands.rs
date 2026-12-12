@@ -176,6 +176,7 @@ const HELP: &str = "\
 
 **Wardrobe and treats**
 - `/wardrobe` opens the wardrobe: click things to try them on · `/wardrobe list`
+- `/make` makes a character from a picture of your pet (or the tray menu: Character)
 - `/wear party hat` · `/unwear head` · `/xp` · `/quests` · `/achievements` · `/context`
 - `/outfit save movie night` · `/outfit movie night` · `/surprise`
 - `/treat` (or `/treat a biscuit`) when Little Guy did a good job

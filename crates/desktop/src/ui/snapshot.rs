@@ -12,14 +12,15 @@
 //! content), `<out>-settings-error.png` (a Save error) and
 //! `<out>-settings-warning.png` (config.toml failed to load);
 //! `<out>-wardrobe-light.png` and `<out>-wardrobe-dark.png` (run from the
-//! repository: they need its `packs` folder).
+//! repository: they need its `packs` folder); `<out>-maker-light.png` and
+//! `<out>-maker-dark.png` ("Make a character" with a made-up pet).
 
 use super::bubble::{self, ChatLabels, Hit, Msg, Res, View};
 use super::form::{CompanionForm, Form};
 use super::gfx::{col, rect, Gfx, Theme};
 use super::settings::{self, Banner, BannerKind};
 use super::tail;
-use super::wardrobe;
+use super::{maker, wardrobe};
 use crate::geometry::{self, Corner, Rect};
 use littleguy_core::config::{AppConfig, McpServer, McpTransport};
 use std::mem::ManuallyDrop;
@@ -592,6 +593,39 @@ fn wardrobe_shot(
     c.save(path)
 }
 
+fn maker_shot(g: &Gfx, theme: &Theme, scale: f32, path: &str) -> Result<()> {
+    let m = 28.0;
+    let c = Canvas::new(
+        g,
+        ((maker::W + 2.0 * m) * scale).round() as u32,
+        ((maker::H + 2.0 * m) * scale).round() as u32,
+        scale,
+    )?;
+    let state = maker::sample();
+    let v = maker::View {
+        g,
+        theme,
+        state: &state,
+        ms: 0,
+        hover_close: false,
+        name_focused: false,
+        stand_ins: Some("Pepper"),
+    };
+    let win = rect(m, m, m + maker::W, m + maker::H);
+    unsafe {
+        c.rt.BeginDraw();
+        c.rt.Clear(Some(&col(theme.desk, 1.0)));
+        c.shadow(theme, win);
+        c.window(g, theme, win, || {
+            c.rt.SetTransform(&Matrix3x2::translation(m, m));
+            maker::paint(&c.rt, &c.brush, &v);
+            c.rt.SetTransform(&Matrix3x2::identity());
+        })?;
+        c.rt.EndDraw(None, None)?;
+    }
+    c.save(path)
+}
+
 /// Render every snapshot. `out` names the files (see the module docs).
 pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
     unsafe {
@@ -700,6 +734,8 @@ pub fn run(out: &str, scale: f32) -> Result<Vec<String>> {
             wardrobe_shot(&g, theme, &d, tab, scale, &path)?;
         }
     }
+    maker_shot(&g, &light, scale, &file("maker-light"))?;
+    maker_shot(&g, &dark, scale, &file("maker-dark"))?;
     super::gfx::release_shared();
     Ok(written)
 }

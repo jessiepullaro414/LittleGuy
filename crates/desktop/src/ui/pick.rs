@@ -1,4 +1,4 @@
-//! The Windows file picker: a character pack to import, or a folder.
+//! The Windows file picker: a character pack to import, a picture, or a folder.
 
 use std::path::PathBuf;
 use windows::core::w;
@@ -22,6 +22,29 @@ pub fn pack_file(owner: HWND) -> Option<PathBuf> {
         }];
         dlg.SetFileTypes(&filters).ok()?;
         dlg.SetTitle(w!("Import a character pack")).ok()?;
+        let opts = dlg.GetOptions().ok()?;
+        dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)
+            .ok()?;
+        dlg.Show(Some(owner)).ok()?;
+        let item = dlg.GetResult().ok()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = p.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(p.0 as *const _));
+        path
+    }
+}
+
+/// Ask for a picture of a pet. `None` when cancelled or on error. Modal.
+pub fn picture(owner: HWND) -> Option<PathBuf> {
+    unsafe {
+        let dlg: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let filters = [COMDLG_FILTERSPEC {
+            pszName: w!("Pictures"),
+            pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.heic;*.tif;*.tiff"),
+        }];
+        dlg.SetFileTypes(&filters).ok()?;
+        dlg.SetTitle(w!("A picture of your pet")).ok()?;
         let opts = dlg.GetOptions().ok()?;
         dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)
             .ok()?;

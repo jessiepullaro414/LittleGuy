@@ -100,6 +100,11 @@ the backup in its place, so a restore can itself be undone the same way.
   with the script on the next lines, then click **Approve and run**. They run
   only after you approve that exact version, in Little Guy's `scripts`
   folder (or the folders in `[scripts] approved_dirs` in `config.toml`).
+- **Your own pet** ([character-packs.md](character-packs.md#making-a-character-from-a-picture)):
+  `/make` (or Character > "Make one from a picture..." in the tray menu)
+  opens a window: choose a picture of your pet, give it a name, pick Small or
+  Big, and watch every animation before you click **Make it**. It becomes a
+  character like any other, ready to dress up.
 - **Wardrobe** ([gamification.md](gamification.md)): `/wardrobe` (or
   "Wardrobe..." in the tray menu) opens a window with everything there is to
   wear. Click something to put it on, click it again to take it off; the

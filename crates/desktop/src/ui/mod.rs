@@ -19,6 +19,7 @@ pub mod chat;
 pub mod form;
 pub mod gfx;
 pub mod history;
+pub mod maker;
 pub mod md;
 pub mod pick;
 pub mod pops;

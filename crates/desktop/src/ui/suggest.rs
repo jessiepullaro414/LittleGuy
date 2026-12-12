@@ -14,6 +14,7 @@ pub const COMMANDS: &[Command] = &[
     ("/remind", "remind me: 10m tea, 3pm call Sam"),
     ("/focus", "a timed stretch of focused work"),
     ("/wardrobe", "dress up"),
+    ("/make", "make a character from a picture of your pet"),
     ("/new", "start a fresh chat"),
     ("/done", "finish a task"),
     ("/start", "start on a task"),

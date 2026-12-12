@@ -1,5 +1,10 @@
 # Character packs (format v1)
 
+> **Make one from a picture:** `/make` in the chat, or the tray menu's
+> **Character > Make one from a picture...**, turns a picture of your pet into
+> a pack (see [Making a character from a picture](#making-a-character-from-a-picture)).
+> The rest of this page is the format, for drawing packs by hand.
+
 A character pack is **data only**: a folder or a `.zip` holding one
 `character.toml` manifest, PNG sprite sheets and an optional licence text.
 Nothing in a pack is ever executed.
@@ -98,3 +103,30 @@ The loader rejects the whole pack (with a reason) if any rule fails:
 Packs are pixel art. The desktop app scales them by a whole number (nearest
 neighbour) chosen from the monitor DPI, so a 32 px frame is 96-160 px on screen.
 Fully transparent pixels let clicks through to whatever is underneath.
+
+## Making a character from a picture
+
+The "Make a character" window (`/make`, or the tray's Character menu) does
+it all on this computer; the picture never leaves it and isn't kept.
+
+1. **Choose picture...** reads any picture Windows can open (PNG, JPEG, HEIC
+   with its extension, ...). A plain background, the whole pet in view and
+   facing you work best.
+2. **Background**: *Remove* takes away whatever is the colour of the
+   picture's edges and touches them; *Remove more* also takes colours further
+   from it; *Keep* uses the whole picture. A picture that is already
+   see-through keeps its own transparency.
+3. The pet is cropped, shrunk to fit a 32 px (*Small*) or 48 px (*Big*) frame
+   with room to jump, given a few colours and, unless you pick *None*, a dark
+   outline.
+4. Every animation is drawn from that in code: a breath, a blink (if its eyes
+   can be found; otherwise a nod), a shuffle, sleep with Zzz, waking, thinking
+   dots, work, a celebration jump with sparkles, a dance, a "!" for notices, a
+   scribble for errors, and being carried. Anchors for the wardrobe are set
+   from its shape.
+5. **Make it** writes an ordinary pack and installs it like an imported one,
+   under an id made from its name.
+
+The code is `littleguy_character::maker`. To look at the result outside the
+app: `LITTLEGUY_PICTURE=<picture> LITTLEGUY_OUT=<folder> cargo test -p
+little-guy make_from_a_picture -- --ignored`.
