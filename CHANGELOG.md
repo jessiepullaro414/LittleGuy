@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 - 2026-12-12
+
+- **Chats fold sooner**: once a chat fills about three quarters of the
+  model's context, the oldest messages are folded into a short summary after
+  the reply, instead of waiting until a message has to leave them out.
+- **`/compact`**: fold everything but the last exchange now. Add what to
+  keep, like `/compact keep the SQL details`, and the summary keeps it.
+
 ## 0.1.0 - 2026-12-12
 
 All eight phases of docs/plan.md: the companion, chat with a model, local

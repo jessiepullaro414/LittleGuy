@@ -30,6 +30,7 @@ in (`now` plus a time zone), so every rule is tested with a fixed clock.
 | `/ws` · `/ws list` · `/ws <name>` | Show, list, switch (creates the workspace if new; the app applies the switch). |
 | `/undo` | Reverse the model's last change in this workspace. |
 | `/new` | Start a fresh chat; the old one stays saved and searchable (handled by the app). |
+| `/compact [what to keep]` | Fold all but the last exchange into a short summary now, keeping what you name (handled by the app). Chats also fold on their own at about three quarters full. |
 | `/watch` · `/focus` · `/digest` · `/clip` | Desktop helpers, handled by the app: see [helpers.md](helpers.md). |
 | `/help` | The list. |
 

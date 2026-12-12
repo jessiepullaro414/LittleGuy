@@ -57,8 +57,9 @@ release install puts `packs/` next to `little-guy.exe`.
   memory, inbox and search tools (only in the current workspace, never
   deleting anything); each tool call shows as a one-line note, and `/undo`
   reverses its last change. Conversations are saved per workspace and come
-  back after a restart; `/new` starts a fresh one. When one outgrows the
-  model's context, its oldest messages are folded into a short summary.
+  back after a restart; `/new` starts a fresh one. When one fills about
+  three quarters of the model's context, its oldest messages are folded into
+  a short summary; `/compact` does that at once.
   "Test connection" in Settings checks the profile as typed, saved or not.
   With no profile, messages go to the inbox instead.
 - **Commands** start with `/` and work without a model: `/task Renew cert due

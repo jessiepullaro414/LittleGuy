@@ -389,6 +389,20 @@ pub fn build_summary_request(
     previous_summary: Option<&str>,
     turns_to_fold: &[Turn],
 ) -> Request {
+    build_summary_request_keeping(profile, previous_summary, turns_to_fold, None)
+}
+
+/// Longest "keep" wish passed to the summary, in bytes.
+pub const KEEP_MAX: usize = 300;
+
+/// [`build_summary_request`] with what the user asked the summary to keep
+/// (`/compact keep the SQL details`), capped at [`KEEP_MAX`] bytes.
+pub fn build_summary_request_keeping(
+    profile: &ModelProfile,
+    previous_summary: Option<&str>,
+    turns_to_fold: &[Turn],
+    keep: Option<&str>,
+) -> Request {
     let max_tokens = profile
         .max_output_tokens
         .min(SUMMARY_MAX_TOKENS)
@@ -428,7 +442,14 @@ pub fn build_summary_request(
             "[{omitted} later message(s) left out: too long]\n"
         ));
     }
-    body.push_str("</conversation>\n\nWrite the summary now.");
+    body.push_str("</conversation>\n\n");
+    if let Some(keep) = keep.map(str::trim).filter(|k| !k.is_empty()) {
+        let keep = crate::tools::cap_content(keep, KEEP_MAX);
+        body.push_str(&format!(
+            "The user asked the summary to keep this in particular: <keep>{keep}</keep>\n\n"
+        ));
+    }
+    body.push_str("Write the summary now.");
 
     let est = REPLY_PRIMING + estimate_tokens(SUMMARY_SYSTEM) + estimate_tokens(&body);
     Request {

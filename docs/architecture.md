@@ -153,9 +153,12 @@ Phase 4 glue (all in `app.rs` plus `local_tools.rs`):
 - The current workspace is the `workspace` setting; at start, and on `/ws`,
   the app loads that workspace's latest conversation: turns after its
   summary become the model history, the last 60 messages the transcript.
-- When `build_request` drops turns, the app folds about half of the history
-  (ending on an assistant turn) with `send_summary` after the reply finishes,
-  and saves the result with `set_conversation_summary`.
+- After each reply, once the chat fills three quarters of the model's context
+  (or `build_request` had to drop turns), the app folds about half of the
+  history (ending on an assistant turn) with `send_summary`, and saves the
+  result with `set_conversation_summary`. Folding early means a message
+  rarely has to leave turns out. `/compact [what to keep]` folds all but the
+  last exchange at once, passing the user's wish to the summary.
 
 ## MCP in the app (`crates/desktop/src/mcp_glue.rs`)
 

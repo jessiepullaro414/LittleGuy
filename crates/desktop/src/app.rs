@@ -17,9 +17,9 @@ use crate::tray::{self, MenuState, Tray};
 use crate::ui::{chat, maker, pops, settings, tail, wardrobe};
 use crate::win::{wide, LOWORD};
 use littleguy_agent::{
-    build_request, build_summary_request, estimate_tokens, estimate_tools_tokens, AgentError,
-    AgentEvent, AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role, ToolExecutor, Turn,
-    SYSTEM_POLICY,
+    build_request, build_summary_request_keeping, estimate_tokens, estimate_tools_tokens,
+    AgentError, AgentEvent, AgentHandle, ChatJob, ConnectionReport, Delta, JobId, Role,
+    ToolExecutor, Turn, SYSTEM_POLICY,
 };
 use littleguy_character::{
     AnimationName, AnimationPlayer, Behavior, BehaviorConfig, CharacterPack, ImportOutcome, Input,
@@ -211,6 +211,8 @@ struct App {
     fold_wanted: bool,
     /// A summary being written: (job, conversation, turns it folds).
     summary_job: Option<(JobId, String, usize)>,
+    /// That summary was asked for with `/compact`: say when it's done.
+    compact_asked: bool,
     /// What happened that isn't in the notes yet, by workspace.
     notes_events: Vec<(String, littleguy_notes::Event)>,
     notes_job: Option<NotesJob>,
@@ -572,6 +574,7 @@ pub fn run() -> Result<(), BoxError> {
         summary: None,
         fold_wanted: false,
         summary_job: None,
+        compact_asked: false,
         notes_events: Vec::new(),
         notes_job: None,
         notes_done: Default::default(),
@@ -1683,6 +1686,7 @@ impl App {
             "roll" => crate::fun::roll(rest, &mut dice()),
             "flip" => Ok(crate::fun::flip(&mut dice())),
             "context" => Ok(self.context_reply()),
+            "compact" => self.compact_command(rest),
             "text" => self.text_command(rest),
             "pick" => crate::fun::pick(rest, &mut dice()),
             "8ball" => Ok(crate::fun::eight_ball(&mut dice())),
@@ -3088,6 +3092,7 @@ impl App {
         self.summary = None;
         self.fold_wanted = false;
         self.summary_job = None;
+        self.compact_asked = false;
         self.told_dropped = false;
     }
 
@@ -4200,7 +4205,7 @@ impl App {
         };
         let c = crate::ui::bubble::Context { used, limit };
         format!(
-            "**Context:** about {} of {} tokens ({}%).\n\nThat's how much of the model's working memory this chat fills: my instructions, a summary of your workspace, the tools and our messages. When it runs out, I fold the oldest messages into a short summary. `/new` starts fresh.",
+            "**Context:** about {} of {} tokens ({}%).\n\nThat's how much of the model's working memory this chat fills: my instructions, a summary of your workspace, the tools and our messages. When it's about three quarters full, I fold the oldest messages into a short summary. `/compact` does that now, `/new` starts fresh.",
             grouped(used),
             grouped(limit),
             c.percent(),
@@ -4567,34 +4572,72 @@ impl App {
     }
 
     /// Fold the oldest turns into the summary once a reply has finished.
+    /// After a reply: fold old turns once the chat fills three quarters of
+    /// the model's context, before anything has to be left out, or when the
+    /// last message already had to leave some out.
     fn maybe_fold(&mut self) {
-        if !self.fold_wanted || self.summary_job.is_some() || self.chat_turn.is_some() {
+        if self.summary_job.is_some() || self.chat_turn.is_some() {
+            return;
+        }
+        let full = self
+            .context
+            .is_some_and(|(used, limit)| nearly_full(used, limit));
+        if !self.fold_wanted && !full {
             return;
         }
         self.fold_wanted = false;
-        let Some(conv) = self.conversation.clone() else {
-            return;
-        };
-        let Some(profile) = self.cfg.chat_profile().cloned() else {
-            return;
-        };
-        // Fold about half, ending on an assistant turn, so this is not needed
-        // again on the very next message.
-        let mut n = self.history.len() / 2;
-        while n > 0 && self.history[n - 1].role != Role::Assistant {
-            n -= 1;
+        // Fold about half, so this is not needed again on the very next message.
+        let n = fold_end(&self.history, self.history.len() / 2);
+        if let Err(e) = self.start_fold(n, None) {
+            tracing::info!(reason = %e, "not folding");
         }
-        if n == 0 || self.history_ids[..n].iter().any(String::is_empty) {
-            return;
+    }
+
+    /// Summarize the first `n` turns of the history (with what the user asked
+    /// it to keep) in the background.
+    fn start_fold(&mut self, n: usize, keep: Option<&str>) -> Result<(), String> {
+        let profile = self
+            .cfg
+            .chat_profile()
+            .cloned()
+            .ok_or("There's no model set up yet. Add one in Settings (the gear above).")?;
+        let conv = self
+            .conversation
+            .clone()
+            .filter(|_| n > 0)
+            .ok_or("There's nothing to fold yet: the chat is short enough as it is.")?;
+        if self.history_ids[..n].iter().any(String::is_empty) {
+            return Err("Some of those messages weren't saved, so I can't fold them.".into());
         }
-        let key = match load_key(&profile) {
-            Ok(k) => k,
-            Err(_) => return,
-        };
-        let request = build_summary_request(&profile, self.summary.as_deref(), &self.history[..n]);
+        let key = load_key(&profile)?;
+        let request = build_summary_request_keeping(
+            &profile,
+            self.summary.as_deref(),
+            &self.history[..n],
+            keep,
+        );
         let job = self.agent().send_summary(profile, key, request);
         tracing::info!(turns = n, "folding old turns into a summary");
         self.summary_job = Some((job, conv, n));
+        Ok(())
+    }
+
+    /// `/compact [what to keep]`: fold everything but the last exchange now.
+    fn compact_command(&mut self, keep: &str) -> Result<String, String> {
+        if self.chat_turn.is_some() {
+            return Err("I'm still answering. Try /compact when I'm done.".into());
+        }
+        if self.summary_job.is_some() {
+            return Ok("I'm already folding older messages into a summary.".into());
+        }
+        let n = fold_end(&self.history, self.history.len().saturating_sub(2));
+        self.start_fold(n, Some(keep))?;
+        self.fold_wanted = false;
+        self.compact_asked = true;
+        Ok(format!(
+            "Folding {n} earlier message{} into a short summary. I'll say when it's done.",
+            if n == 1 { "" } else { "s" }
+        ))
     }
 
     /// No model configured: keep the phase-1 behaviour and save the text.
@@ -4804,6 +4847,7 @@ impl App {
                         self.summary_job = Some((want, conv, n));
                         continue;
                     }
+                    let told = std::mem::take(&mut self.compact_asked);
                     match result {
                         Ok(text) if self.conversation.as_deref() == Some(conv.as_str()) => {
                             let upto = self.history_ids[n - 1].clone();
@@ -4823,9 +4867,23 @@ impl App {
                             self.history_ids.drain(..n);
                             tracing::info!(folded = n, "summary saved");
                             self.show_context(None);
+                            if told {
+                                let pct = self.context.map_or(0, |(used, limit)| {
+                                    crate::ui::bubble::Context { used, limit }.percent()
+                                });
+                                ops.push(UiOp::Note(format!(
+                                    "*Folded {n} message{} into a summary. Context is now about {pct}%.*",
+                                    if n == 1 { "" } else { "s" }
+                                )));
+                            }
                         }
                         Ok(_) => {}
-                        Err(e) => tracing::warn!(error = %e, "summary failed"),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "summary failed");
+                            if told {
+                                ops.push(UiOp::Note(format!("*I couldn't fold the chat: {e}*")));
+                            }
+                        }
                     }
                 }
                 AgentEvent::ConnectionTested { job, result } => {
@@ -5295,6 +5353,21 @@ pub fn open_folder(dir: &Path) {
 }
 
 /// Read the profile's API key from Credential Manager (none for a local model).
+/// At or past three quarters of the model's context.
+fn nearly_full(used: u32, limit: u32) -> bool {
+    limit > 0 && u64::from(used) * 4 >= u64::from(limit) * 3
+}
+
+/// How many of the first `upto` turns to fold so the fold ends on an
+/// assistant turn (0: none).
+fn fold_end(history: &[Turn], upto: usize) -> usize {
+    let mut n = upto.min(history.len());
+    while n > 0 && history[n - 1].role != Role::Assistant {
+        n -= 1;
+    }
+    n
+}
+
 fn load_key(profile: &ModelProfile) -> Result<Option<Secret>, String> {
     let name = profile
         .credential_ref
@@ -5945,6 +6018,33 @@ fn windows_animations_on() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folds_at_three_quarters() {
+        assert!(!nearly_full(7_499, 10_000));
+        assert!(nearly_full(7_500, 10_000));
+        assert!(nearly_full(u32::MAX, u32::MAX));
+        assert!(!nearly_full(5, 0));
+        let turn = |id, role| Turn {
+            id,
+            role,
+            text: String::new(),
+        };
+        let h = [
+            turn(1, Role::User),
+            turn(2, Role::Assistant),
+            turn(3, Role::User),
+            turn(4, Role::Assistant),
+            turn(5, Role::User),
+        ];
+        // Ends on an assistant turn, never past the history.
+        assert_eq!(fold_end(&h, 3), 2);
+        assert_eq!(fold_end(&h, 4), 4);
+        assert_eq!(fold_end(&h, 99), 4);
+        assert_eq!(fold_end(&h, 1), 0);
+        // `/compact` keeps the last exchange.
+        assert_eq!(fold_end(&h, h.len() - 2), 2);
+    }
 
     #[test]
     fn chat_sizes_parse() {

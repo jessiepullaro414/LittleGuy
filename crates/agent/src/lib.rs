@@ -17,9 +17,9 @@ mod sse;
 mod tools;
 
 pub use budget::{
-    build_request, build_summary_request, estimate_tokens, ChatMessage, Request, Role, ToolCallMsg,
-    Turn, TurnId, IMAGE_TOKENS, PER_MESSAGE_OVERHEAD, REPLY_PRIMING, SUMMARY_LABEL,
-    SUMMARY_MAX_TOKENS,
+    build_request, build_summary_request, build_summary_request_keeping, estimate_tokens,
+    ChatMessage, Request, Role, ToolCallMsg, Turn, TurnId, IMAGE_TOKENS, PER_MESSAGE_OVERHEAD,
+    REPLY_PRIMING, SUMMARY_LABEL, SUMMARY_MAX_TOKENS,
 };
 pub use client::{Client, ClientOptions, ConnectionReport, Sink};
 pub use error::{classify_status, AgentError, BudgetError, TimeoutKind};

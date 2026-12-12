@@ -715,6 +715,18 @@ fn summary_request_treats_turns_as_data() {
     // No previous summary: no such block.
     let r = build_summary_request(&p, None, &turns);
     assert!(!r.messages[1].content.contains("previous_summary"));
+    assert!(!r.messages[1].content.contains("<keep>"));
+    // `/compact keep ...`: the wish goes after the conversation, capped.
+    let r = build_summary_request_keeping(&p, None, &turns, Some("  the ticket numbers "));
+    let user = &r.messages[1].content;
+    assert!(user.contains("<keep>the ticket numbers</keep>"));
+    assert!(user.find("</conversation>") < user.find("<keep>"));
+    assert!(user.ends_with("Write the summary now."));
+    let long = "k".repeat(2000);
+    let r = build_summary_request_keeping(&p, None, &turns, Some(&long));
+    assert!(r.messages[1].content.len() < 2000);
+    let r = build_summary_request_keeping(&p, None, &turns, Some("   "));
+    assert!(!r.messages[1].content.contains("<keep>"));
 }
 
 #[test]

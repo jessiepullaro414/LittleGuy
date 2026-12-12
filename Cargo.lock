@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "chat-egui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "eframe",
  "image",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "chat-win32"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pulldown-cmark",
  "windows",
@@ -1567,7 +1567,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "little-guy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "embed-resource",
@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "littleguy-core",
  "reqwest",
@@ -1608,14 +1608,14 @@ dependencies = [
 
 [[package]]
 name = "littleguy-calendar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
 ]
 
 [[package]]
 name = "littleguy-character"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
  "serde",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom",
  "serde",
@@ -1640,7 +1640,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-jobs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "littleguy-store",
@@ -1655,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-mail"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "windows",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "getrandom",
@@ -1685,14 +1685,14 @@ dependencies = [
 
 [[package]]
 name = "littleguy-notes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "littleguy-reach"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "percent-encoding",
  "reqwest",
@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-rewards"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "littleguy-character",
  "littleguy-store",
@@ -1714,7 +1714,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-teams"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "getrandom",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "littleguy-work"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "littleguy-store",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "packgen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
  "serde",
