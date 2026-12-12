@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - 2026-12-09 (unreleased)
+## 0.1.0 - 2026-12-12
 
 All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
