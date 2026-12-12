@@ -134,6 +134,9 @@ pub enum Ctl {
     S(usize, SCtl),
     AddServer,
     MailHere,
+    TeamsHere,
+    TeamsClient,
+    TeamsTenant,
     EditInstructions,
     NotesOn,
     NotesFolder,
@@ -163,6 +166,9 @@ pub enum Ctl {
     CheatOn(usize),
 }
 
+const TEAMS_CLIENT_CUE: &str = "From your app registration";
+const TEAMS_TENANT_CUE: &str = "Directory (tenant) ID, or your company's domain";
+
 pub fn ctl_for_field(f: Field) -> Ctl {
     match f {
         Field::Model(i, m) => Ctl::M(
@@ -191,6 +197,8 @@ pub fn ctl_for_field(f: Field) -> Ctl {
         Field::NotesFolder => Ctl::NotesFolder,
         Field::CalendarLink => Ctl::CalLink,
         Field::CalendarFile => Ctl::CalFile,
+        Field::TeamsClient => Ctl::TeamsClient,
+        Field::TeamsTenant => Ctl::TeamsTenant,
     }
 }
 
@@ -684,6 +692,30 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         f.companion.mail.exe.is_some() || f.companion.mail.here,
     )?;
     l.y += CHECK_H + 8.0;
+
+    // ---- Teams (experimental)
+    let teams = &f.companion.teams;
+    l.section(
+        "Teams chats (experimental)",
+        Some(match &teams.exe {
+            Some(_) => "Experimental: use at your own risk. Lets the model read your Teams chats through a Microsoft sign-in, with an app you register (docs/teams.md says how). Your workplace may not allow it. It only reads: it can't send, edit or react. What it reads goes to your model.",
+            None => "Experimental: use at your own risk. little-guy-teams.exe isn't next to Little Guy, so this can't be turned on here; reinstalling Little Guy puts it back.",
+        }),
+    )?;
+    l.check(
+        Ctl::TeamsHere,
+        FIELD_X,
+        CHECK_H,
+        &format!("Read my Teams chats in {}", f.companion.workspace.1),
+        teams.exe.is_some() || teams.here,
+    )?;
+    l.y += CHECK_H + 8.0;
+    l.label("App (client) ID", FIELD_H)?;
+    l.field(Ctl::TeamsClient, FIELD_X, full, FieldKind::Edit);
+    l.row();
+    l.label("Directory", FIELD_H)?;
+    l.field(Ctl::TeamsTenant, FIELD_X, full, FieldKind::Edit);
+    l.row();
 
     // ---- Instructions
     l.section(
@@ -1267,6 +1299,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::Updates => c.check_updates,
         Ctl::NotesOn => c.notes.on,
         Ctl::MailHere => c.mail.here,
+        Ctl::TeamsHere => c.teams.here,
         Ctl::NotesRecap => c.notes.recap,
         Ctl::CalOn => c.calendar.on,
         Ctl::CheatOn(i) => c
@@ -1293,6 +1326,8 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
         Ctl::NotesFolder => (f.companion.notes.folder.clone(), None),
         Ctl::CalLink => (String::new(), key_cue(f.companion.calendar.link)),
         Ctl::CalFile => (f.companion.calendar.file.clone(), Some(ICS_CUE)),
+        Ctl::TeamsClient => (f.companion.teams.client_id.clone(), Some(TEAMS_CLIENT_CUE)),
+        Ctl::TeamsTenant => (f.companion.teams.tenant.clone(), Some(TEAMS_TENANT_CUE)),
         Ctl::TextSize => (
             text_size_labels(&f.companion)[text_size_index(f.companion.text_size)].clone(),
             None,
@@ -1739,6 +1774,9 @@ struct Fixed {
     remove_profile: HWND,
     add_server: HWND,
     mail_here: HWND,
+    teams_here: HWND,
+    teams_client: HWND,
+    teams_tenant: HWND,
     instructions: HWND,
     notes_on: HWND,
     notes_folder: HWND,
@@ -2268,6 +2306,9 @@ impl Settings {
             remove_profile: self.button(self.body, "Remove", 0, true)?,
             add_server: self.button(self.body, "Add server", 0, true)?,
             mail_here: self.check(c.mail.here, true, false)?,
+            teams_here: self.check(c.teams.here, true, false)?,
+            teams_client: self.edit(&c.teams.client_id, false, Some(TEAMS_CLIENT_CUE), false)?,
+            teams_tenant: self.edit(&c.teams.tenant, false, Some(TEAMS_TENANT_CUE), false)?,
             instructions: self.button(self.body, "Edit instructions...", 0, true)?,
             notes_on: self.check(c.notes.on, true, false)?,
             notes_folder: self.edit(&c.notes.folder, false, None, false)?,
@@ -2564,6 +2605,9 @@ impl Settings {
             Ctl::RemoveProfile => f.remove_profile,
             Ctl::AddServer => f.add_server,
             Ctl::MailHere => f.mail_here,
+            Ctl::TeamsHere => f.teams_here,
+            Ctl::TeamsClient => f.teams_client,
+            Ctl::TeamsTenant => f.teams_tenant,
             Ctl::EditInstructions => f.instructions,
             Ctl::NotesOn => f.notes_on,
             Ctl::NotesFolder => f.notes_folder,
@@ -2603,6 +2647,9 @@ impl Settings {
             (Ctl::EditInstructions, f.instructions),
             (Ctl::NotesOn, f.notes_on),
             (Ctl::MailHere, f.mail_here),
+            (Ctl::TeamsHere, f.teams_here),
+            (Ctl::TeamsClient, f.teams_client),
+            (Ctl::TeamsTenant, f.teams_tenant),
             (Ctl::NotesFolder, f.notes_folder),
             (Ctl::NotesBrowse, f.notes_browse),
             (Ctl::NotesRecap, f.notes_recap),
@@ -2811,6 +2858,9 @@ impl Settings {
                 self.fixed.remove_profile,
                 self.fixed.add_server,
                 self.fixed.mail_here,
+                self.fixed.teams_here,
+                self.fixed.teams_client,
+                self.fixed.teams_tenant,
                 self.fixed.notes_on,
                 self.fixed.notes_folder,
                 self.fixed.notes_browse,
@@ -2969,6 +3019,8 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.teams_client,
+                self.fixed.teams_tenant,
                 self.fixed.notes_folder,
                 self.fixed.notes_browse,
                 self.fixed.notes_open,
@@ -3313,6 +3365,9 @@ impl Settings {
         comp.check_updates = checked(f.updates);
         comp.notes.on = checked(f.notes_on);
         comp.mail.here = checked(f.mail_here);
+        comp.teams.here = checked(f.teams_here);
+        comp.teams.client_id = super::window_text(f.teams_client);
+        comp.teams.tenant = super::window_text(f.teams_tenant);
         comp.notes.folder = super::window_text(f.notes_folder);
         comp.notes.recap = checked(f.notes_recap);
         comp.calendar.on = checked(f.cal_on);
@@ -3922,7 +3977,9 @@ fn save() {
                             Field::Character
                             | Field::Hotkey
                             | Field::NotesFolder
-                            | Field::CalendarFile => String::new(),
+                            | Field::CalendarFile
+                            | Field::TeamsClient
+                            | Field::TeamsTenant => String::new(),
                         },
                     ),
                     _ => (None, String::new()),

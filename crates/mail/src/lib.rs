@@ -12,6 +12,7 @@
 //! it reads from: [`outlook::Outlook`] in the program, a fake in tests.
 
 pub mod date;
+pub mod rpc;
 pub mod server;
 pub mod text;
 

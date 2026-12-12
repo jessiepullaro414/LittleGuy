@@ -1,0 +1,31 @@
+[package]
+name = "littleguy-teams"
+description = "Experimental: a read-only MCP server over stdio for your Teams chats, through Microsoft Graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "little-guy-teams"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+littleguy-core = { path = "../core" }
+littleguy-mail = { path = "../mail" }
+littleguy-mcp = { path = "../mcp" }
+base64 = "0.23.1"
+getrandom = "0.4.4"
+jiff = "1.1.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "system-proxy"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "net", "io-util"] }
+url = "2.5.9"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

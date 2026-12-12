@@ -1582,6 +1582,7 @@ dependencies = [
  "littleguy-reach",
  "littleguy-rewards",
  "littleguy-store",
+ "littleguy-teams",
  "littleguy-work",
  "pulldown-cmark",
  "serde_json",
@@ -1720,6 +1721,24 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tracing",
+]
+
+[[package]]
+name = "littleguy-teams"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "getrandom",
+ "jiff",
+ "littleguy-core",
+ "littleguy-mail",
+ "littleguy-mcp",
+ "reqwest",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "url",
+ "windows",
 ]
 
 [[package]]

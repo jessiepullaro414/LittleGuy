@@ -1,11 +1,9 @@
 //! The MCP side: JSON-RPC lines in, lines out, and the tools' answers as
 //! short plain text (small local models read every token).
 
+use crate::rpc::{self, num, word};
 use crate::{date, text, Event, Mailbox, Query, Summary};
 use serde_json::{json, Value};
-
-/// Protocol versions this server speaks, newest first.
-const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// Most of a message's text given at once.
 const BODY_CHARS: usize = 6000;
 const MAX_LIST: usize = 50;
@@ -21,14 +19,6 @@ pub struct Server<M> {
     /// `e1` is `events[0]`. A repeating entry's occurrences share Outlook's
     /// id, so the whole entry is kept, with its own times.
     events: Vec<Event>,
-}
-
-fn reply(id: Value, result: Value) -> String {
-    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
-}
-
-fn error(id: Value, code: i64, message: &str) -> String {
-    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
 }
 
 /// The tools, as `tools/list` gives them.
@@ -191,15 +181,6 @@ fn when(e: &Event) -> String {
     }
 }
 
-fn num(a: &Value, key: &str, default: u64, low: u64, high: u64) -> u64 {
-    a[key].as_u64().unwrap_or(default).clamp(low, high)
-}
-
-fn word(a: &Value, key: &str) -> Option<String> {
-    let s = a[key].as_str()?.trim();
-    (!s.is_empty()).then(|| s.chars().take(200).collect())
-}
-
 impl<M: Mailbox> Server<M> {
     pub fn new(mail: M) -> Self {
         Self {
@@ -212,44 +193,11 @@ impl<M: Mailbox> Server<M> {
     /// One JSON-RPC message in; the line to send back, if any
     /// (notifications get none).
     pub fn handle(&mut self, line: &str) -> Option<String> {
-        let Ok(msg) = serde_json::from_str::<Value>(line) else {
-            return Some(error(Value::Null, -32700, "That isn't JSON."));
+        let about = rpc::About {
+            name: "little-guy-mail",
+            instructions: "Read-only mail and calendar from classic Outlook. List or search first; read by number.",
         };
-        let id = msg.get("id").cloned()?;
-        let params = &msg["params"];
-        Some(match msg["method"].as_str().unwrap_or("") {
-            "initialize" => {
-                let asked = params["protocolVersion"].as_str().unwrap_or("");
-                let version = PROTOCOLS
-                    .iter()
-                    .find(|v| **v == asked)
-                    .unwrap_or(&PROTOCOLS[0]);
-                reply(
-                    id,
-                    json!({
-                        "protocolVersion": version,
-                        "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "little-guy-mail", "version": env!("CARGO_PKG_VERSION")},
-                        "instructions": "Read-only mail from classic Outlook. List or search first; read by number.",
-                    }),
-                )
-            }
-            "ping" => reply(id, json!({})),
-            "tools/list" => reply(id, json!({"tools": tools()})),
-            "tools/call" => {
-                let name = params["name"].as_str().unwrap_or("");
-                let out = self.call(name, &params["arguments"]);
-                let (text, failed) = match out {
-                    Ok(t) => (t, false),
-                    Err(e) => (e, true),
-                };
-                reply(
-                    id,
-                    json!({"content": [{"type": "text", "text": text}], "isError": failed}),
-                )
-            }
-            _ => error(id, -32601, "No such method."),
-        })
+        rpc::handle(line, &about, tools, |name, a| self.call(name, a))
     }
 
     fn call(&mut self, name: &str, a: &Value) -> Result<String, String> {
@@ -377,10 +325,7 @@ impl<M: Mailbox> Server<M> {
     }
 
     fn read(&mut self, id: &str, start: usize) -> Result<String, String> {
-        let n: Option<usize> = id
-            .strip_prefix(['m', 'M'])
-            .and_then(|n| n.parse().ok())
-            .filter(|n| *n >= 1);
+        let n = rpc::number(id, 'm');
         let Some((entry, store)) = n.and_then(|n| self.handles.get(n - 1)).cloned() else {
             return Err(format!(
                 "I don't know mail {id:?}. Numbers like m3 come from mail_list or mail_search, \
@@ -534,10 +479,7 @@ impl<M: Mailbox> Server<M> {
     }
 
     fn event(&mut self, id: &str, start: usize) -> Result<String, String> {
-        let n: Option<usize> = id
-            .strip_prefix(['e', 'E'])
-            .and_then(|n| n.parse().ok())
-            .filter(|n| *n >= 1);
+        let n = rpc::number(id, 'e');
         let Some(e) = n.and_then(|n| self.events.get(n - 1)).cloned() else {
             return Err(format!(
                 "I don't know calendar entry {id:?}. Numbers like e2 come from calendar_list, \
@@ -794,7 +736,7 @@ mod tests {
         let odd = s
             .handle(r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#)
             .unwrap();
-        assert!(odd.contains(PROTOCOLS[0]));
+        assert!(odd.contains("2025-11-25"));
         assert_eq!(
             s.handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
             None

@@ -487,6 +487,10 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
             link: super::form::KeyState::Stored,
             file: String::new(),
         },
+        teams: super::form::TeamsForm {
+            exe: Some("C:\\Apps\\Little Guy\\little-guy-teams.exe".into()),
+            ..Default::default()
+        },
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

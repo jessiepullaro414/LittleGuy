@@ -4971,6 +4971,10 @@ impl App {
                         .as_ref()
                         .map_or(String::new(), |p| p.display().to_string()),
                 },
+                teams: crate::ui::form::TeamsForm {
+                    exe: crate::mail::TEAMS.program(),
+                    ..Default::default()
+                },
                 workspace: self.workspace.clone(),
             },
             mcp_signed_in,

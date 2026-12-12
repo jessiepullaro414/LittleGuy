@@ -22,6 +22,10 @@ installer.
   one is out. `/update install` (or the tray menu) downloads it, checks it
   against the release's SHA-256, and installs it. Pushing a `v*` tag
   publishes a release. (`docs/updates.md`)
+- **Teams chats (experimental: use at your own risk)**: with an app you
+  register at Microsoft, the model can list your Teams chats and read their
+  messages, after you sign in in the browser. It only reads. Your workplace
+  may not allow it. (`docs/teams.md`)
 - **Outlook mail and calendar**: tick "Read my Outlook mail and calendar" in
   Settings and the model can list, search and read your mail and see your
   calendar in classic Outlook, in that workspace. It only reads: nothing is

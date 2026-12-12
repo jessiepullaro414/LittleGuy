@@ -175,6 +175,19 @@ pub struct MailForm {
     pub exe: Option<std::path::PathBuf>,
 }
 
+/// "Read my Teams chats" (experimental; see `crate::mail::TEAMS`).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct TeamsForm {
+    /// On in the open workspace.
+    pub here: bool,
+    /// The app (client) id of the user's app registration, as typed.
+    pub client_id: String,
+    /// The directory to sign in to, as typed (empty: `organizations`).
+    pub tenant: String,
+    /// `little-guy-teams.exe` beside Little Guy, if it is there.
+    pub exe: Option<std::path::PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct CompanionForm {
     /// Loaded character packs as (id, display name).
@@ -201,6 +214,7 @@ pub struct CompanionForm {
     pub notes: NotesForm,
     pub mail: MailForm,
     pub calendar: CalendarForm,
+    pub teams: TeamsForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,6 +257,8 @@ pub enum Field {
     NotesFolder,
     CalendarLink,
     CalendarFile,
+    TeamsClient,
+    TeamsTenant,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -292,6 +308,16 @@ impl Form {
         mut companion: CompanionForm,
     ) -> Form {
         companion.mail.here = crate::mail::on_in(&cfg.mcp_servers, &companion.workspace.0);
+        let teams = crate::mail::TEAMS;
+        companion.teams.here = teams.on_in(&cfg.mcp_servers, &companion.workspace.0);
+        if let Some(t) = cfg.mcp_servers.iter().find(|s| s.id == teams.id) {
+            let env = |k: &str| t.env.get(k).cloned().unwrap_or_default();
+            companion.teams.client_id = env("LG_TEAMS_CLIENT_ID");
+            companion.teams.tenant = match env("LG_TEAMS_TENANT").as_str() {
+                "organizations" => String::new(),
+                other => other.to_string(),
+            };
+        }
         let models: Vec<ModelForm> = cfg
             .models
             .iter()
@@ -324,7 +350,7 @@ impl Form {
             .mcp_servers
             .iter()
             // Mail has its own switch.
-            .filter(|s| s.id != crate::mail::ID)
+            .filter(|s| s.id != crate::mail::ID && s.id != crate::mail::TEAMS.id)
             .map(|s| match s.transport {
                 McpTransport::Stdio => ServerForm {
                     id: s.id.clone(),
@@ -612,6 +638,7 @@ impl Form {
             message,
             field: None,
         })?;
+        self.teams_to(&mut cfg, base)?;
         match cfg.validate() {
             Ok(()) => Ok(cfg),
             Err(e) => {
@@ -625,6 +652,47 @@ impl Form {
                 })
             }
         }
+    }
+
+    fn teams_to(&self, cfg: &mut AppConfig, base: &AppConfig) -> Result<(), FormError> {
+        use littleguy_teams::auth::{is_guid, is_tenant};
+        let t = &self.companion.teams;
+        let client = t.client_id.trim().to_ascii_lowercase();
+        let tenant = match t.tenant.trim().to_ascii_lowercase() {
+            s if s.is_empty() => "organizations".to_string(),
+            s => s,
+        };
+        if t.here && !is_guid(&client) {
+            return Err(FormError::at(
+                Field::TeamsClient,
+                "Teams: the app (client) id looks like 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0. docs/teams.md says where to find it.",
+            ));
+        }
+        if t.here && !is_tenant(&tenant) {
+            return Err(FormError::at(
+                Field::TeamsTenant,
+                "Teams: the directory is the Directory (tenant) ID from your app registration, or your company's domain.",
+            ));
+        }
+        let env = [
+            ("LG_TEAMS_CLIENT_ID".to_string(), client),
+            ("LG_TEAMS_TENANT".to_string(), tenant),
+        ]
+        .into();
+        let teams = crate::mail::TEAMS;
+        teams
+            .set(
+                &mut cfg.mcp_servers,
+                base.mcp_servers.iter().find(|s| s.id == teams.id),
+                &self.companion.workspace.0,
+                t.here,
+                t.exe.as_deref(),
+                env,
+            )
+            .map_err(|message| FormError {
+                message,
+                field: None,
+            })
     }
 
     /// The field a `AppConfig::validate` message is about, if it can be told.
@@ -836,6 +904,7 @@ mod tests {
             },
             mail: MailForm::default(),
             calendar: CalendarForm::default(),
+            teams: TeamsForm::default(),
         }
     }
 
@@ -910,6 +979,45 @@ mod tests {
             assert_eq!(e.field, Some(Field::CalendarFile), "{bad}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn teams_is_experimental_and_checked() {
+        let cfg = base();
+        let servers = cfg.mcp_servers.len();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        f.companion.teams.here = true;
+        f.companion.teams.exe = Some("C:\\Apps\\little-guy-teams.exe".into());
+        assert_eq!(
+            f.to_config(&cfg).unwrap_err().field,
+            Some(Field::TeamsClient)
+        );
+        f.companion.teams.client_id = " 0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0 ".into();
+        f.companion.teams.tenant = "bad/tenant".into();
+        assert_eq!(
+            f.to_config(&cfg).unwrap_err().field,
+            Some(Field::TeamsTenant)
+        );
+        f.companion.teams.tenant = String::new();
+        let on = f.to_config(&cfg).unwrap();
+        let t = on
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == "teams-chats")
+            .unwrap();
+        assert_eq!(
+            t.env["LG_TEAMS_CLIENT_ID"],
+            "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+        );
+        assert_eq!(t.env["LG_TEAMS_TENANT"], "organizations");
+        let again = Form::from_config(&on, &none, companion());
+        assert!(again.companion.teams.here);
+        assert_eq!(again.companion.teams.tenant, "");
+        assert_eq!(again.servers.len(), servers, "not a card among the servers");
+        let mut off = again.clone();
+        off.companion.teams.here = false;
+        let gone = off.to_config(&on).unwrap();
+        assert!(gone.mcp_servers.iter().all(|s| s.id != "teams-chats"));
     }
 
     #[test]
