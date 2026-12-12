@@ -1,9 +1,9 @@
 //! Classic Outlook through its object model. Only reads: nothing here
-//! sends, moves, deletes, flags or marks mail, and reading a message's text
-//! through the object model doesn't mark it read.
+//! sends, answers, moves, deletes, flags or marks anything, and reading a
+//! message's text through the object model doesn't mark it read.
 
-use crate::disp::{b, n, s, Disp, Fail, Res};
-use crate::{date, Folder, Mailbox, Message, Query, Summary};
+use crate::disp::{b, date as date_arg, filter_date, n, s, Disp, Fail, Res};
+use crate::{date, Event, EventDetail, Folder, Mailbox, Message, Query, Summary};
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::System::Com::{
     CLSIDFromProgID, CoCreateInstance, IDispatch, CLSCTX_LOCAL_SERVER,
@@ -310,6 +310,118 @@ fn walk(f: &Disp, path: &str, depth: usize, out: &mut Vec<Folder>) -> Res<()> {
     Ok(())
 }
 
+/// What you answered, in words ("" for your own appointment).
+fn response(meeting: i32, answer: i32) -> &'static str {
+    match (meeting, answer) {
+        (0, _) => "",
+        (5 | 7, _) => "cancelled",
+        (_, 1) => "organizer",
+        (_, 2) => "tentative",
+        (_, 3) => "accepted",
+        (_, 4) => "declined",
+        _ => "not answered",
+    }
+}
+
+/// How the time shows to others, in words ("" for busy).
+fn show_as(busy: i32) -> &'static str {
+    match busy {
+        0 => "free",
+        1 => "tentative",
+        3 => "out of office",
+        4 => "working elsewhere",
+        _ => "",
+    }
+}
+
+fn event_of(it: &Disp, store: &str) -> Res<Event> {
+    Ok(Event {
+        entry: it.text("EntryID")?,
+        store: store.to_string(),
+        start: it.date("Start")?,
+        end: it.date("End")?,
+        subject: it.text("Subject").unwrap_or_default(),
+        location: it.text("Location").unwrap_or_default(),
+        all_day: it.flag("AllDayEvent").unwrap_or(false),
+        recurring: it.flag("IsRecurring").unwrap_or(false),
+        response: response(
+            it.int("MeetingStatus").unwrap_or(0),
+            it.int("ResponseStatus").unwrap_or(0),
+        ),
+        show_as: show_as(it.int("BusyStatus").unwrap_or(2)),
+    })
+}
+
+fn events(ns: &Disp, from: f64, to: f64, max: usize) -> Res<Vec<Event>> {
+    let cal = ns.obj("GetDefaultFolder", &[n(9)])?;
+    let store = cal.text("StoreID").unwrap_or_default();
+    let items = cal.obj("Items", &[])?;
+    // Outlook's order: sort, take each occurrence of repeating entries, then
+    // keep the window. Without the window the occurrences never end.
+    items.call("Sort", &[s("[Start]")])?;
+    items.put("IncludeRecurrences", b(true))?;
+    let filter = format!(
+        "[Start] < '{}' AND [End] > '{}'",
+        filter_date(to)?,
+        filter_date(from)?
+    );
+    let found = items.obj("Restrict", &[s(&filter)])?;
+    let mut out = Vec::new();
+    let mut item = found.maybe("GetFirst")?;
+    let mut seen = 0;
+    while let Some(it) = item {
+        seen += 1;
+        if seen > MAX_SCAN {
+            break;
+        }
+        let e = event_of(&it, &store)?;
+        if e.start >= to {
+            break;
+        }
+        // The filter is read in this computer's date format; check it again.
+        if e.end > from {
+            out.push(e);
+            if out.len() >= max {
+                break;
+            }
+        }
+        item = found.maybe("GetNext")?;
+    }
+    Ok(out)
+}
+
+fn event(ns: &Disp, e: &Event) -> Res<EventDetail> {
+    let mut it = match e.store.as_str() {
+        "" => ns.obj("GetItemFromID", &[s(&e.entry)])?,
+        store => ns.obj("GetItemFromID", &[s(&e.entry), s(store)])?,
+    };
+    if e.recurring {
+        // The id is the whole series; this occurrence may have been moved
+        // or given its own text.
+        let one = it
+            .obj("GetRecurrencePattern", &[])
+            .and_then(|p| p.obj("GetOccurrence", &[date_arg(e.start)]));
+        if let Ok(one) = one {
+            it = one;
+        }
+    }
+    let mut event = e.clone();
+    if let Ok(fresh) = event_of(&it, &e.store) {
+        event = Event {
+            entry: e.entry.clone(),
+            ..fresh
+        };
+    }
+    Ok(EventDetail {
+        event,
+        organizer: it.text("Organizer").unwrap_or_default(),
+        required: it.text("RequiredAttendees").unwrap_or_default(),
+        optional: it.text("OptionalAttendees").unwrap_or_default(),
+        body: it.text("Body").unwrap_or_default(),
+        categories: it.text("Categories").unwrap_or_default(),
+    })
+}
+
 impl Mailbox for Outlook {
     fn folders(&mut self) -> Result<Vec<Folder>, String> {
         self.with(|ns| {
@@ -332,6 +444,15 @@ impl Mailbox for Outlook {
     fn read(&mut self, entry: &str, store: &str) -> Result<Message, String> {
         self.with(|ns| read(ns, entry, store))
             .map_err(|e| format!("{e} (It may have been moved or deleted since.)"))
+    }
+
+    fn events(&mut self, from: f64, to: f64, max: usize) -> Result<Vec<Event>, String> {
+        self.with(|ns| events(ns, from, to, max))
+    }
+
+    fn event(&mut self, e: &Event) -> Result<EventDetail, String> {
+        self.with(|ns| event(ns, e))
+            .map_err(|x| format!("{x} (It may have been moved or deleted since.)"))
     }
 
     fn now(&self) -> f64 {
@@ -369,5 +490,18 @@ mod tests {
         assert_eq!(known("Projects"), None);
         assert_eq!(kind(43), None);
         assert_eq!(kind(53), Some("meeting"));
+        assert_eq!(response(0, 3), "");
+        assert_eq!(response(1, 3), "accepted");
+        assert_eq!(response(7, 3), "cancelled");
+        assert_eq!(response(1, 5), "not answered");
+        assert_eq!(show_as(2), "");
+        assert_eq!(show_as(3), "out of office");
+    }
+
+    #[test]
+    fn filter_dates_use_this_computers_format() {
+        let d = crate::date::ole(2026, 12, 14, 9, 30, 0);
+        let text = filter_date(d).unwrap();
+        assert!(text.contains("2026") && text.contains("14"), "{text}");
     }
 }

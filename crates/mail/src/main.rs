@@ -1,9 +1,10 @@
-//! `little-guy-mail.exe`: a read-only MCP server over stdio for the mail in
-//! classic Outlook on this computer. Little Guy starts it when "Read my
-//! Outlook mail" is on in Settings; any MCP client can run it the same way.
+//! `little-guy-mail.exe`: a read-only MCP server over stdio for the mail and
+//! calendar in classic Outlook on this computer. Little Guy starts it when
+//! "Read my Outlook mail and calendar" is on in Settings; any MCP client can
+//! run it the same way.
 //!
-//! `little-guy-mail.exe --check` lists the mail folders and the last day's
-//! inbox, to see that it can reach Outlook.
+//! `little-guy-mail.exe --check` counts the mail folders, the last day's
+//! inbox and today's calendar, to see that it can reach Outlook.
 
 #[cfg(windows)]
 fn main() {
@@ -33,6 +34,14 @@ fn main() {
         };
         match o.list(&q) {
             Ok((name, mail)) => println!("{name}: {} in the last day", mail.len()),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        let today = o.now().floor();
+        match o.events(today, today + 1.0, 100) {
+            Ok(e) => println!("Calendar: {} today", e.len()),
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(1);

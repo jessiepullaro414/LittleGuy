@@ -15,9 +15,10 @@ installer.
   one is out. `/update install` (or the tray menu) downloads it, checks it
   against the release's SHA-256, and installs it. Pushing a `v*` tag
   publishes a release. (`docs/updates.md`)
-- **Outlook mail**: tick "Read my Outlook mail" in Settings and the model can
-  list, search and read your mail in classic Outlook, in that workspace. It
-  only reads: nothing is sent, moved, deleted or marked read. It's also an MCP
+- **Outlook mail and calendar**: tick "Read my Outlook mail and calendar" in
+  Settings and the model can list, search and read your mail and see your
+  calendar in classic Outlook, in that workspace. It only reads: nothing is
+  sent, answered, moved, deleted or marked read. It's also an MCP
   server other AI tools can use (`little-guy-mail.exe`). (`docs/mail.md`)
 - **Notes in a folder**: turn it on in Settings and Little Guy keeps Markdown
   files of what's been happening, what needs you and what it has learned,

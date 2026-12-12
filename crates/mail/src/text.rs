@@ -85,6 +85,52 @@ fn site(link: &str) -> String {
     host.to_ascii_lowercase()
 }
 
+/// Sites whose links join an online meeting.
+const MEETING_SITES: [&str; 6] = [
+    "teams.microsoft.com",
+    "teams.live.com",
+    "zoom.us",
+    "meet.google.com",
+    "webex.com",
+    "gotomeeting.com",
+];
+
+/// The first link in `text` that joins an online meeting, whole (Safe
+/// Links unwrapped), for clicking.
+pub fn join_link(text: &str) -> Option<String> {
+    let mut rest = text;
+    while let Some(i) = rest.find("https://") {
+        let len = rest[i..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '>' | '<' | '"' | ')' | ']'))
+            .unwrap_or(rest.len() - i);
+        let mut link = rest[i..i + len].to_string();
+        if site(&link) != link_host(&link) {
+            // Safe Links: the real address is inside.
+            if let Some((_, q)) = link.clone().split_once("url=") {
+                link = unescape(q.split('&').next().unwrap_or(""));
+            }
+        }
+        let host = link_host(&link);
+        if MEETING_SITES
+            .iter()
+            .any(|s| host == *s || host.ends_with(&format!(".{s}")))
+        {
+            return Some(link);
+        }
+        rest = &rest[i + len..];
+    }
+    None
+}
+
+fn link_host(link: &str) -> String {
+    let after = link.split_once("://").map_or(link, |(_, r)| r);
+    after
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
 /// `%3A%2F%2F` and the like.
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
@@ -174,6 +220,26 @@ mod tests {
         assert_eq!(slice(text, 999, 20), (String::new(), None));
         // No break anywhere near: a hard cut.
         assert_eq!(slice("abcdefghij", 0, 4), ("abcd".to_string(), Some(4)));
+    }
+
+    #[test]
+    fn finds_join_links() {
+        let teams =
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x";
+        let body = format!("Agenda\n________\nJoin the meeting now<{teams}>\nMeeting ID: 1");
+        assert_eq!(join_link(&body).as_deref(), Some(teams));
+        let zoom = "Dial in or https://acme.zoom.us/j/123456?pwd=abc";
+        assert_eq!(
+            join_link(zoom).as_deref(),
+            Some("https://acme.zoom.us/j/123456?pwd=abc")
+        );
+        let safe = "<https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fmeet.google.com%2Fabc-defg-hij&data=1>";
+        assert_eq!(
+            join_link(safe).as_deref(),
+            Some("https://meet.google.com/abc-defg-hij")
+        );
+        assert_eq!(join_link("See https://example.com/notzoom.us/x"), None);
+        assert_eq!(join_link("no links"), None);
     }
 
     #[test]

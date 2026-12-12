@@ -658,17 +658,20 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
 
     // ---- Outlook mail
     l.section(
-        "Outlook mail",
+        "Outlook mail and calendar",
         Some(match &f.companion.mail.exe {
-            Some(_) => "Lets the model read your mail in classic Outlook on this computer: list, search and read, never send, move or delete. What it reads goes to your model, so with a cloud model your mail leaves this computer.",
-            None => "Lets the model read your mail in classic Outlook on this computer. little-guy-mail.exe isn't next to Little Guy, so this can't be turned on here; reinstalling Little Guy puts it back.",
+            Some(_) => "Lets the model read your mail and calendar in classic Outlook on this computer: list, search and read, never send, answer, move or delete. What it reads goes to your model, so with a cloud model it leaves this computer.",
+            None => "Lets the model read your mail and calendar in classic Outlook on this computer. little-guy-mail.exe isn't next to Little Guy, so this can't be turned on here; reinstalling Little Guy puts it back.",
         }),
     )?;
     l.check(
         Ctl::MailHere,
         FIELD_X,
         CHECK_H,
-        &format!("Read my Outlook mail in {}", f.companion.workspace.1),
+        &format!(
+            "Read my Outlook mail and calendar in {}",
+            f.companion.workspace.1
+        ),
         f.companion.mail.exe.is_some() || f.companion.mail.here,
     )?;
     l.y += CHECK_H + 8.0;

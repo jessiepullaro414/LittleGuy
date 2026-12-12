@@ -1,11 +1,12 @@
-//! Read-only mail from classic Outlook on this computer, as an MCP server
-//! over stdio (`little-guy-mail.exe`).
+//! Read-only mail and calendar from classic Outlook on this computer, as an
+//! MCP server over stdio (`little-guy-mail.exe`).
 //!
 //! Outlook is reached through its own automation interface (COM), so there
 //! is no sign-in and nothing new leaves the computer: the mail is only what
-//! Outlook already holds. The tools list folders, list and search mail and
-//! read one message. None of them sends, moves, deletes, flags or marks
-//! anything, and reading a message does not mark it read.
+//! Outlook already holds. The tools list folders, list and search mail, read
+//! one message, and list and read calendar entries. None of them sends,
+//! answers, moves, deletes, flags or marks anything, and reading a message
+//! does not mark it read.
 //!
 //! [`server::Server`] speaks MCP and formats the answers; [`Mailbox`] is what
 //! it reads from: [`outlook::Outlook`] in the program, a fake in tests.
@@ -75,6 +76,38 @@ pub struct Folder {
     pub total: u32,
 }
 
+/// One calendar entry (for a repeating one, one occurrence).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Event {
+    /// Outlook's ids, for reading it later. Never shown.
+    pub entry: String,
+    pub store: String,
+    /// OLE dates, local time.
+    pub start: f64,
+    pub end: f64,
+    pub subject: String,
+    pub location: String,
+    pub all_day: bool,
+    pub recurring: bool,
+    /// "accepted", "tentative", "declined", "not answered", "organizer",
+    /// "cancelled", or "" for your own appointment.
+    pub response: &'static str,
+    /// "free", "tentative", "out of office", "working elsewhere", or "" for
+    /// busy.
+    pub show_as: &'static str,
+}
+
+/// One calendar entry, read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EventDetail {
+    pub event: Event,
+    pub organizer: String,
+    pub required: String,
+    pub optional: String,
+    pub body: String,
+    pub categories: String,
+}
+
 /// Where the mail comes from.
 pub trait Mailbox {
     /// Every mail folder, at most a few levels down.
@@ -83,6 +116,10 @@ pub trait Mailbox {
     fn list(&mut self, q: &Query) -> Result<(String, Vec<Summary>), String>;
     /// One message, by the ids from a [`Summary`].
     fn read(&mut self, entry: &str, store: &str) -> Result<Message, String>;
+    /// Calendar entries that overlap `from`..`to` (OLE dates), by start time.
+    fn events(&mut self, from: f64, to: f64, max: usize) -> Result<Vec<Event>, String>;
+    /// One calendar entry from [`Mailbox::events`].
+    fn event(&mut self, e: &Event) -> Result<EventDetail, String>;
     /// Now, local time, as an OLE date.
     fn now(&self) -> f64;
 }
