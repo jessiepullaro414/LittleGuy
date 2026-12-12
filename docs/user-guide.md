@@ -13,6 +13,13 @@ Start menu entry, and offers two options:
   "Launch at Windows login" in Settings, which you can change later)
 - **Create a desktop shortcut**
 
+The first time Little Guy starts, the chat opens with a short walkthrough:
+pick a character, pick a model, and turn on notes. To find a model it asks
+the usual ports on your own computer (Ollama 11434, LM Studio 1234,
+llama.cpp 8080, Jan 1337, KoboldCpp 5001, vLLM 8000, GPT4All 4891) for their
+model list; nothing leaves the computer. An online model is added in
+Settings. `/setup` runs the walkthrough again.
+
 Installing a newer version over an older one keeps your data and settings. If
 Little Guy is running, setup asks you to close it first. Little Guy also
 looks for new versions itself and installs one when you say `/update install`:

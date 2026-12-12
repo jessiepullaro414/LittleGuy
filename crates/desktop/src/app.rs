@@ -651,7 +651,15 @@ pub fn run() -> Result<(), BoxError> {
     app.apply(out, 0);
     app.schedule();
     app.register_hotkey(false);
+    let first_run = app.first_run();
     APP.with(|a| *a.borrow_mut() = Some(app));
+    if first_run {
+        // The first start: say hello in the chat and offer the walkthrough.
+        show_chat();
+        if let Some(Ok((text, buttons))) = with_app(|a| a.setup_step(crate::setup::Step::Start)) {
+            chat::push_note_with(&text, &buttons);
+        }
+    }
 
     // Re-check for full-screen apps only when the foreground window changes: no polling.
     let hook = unsafe {
@@ -1665,6 +1673,9 @@ impl App {
         if name == "clip" {
             return Some(self.clip_command(text, crate::clip::parse(rest)));
         }
+        if name == "setup" {
+            return Some(self.setup_command(text, rest));
+        }
         let result: Result<String, String> = match name.as_str() {
             "watch" | "watches" => {
                 crate::watch::parse(rest, &|p| p.is_file()).and_then(|r| self.start_watch(r))
@@ -2243,6 +2254,211 @@ impl App {
         f(&mut self.cfg);
         settings::refresh_base(&disk);
         Ok(())
+    }
+
+    /// The first start: no model and never set up. Someone who already has a
+    /// model is marked as set up, so this never shows for them.
+    fn first_run(&mut self) -> bool {
+        let Some(store) = &self.store else {
+            return false;
+        };
+        if store
+            .get_setting(crate::setup::SETTING)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return false;
+        }
+        if !self.cfg.models.is_empty() {
+            self.save_setting(crate::setup::SETTING, "done");
+            return false;
+        }
+        true
+    }
+
+    /// `/setup ...`: one step of the walkthrough, with its buttons.
+    fn setup_command(&mut self, typed: &str, rest: &str) -> Submitted {
+        let step = match crate::setup::parse(rest) {
+            Ok(s) => s,
+            Err(e) => return self.helper_reply(typed, Err(e)),
+        };
+        match self.setup_step(step) {
+            Ok((text, buttons)) => {
+                self.save_message(MessageRole::User, typed, Some(COMMAND_META));
+                self.save_message(MessageRole::Note, &text, None);
+                match buttons.is_empty() {
+                    true => Submitted::Reply(text),
+                    false => Submitted::WithButtons(text, buttons),
+                }
+            }
+            Err(e) => self.helper_reply(typed, Err(e)),
+        }
+    }
+
+    fn setup_step(
+        &mut self,
+        step: crate::setup::Step,
+    ) -> Result<(String, Vec<(String, String)>), String> {
+        use crate::setup::Step;
+        let b = |label: &str, command: &str| (label.to_string(), command.to_string());
+        let name = littleguy_work::fmt::md(self.pack().name());
+        Ok(match step {
+            Step::Start => (
+                format!(
+                    "Hi, I'm **{name}**! Let's get you set up. It takes a minute: who keeps you company, a model to chat with, and the notes folder. You can change all of it later in Settings."
+                ),
+                vec![b("Let's go", "/setup character"), b("Not now", "/setup later")],
+            ),
+            Step::Character(None) => {
+                let mut buttons: Vec<(String, String)> = self
+                    .packs
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != self.current)
+                    .take(8)
+                    .map(|(_, p)| b(p.name(), &format!("/setup character {}", p.id())))
+                    .collect();
+                buttons.insert(0, b(&format!("Keep {}", self.pack().name()), "/setup model"));
+                ("Who should keep you company? Click one to see them.".into(), buttons)
+            }
+            Step::Character(Some(id)) => {
+                if !self.packs.iter().any(|p| p.id() == id) {
+                    return Err(format!("I don't know a character called {id}."));
+                }
+                self.set_character(&id);
+                let name = littleguy_work::fmt::md(self.pack().name());
+                let mut buttons = vec![b(&format!("Keep {}", self.pack().name()), "/setup model")];
+                buttons.extend(
+                    self.packs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != self.current)
+                        .take(8)
+                        .map(|(_, p)| b(p.name(), &format!("/setup character {}", p.id()))),
+                );
+                (format!("Here I am: **{name}**! Keep me, or try another."), buttons)
+            }
+            Step::Model(None) => self.setup_models(),
+            Step::Model(Some((port, model))) => {
+                let tools = crate::setup::check(port, &model)?;
+                let taken: Vec<String> = self.cfg.models.iter().map(|m| m.id.clone()).collect();
+                let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
+                let profile = crate::setup::profile(port, &model, tools, &taken);
+                let id = profile.id.clone();
+                self.edit_config(|c| {
+                    c.models.push(profile.clone());
+                    c.app.chat_model = Some(id.clone());
+                })?;
+                self.show_context(None);
+                tracing::info!(port, tools, "setup chose a local model");
+                let server = crate::setup::server_name(port).unwrap_or("your model server");
+                let model = littleguy_work::fmt::md(&model);
+                let tools_said = if tools {
+                    "It can use tools, so I can add tasks and notes for you when you ask."
+                } else {
+                    "I've left tools off, since I can't tell whether it handles them. If it does, tick **Supports tools** for it in Settings (Models), so I can add tasks and notes for you."
+                };
+                let (next, buttons) = self.setup_extras()?;
+                (
+                    format!("Done: I'll chat using **{model}** through {server}. {tools_said}\n\n{next}"),
+                    buttons,
+                )
+            }
+            Step::Settings => {
+                unsafe {
+                    let _ = PostMessageW(Some(self.sprite), WM_WARDROBE, WPARAM(2), LPARAM(0));
+                }
+                (
+                    "Settings is open. Add your model under **Models** (its address, model name and key), save, then come back here.".into(),
+                    vec![b("Next", "/setup extras")],
+                )
+            }
+            Step::Extras => self.setup_extras()?,
+            Step::Notes => {
+                let said = self.notes_command(crate::notes::Ask::On)?;
+                let (done, _) = self.setup_step(Step::Done)?;
+                (format!("{said}\n\n{done}"), Vec::new())
+            }
+            Step::Done => {
+                self.save_setting(crate::setup::SETTING, "done");
+                let model = match self.cfg.chat_profile() {
+                    Some(_) => "- Just type to chat with me.\n",
+                    None => "- Without a model, what you type goes to your inbox. Add one any time in Settings, or with `/setup model`.\n",
+                };
+                (
+                    format!(
+                        "You're all set! A few things to try:\n\n{model}- Type `/` to see everything I can do.\n- `/task Call Sam tomorrow` adds a task, and `/agenda` shows what's due.\n- Outlook, your calendar, Teams and more are in Settings (the gear above).\n\n`/setup` runs this again any time."
+                    ),
+                    Vec::new(),
+                )
+            }
+            Step::Later => {
+                self.save_setting(crate::setup::SETTING, "later");
+                (
+                    "No problem. Type `/setup` whenever you want to, or open Settings (the gear above).".into(),
+                    Vec::new(),
+                )
+            }
+        })
+    }
+
+    /// The model step: what's running on this computer, as buttons.
+    fn setup_models(&mut self) -> (String, Vec<(String, String)>) {
+        let b = |label: &str, command: &str| (label.to_string(), command.to_string());
+        let found = crate::setup::probe();
+        tracing::info!(servers = found.len(), "looked for local models");
+        let mut buttons = Vec::new();
+        let have = self
+            .cfg
+            .chat_profile()
+            .map(|p| littleguy_work::fmt::md(&p.id));
+        if have.is_some() {
+            buttons.push(b("Keep it", "/setup extras"));
+        }
+        let mut text = match &have {
+            Some(id) => format!("Now a model to chat with. You already have **{id}** set up."),
+            None => "Now a model to chat with.".to_string(),
+        };
+        if found.is_empty() {
+            text.push_str(" I didn't find one running on this computer. You can:\n\n- install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai), download a model in it, and press **Look again**;\n- or add an online model with its key in Settings.");
+            buttons.extend([
+                b("Look again", "/setup model"),
+                b("Open Settings", "/setup settings"),
+            ]);
+        } else {
+            text.push_str(" I found these running on this computer. Pick one:");
+            for f in &found {
+                for m in &f.models {
+                    if buttons.len() >= 8 {
+                        break;
+                    }
+                    buttons.push(b(
+                        &crate::setup::label(m, f.server),
+                        &format!("/setup model {} {m}", f.port),
+                    ));
+                }
+            }
+            buttons.push(b("Online model...", "/setup settings"));
+        }
+        if have.is_none() {
+            buttons.push(b("Skip for now", "/setup extras"));
+        }
+        (text, buttons)
+    }
+
+    /// The notes step, or straight to the end when notes are already on.
+    fn setup_extras(&mut self) -> Result<(String, Vec<(String, String)>), String> {
+        if self.cfg.notes.on {
+            return self.setup_step(crate::setup::Step::Done);
+        }
+        Ok((
+            "Last one: shall I keep notes in a folder? Plain Markdown files of what's been happening and what needs you, which you and other AI tools can read too.".into(),
+            vec![
+                ("Yes, keep notes".into(), "/setup notes".into()),
+                ("No thanks".into(), "/setup done".into()),
+            ],
+        ))
     }
 
     /// TIMER_FOCUS: the time is up.
@@ -5734,6 +5950,10 @@ unsafe extern "system" fn sprite_proc(
             }
             WM_WARDROBE if wparam.0 == 1 => {
                 open_maker();
+                After::Nothing
+            }
+            WM_WARDROBE if wparam.0 == 2 => {
+                open_settings();
                 After::Nothing
             }
             WM_WARDROBE => {

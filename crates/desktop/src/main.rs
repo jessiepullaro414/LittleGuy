@@ -20,6 +20,7 @@ mod reach;
 mod reach_tools;
 mod remind;
 mod render;
+mod setup;
 mod startup;
 mod surface;
 mod tray;

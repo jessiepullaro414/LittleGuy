@@ -29,6 +29,7 @@ in (`now` plus a time zone), so every rule is tested with a fixed clock.
 | `/time` · `/time today` · `/time add 45m [#n] [note]` · `/stop` | Explicit time tracking only. A running timer survives restarts. |
 | `/ws` · `/ws list` · `/ws <name>` | Show, list, switch (creates the workspace if new; the app applies the switch). |
 | `/undo` | Reverse the model's last change in this workspace. |
+| `/setup` | The getting-started walkthrough: character, model (finds model servers on this computer), notes (handled by the app). |
 | `/new` | Start a fresh chat; the old one stays saved and searchable (handled by the app). |
 | `/compact [what to keep]` | Fold all but the last exchange into a short summary now, keeping what you name (handled by the app). Chats also fold on their own at about three quarters full. |
 | `/watch` · `/focus` · `/digest` · `/clip` | Desktop helpers, handled by the app: see [helpers.md](helpers.md). |

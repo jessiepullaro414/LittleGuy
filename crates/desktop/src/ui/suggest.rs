@@ -16,6 +16,7 @@ pub const COMMANDS: &[Command] = &[
     ("/wardrobe", "dress up"),
     ("/make", "make a character from a picture of your pet"),
     ("/new", "start a fresh chat"),
+    ("/setup", "the getting-started walkthrough"),
     ("/done", "finish a task"),
     ("/start", "start on a task"),
     ("/block", "mark a task blocked"),

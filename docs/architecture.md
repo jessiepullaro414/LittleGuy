@@ -153,6 +153,13 @@ Phase 4 glue (all in `app.rs` plus `local_tools.rs`):
 - The current workspace is the `workspace` setting; at start, and on `/ws`,
   the app loads that workspace's latest conversation: turns after its
   summary become the model history, the last 60 messages the transcript.
+- First run (`crates/desktop/src/setup.rs`): with no model and no `setup`
+  setting, the chat opens with the walkthrough. Each step is a `/setup ...`
+  command whose reply carries buttons. Model servers are found with one
+  plain HTTP/1.0 `GET /v1/models` per usual port on 127.0.0.1, all at once;
+  choosing one re-checks it, asks Ollama's `/api/show` whether it handles
+  tools, and writes a `local` profile with `edit_config`. Someone who
+  already has a model is marked as set up and never sees it.
 - After each reply, once the chat fills three quarters of the model's context
   (or `build_request` had to drop turns), the app folds about half of the
   history (ending on an assistant turn) with `send_summary`, and saves the

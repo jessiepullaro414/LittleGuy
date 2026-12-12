@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Getting started**: on the first start, the chat opens with a short
+  walkthrough: pick who keeps you company, pick a model (model servers
+  running on this computer, such as Ollama, LM Studio, llama.cpp or Jan, are
+  found by asking them), and turn on the notes folder. `/setup` runs it
+  again.
+- **Notes for IT** (`docs/for-it.md`): what Little Guy installs, runs and
+  connects to, for workplaces whose security tools block it.
+
 ## 0.1.1 - 2026-12-12
 
 - **Chats fold sooner**: once a chat fills about three quarters of the

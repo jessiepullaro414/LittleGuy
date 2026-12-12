@@ -31,6 +31,10 @@ release install puts `packs/` next to `little-guy.exe`.
 
 ## Using it
 
+- **The first start** opens the chat with a short walkthrough: pick a
+  character, pick a model (it finds Ollama, LM Studio, llama.cpp, Jan and
+  similar servers running on your computer), and turn on notes. `/setup`
+  runs it again.
 - **Click** the character: open or close the chat bubble, which pops up above
   it (or below, near the top of the screen) with its tail pointing at it.
   Enter sends, Shift+Enter starts a new line, Up recalls what you sent
