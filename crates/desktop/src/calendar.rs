@@ -275,7 +275,7 @@ impl ToolExecutor for CalendarTools {
         let mut out = self.base.as_ref().map(|b| b.specs()).unwrap_or_default();
         out.push(ToolSpec {
             name: TOOL.into(),
-            description: "The user's meetings today (or tomorrow), from their calendar.".into(),
+            description: "The user's meetings today (or tomorrow), from the calendar link or .ics file set in Little Guy's Settings (not Outlook's own calendar).".into(),
             parameters: json!({"type": "object", "properties": {
                 "day": {"type": "string", "enum": ["today", "tomorrow"]}
             }}),
