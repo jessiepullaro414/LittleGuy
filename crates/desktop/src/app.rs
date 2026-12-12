@@ -94,6 +94,8 @@ const WM_WATCH: u32 = WM_APP + 9;
 const WM_WARDROBE: u32 = WM_APP + 10;
 /// The notes' thread is done, or (wparam 1) their folder is to be opened.
 const WM_NOTES: u32 = WM_APP + 11;
+/// The update thread is done.
+const WM_UPDATE: u32 = WM_APP + 12;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -209,6 +211,11 @@ struct App {
     notes_done: Arc<Mutex<Vec<NotesDone>>>,
     /// What last went wrong with the notes, so that it is said once.
     notes_trouble: String,
+    /// A newer release than this one, once looked for.
+    update_found: Option<littleguy_reach::update::Release>,
+    /// The update thread is at work.
+    update_busy: bool,
+    update_done: Arc<Mutex<Vec<crate::update::Done>>>,
     /// Follow-ups from the model's tool calls (filled on the agent's thread).
     tool_actions: Arc<Mutex<Vec<WorkAction>>>,
     tz: TimeZone,
@@ -394,7 +401,7 @@ pub fn run() -> Result<(), BoxError> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let Some(_instance) = SingleInstance::acquire() else {
+    let Some(single) = SingleInstance::acquire() else {
         // Already running: ask that copy to show itself.
         unsafe {
             if let Ok(h) = FindWindowW(SPRITE_CLASS, None) {
@@ -553,6 +560,9 @@ pub fn run() -> Result<(), BoxError> {
         notes_job: None,
         notes_done: Default::default(),
         notes_trouble: String::new(),
+        update_found: None,
+        update_busy: false,
+        update_done: Default::default(),
         tool_actions: Arc::new(Mutex::new(Vec::new())),
         tz,
         transcript_stale: true,
@@ -606,6 +616,7 @@ pub fn run() -> Result<(), BoxError> {
     }
     app.warm_mcp();
     app.sync_notes();
+    app.look_for_update(false, false);
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -664,6 +675,11 @@ pub fn run() -> Result<(), BoxError> {
     APP.with(|a| a.borrow_mut().take());
     crate::ui::gfx::release_shared();
     tracing::info!("Little Guy stopped");
+    if let Some(installer) = crate::update::take_pending() {
+        // The installer waits for nothing: this copy must be gone first.
+        drop(single);
+        crate::update::launch(&installer);
+    }
     Ok(())
 }
 
@@ -1609,6 +1625,7 @@ impl App {
                 .and_then(|d| self.start_watch(crate::watch::Request::Get(d))),
             "reach" => self.reach_command(rest),
             "notes" => crate::notes::parse(rest).and_then(|a| self.notes_command(a)),
+            "update" | "updates" => crate::update::parse(rest).and_then(|a| self.update_command(a)),
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
@@ -2203,6 +2220,200 @@ impl App {
                 text.replace("**", "").lines().next().unwrap_or_default(),
             );
         }
+    }
+
+    // ---- updates (docs/updates.md) -------------------------------------------
+
+    /// Look for a newer release: when `asked`, or once a day if that is on.
+    /// `install`: and install it.
+    fn look_for_update(&mut self, asked: bool, install: bool) {
+        if self.update_busy {
+            return;
+        }
+        if !asked {
+            let last = self.store.as_ref().and_then(|s| {
+                let v = s.get_setting(crate::update::CHECKED).ok().flatten()?;
+                v.parse::<i64>().ok()
+            });
+            let every = crate::update::EVERY.as_millis() as i64;
+            let due = last.is_none_or(|t| now_ms() - t >= every || t > now_ms());
+            if !self.cfg.update.check || !due {
+                return;
+            }
+        }
+        self.update_busy = true;
+        let paths = self.paths.clone();
+        self.update_thread(move || {
+            crate::update::tidy(&paths);
+            crate::update::Done::Checked {
+                found: crate::update::check(),
+                asked,
+                install,
+            }
+        });
+    }
+
+    fn update_thread(&self, work: impl FnOnce() -> crate::update::Done + Send + 'static) {
+        let out = self.update_done.clone();
+        let run = move || {
+            let done = work();
+            out.lock().unwrap_or_else(|e| e.into_inner()).push(done);
+            post_to_sprite(WM_UPDATE);
+        };
+        let spawned = std::thread::Builder::new()
+            .name("littleguy-update".into())
+            .spawn(run);
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "could not start the update thread");
+        }
+    }
+
+    /// Save the release's installer and check it, on a thread.
+    fn fetch_update(&mut self, r: littleguy_reach::update::Release) {
+        self.update_busy = true;
+        let paths = self.paths.clone();
+        self.update_thread(move || {
+            let got = crate::update::fetch(&r, &paths);
+            crate::update::Done::Downloaded(got.map(|p| (r, p)))
+        });
+    }
+
+    /// WM_UPDATE. True when the app is to close for the installer.
+    fn on_update_done(&mut self) -> bool {
+        use crate::update::Done;
+        let done = std::mem::take(&mut *self.update_done.lock().unwrap_or_else(|e| e.into_inner()));
+        let ws = self.workspace.0.clone();
+        let mut exit = false;
+        for d in done {
+            self.update_busy = false;
+            match d {
+                Done::Checked {
+                    found,
+                    asked,
+                    install,
+                } => {
+                    let found = match found {
+                        Ok(r) => r,
+                        Err(e) => {
+                            tracing::info!(why = %e, "no update found");
+                            if asked {
+                                let e = littleguy_work::fmt::md(&e);
+                                self.job_note(&ws, &format!("I couldn't look for updates. {e}"));
+                            }
+                            continue;
+                        }
+                    };
+                    self.save_setting(crate::update::CHECKED, &now_ms().to_string());
+                    if found.version <= crate::update::current() {
+                        self.update_found = None;
+                        if asked {
+                            let v = crate::update::current();
+                            self.job_note(&ws, &format!("You have the newest Little Guy ({v})."));
+                        }
+                        continue;
+                    }
+                    let v = found.version.to_string();
+                    tracing::info!(version = %v, "update found");
+                    self.update_found = Some(found.clone());
+                    if install {
+                        self.job_note(&ws, &format!("Getting Little Guy {v}..."));
+                        self.fetch_update(found);
+                        continue;
+                    }
+                    let setting = |k| {
+                        self.store
+                            .as_ref()
+                            .and_then(|s| s.get_setting(k).ok().flatten())
+                    };
+                    let skipped = setting(crate::update::SKIP).as_deref() == Some(v.as_str());
+                    let told = setting(crate::update::TOLD).as_deref() == Some(v.as_str());
+                    if asked || (!skipped && !told) {
+                        self.job_note(&ws, &crate::update::out(&found));
+                        self.save_setting(crate::update::TOLD, &v);
+                        if !asked && !self.quiet {
+                            self.tray.notify(
+                                "Little Guy update",
+                                &format!("Version {v} is out. Right-click me to install it."),
+                            );
+                        }
+                    }
+                }
+                Done::Downloaded(Err(e)) => {
+                    tracing::warn!(error = %e, "update not downloaded");
+                    let e = littleguy_work::fmt::md(&e);
+                    self.job_note(&ws, &format!("I couldn't get the update. {e}"));
+                    self.feed(Input::Error);
+                }
+                Done::Downloaded(Ok((r, installer))) => {
+                    if self.chat_turn.is_some() || !self.active_runs.is_empty() {
+                        let note = format!(
+                            "Little Guy {} is ready to install. I'll do it when you say `/update install` (something is still running).",
+                            r.version
+                        );
+                        self.job_note(&ws, &note);
+                        continue;
+                    }
+                    tracing::info!(version = %r.version, "installing update");
+                    self.job_note(
+                        &ws,
+                        &format!("Installing Little Guy {}. Back in a moment!", r.version),
+                    );
+                    crate::update::install_after_exit(&installer);
+                    exit = true;
+                }
+            }
+        }
+        exit
+    }
+
+    /// `/update`
+    fn update_command(&mut self, ask: crate::update::Ask) -> Result<String, String> {
+        use crate::update::Ask;
+        match ask {
+            Ask::On | Ask::Off => {
+                let on = ask == Ask::On;
+                self.edit_config(|c| c.update.check = on)?;
+                Ok(match on {
+                    true => "I'll look for updates once a day.".into(),
+                    false => "I won't look for updates by myself. `/update` still looks.".into(),
+                })
+            }
+            _ if self.update_busy => Err("I'm already on it.".into()),
+            Ask::Check => {
+                self.look_for_update(true, false);
+                Ok("Looking for updates...".into())
+            }
+            Ask::Install => match self.update_found.clone() {
+                Some(r) => {
+                    self.fetch_update(r.clone());
+                    Ok(format!("Getting Little Guy {}...", r.version))
+                }
+                None => {
+                    self.look_for_update(true, true);
+                    Ok("Looking for updates...".into())
+                }
+            },
+            Ask::Skip => {
+                let Some(r) = &self.update_found else {
+                    return Err("There's no update to skip. `/update` looks for one.".into());
+                };
+                let v = r.version.to_string();
+                self.save_setting(crate::update::SKIP, &v);
+                self.save_setting(crate::update::TOLD, &v);
+                Ok(format!("I'll skip {v}, and tell you about the next one."))
+            }
+        }
+    }
+
+    /// The tray's "Install update" item, if there is one.
+    fn update_label(&self) -> Option<String> {
+        let r = self.update_found.as_ref()?;
+        let v = r.version.to_string();
+        let skipped = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_setting(crate::update::SKIP).ok().flatten());
+        (skipped.as_deref() != Some(v.as_str())).then(|| format!("Install update {v}"))
     }
 
     // ---- notes (docs/notes.md) ---------------------------------------------
@@ -3131,6 +3342,7 @@ impl App {
         if self.store.is_some() {
             crate::backup::spawn_if_due(&self.paths);
         }
+        self.look_for_update(false, false);
         if day != self.looked.day {
             self.touch_notes();
             self.refresh_season();
@@ -4421,6 +4633,7 @@ impl App {
                 always_on_top: base.app.always_on_top,
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
+                check_updates: base.update.check,
                 cheats: self.cheats_form(String::new()),
                 notes: crate::ui::form::NotesForm {
                     on: base.notes.on,
@@ -4552,6 +4765,12 @@ impl App {
                     SW_SHOWNORMAL,
                 );
             },
+            tray::cmd::UPDATE => {
+                let said = self.update_command(crate::update::Ask::Install);
+                let said = said.unwrap_or_else(|e| e);
+                let ws = self.workspace.0.clone();
+                self.job_note(&ws, &said);
+            }
             tray::cmd::EXIT => return Some(ChatAction::Exit),
             id if (tray::cmd::CHARACTER_BASE..tray::cmd::CHARACTER_BASE + 100).contains(&id) => {
                 let i = (id - tray::cmd::CHARACTER_BASE) as usize;
@@ -4936,7 +5155,7 @@ fn exit_app() {
 }
 
 fn tray_menu(hwnd: HWND) {
-    let Some((visible, quiet, reduced, paused, chars, current)) = with_app(|a| {
+    let Some((visible, quiet, reduced, paused, chars, current, update)) = with_app(|a| {
         (
             !a.hidden_by_user,
             a.quiet,
@@ -4944,6 +5163,7 @@ fn tray_menu(hwnd: HWND) {
             a.jobs_paused,
             a.menu_items(),
             a.current,
+            a.update_label(),
         )
     }) else {
         return;
@@ -4955,6 +5175,7 @@ fn tray_menu(hwnd: HWND) {
         jobs_paused: paused,
         characters: &chars,
         current,
+        update,
     };
     let chosen = Tray::show_menu(hwnd, &state, PREVIEW_BASE);
     if chosen == 0 {
@@ -5075,6 +5296,21 @@ unsafe extern "system" fn sprite_proc(
                 }
                 After::Nothing
             }
+            WM_UPDATE => {
+                match with_app(App::on_update_done) {
+                    Some(exit) => {
+                        let notes = with_app(App::take_job_notes).unwrap_or_default();
+                        for n in notes {
+                            chat::push_note(&n);
+                        }
+                        if exit {
+                            exit_app();
+                        }
+                    }
+                    None => look_later(hwnd),
+                }
+                After::Nothing
+            }
             WM_NOTES => {
                 if !jobs_tick(App::on_notes_done) {
                     look_later(hwnd);
@@ -5111,7 +5347,14 @@ unsafe extern "system" fn sprite_proc(
             }
             WM_TIMER if wparam.0 == TIMER_LATER => {
                 let _ = KillTimer(Some(hwnd), TIMER_LATER);
-                for m in [WM_SCRIPT_DONE, WM_WATCH, WM_APPROVAL, WM_MCP, WM_NOTES] {
+                for m in [
+                    WM_SCRIPT_DONE,
+                    WM_WATCH,
+                    WM_APPROVAL,
+                    WM_MCP,
+                    WM_NOTES,
+                    WM_UPDATE,
+                ] {
                     post_to_sprite(m);
                 }
                 After::Nothing

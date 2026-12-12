@@ -29,6 +29,28 @@ pub struct AppConfig {
     pub reach: ReachSection,
     #[serde(default, skip_serializing_if = "NotesSection::is_default")]
     pub notes: NotesSection,
+    #[serde(default, skip_serializing_if = "UpdateSection::is_default")]
+    pub update: UpdateSection,
+}
+
+/// Updates from the project's GitHub Releases (docs/updates.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct UpdateSection {
+    /// Look for a new version once a day.
+    pub check: bool,
+}
+
+impl Default for UpdateSection {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
+impl UpdateSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The notes folder (docs/notes.md). Set in Settings, or with `/notes`.
@@ -940,6 +962,17 @@ mod tests {
             assert!(AppConfig::parse(&t).is_err(), "{bad}");
         }
         assert!(AppConfig::parse("[reach]\nfolders = ['docs']").is_err());
+    }
+
+    #[test]
+    fn updates_are_looked_for_unless_turned_off() {
+        let c = AppConfig::parse("").unwrap();
+        assert!(c.update.check);
+        assert!(!toml::to_string(&c).unwrap().contains("update"));
+        let c = AppConfig::parse("[update]\ncheck = false").unwrap();
+        assert!(!c.update.check);
+        assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+        assert!(AppConfig::parse("[update]\nskip = '1'").is_err());
     }
 
     #[test]

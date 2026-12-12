@@ -87,6 +87,8 @@ release install puts `packs/` next to `little-guy.exe`.
   Little Guy keeps a folder of Markdown files, with what's been happening,
   what needs you (`/notes`) and what it has learned, laid out so that you and
   any AI can use it.
+- **Updates** ([docs/updates.md](docs/updates.md)): it looks for a new
+  version once a day; `/update install` or the tray menu installs it.
 - **Rewards**: every message earns XP, and finishing tasks, opening tickets
   and merging pull requests earn more. Levels, 75 achievements, three quests
   a day and a wardrobe to unlock: `/xp`, `/quests`, `/achievements`,

@@ -70,6 +70,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 
 [Run]
 Filename: "{app}\little-guy.exe"; Description: "Start Little Guy now"; Flags: nowait postinstall skipifsilent
+; An update (/update in the app) installs silently: start the new copy.
+Filename: "{app}\little-guy.exe"; Flags: nowait skipifnotsilent
 
 [Code]
 var

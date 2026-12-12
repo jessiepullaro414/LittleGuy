@@ -164,7 +164,7 @@ pub fn fetch(url: &Url, stop: crate::Stop) -> Result<Page, WebError> {
     fetch_with(url, stop, false)
 }
 
-fn fetch_with(url: &Url, stop: crate::Stop, testing: bool) -> Result<Page, WebError> {
+pub(crate) fn fetch_with(url: &Url, stop: crate::Stop, testing: bool) -> Result<Page, WebError> {
     let client = client(false, testing)?;
     run(stop, async {
         let ask = client.get(url.clone()).timeout(PAGE_TIME);
@@ -220,7 +220,7 @@ pub fn download(url: &Url, folder: &Path, stop: crate::Stop) -> Result<Saved, We
     download_with(url, folder, stop, false)
 }
 
-fn download_with(
+pub(crate) fn download_with(
     url: &Url,
     folder: &Path,
     stop: crate::Stop,

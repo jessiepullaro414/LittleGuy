@@ -22,6 +22,7 @@ mod startup;
 mod surface;
 mod tray;
 mod ui;
+mod update;
 mod watch;
 mod win;
 

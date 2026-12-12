@@ -6,6 +6,10 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Updates**: Little Guy looks for a new version once a day and says when
+  one is out. `/update install` (or the tray menu) downloads it, checks it
+  against the release's SHA-256, and installs it. Pushing a `v*` tag
+  publishes a release. (`docs/updates.md`)
 - **Notes in a folder**: turn it on in Settings and Little Guy keeps Markdown
   files of what's been happening, what needs you and what it has learned,
   laid out so that you and any AI can use them. `/notes` shows what needs

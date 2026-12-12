@@ -170,6 +170,7 @@ const HELP: &str = "\
 - `/get https://example.com/file.zip` · `/reach` (what the model can open by itself)
 - `/notes` (what needs you) · `/notes open` · `/notes today` · `/notes add call Sam` · `/notes done 1` · `/notes update`
 - `/focus 25 write the report` · `/focus` · `/focus stop`
+- `/update` (look for a new version) · `/update install` · `/update skip` · `/update off`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
 

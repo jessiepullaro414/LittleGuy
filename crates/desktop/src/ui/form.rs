@@ -164,6 +164,8 @@ pub struct CompanionForm {
     pub hide_in_fullscreen: bool,
     /// Read from (and written to) the registry's Run key by the app.
     pub launch_at_login: bool,
+    /// Look for a new version once a day.
+    pub check_updates: bool,
     /// The open workspace: (id, name).
     pub workspace: (String, String),
     pub cheats: CheatsForm,
@@ -424,6 +426,7 @@ impl Form {
         cfg.app.always_on_top = self.companion.always_on_top;
         cfg.app.hide_in_fullscreen = self.companion.hide_in_fullscreen;
         cfg.app.launch_at_login = self.companion.launch_at_login;
+        cfg.update.check = self.companion.check_updates;
         cfg.app.hotkey = match littleguy_core::hotkey::Hotkey::parse(&self.companion.hotkey) {
             Ok(Some(h)) => h.to_string(),
             Ok(None) => "off".into(),
@@ -742,6 +745,7 @@ mod tests {
             always_on_top: true,
             hide_in_fullscreen: true,
             launch_at_login: false,
+            check_updates: true,
             workspace: ("ws-1".into(), "General".into()),
             cheats: CheatsForm::default(),
             notes: NotesForm {

@@ -461,6 +461,7 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         always_on_top: true,
         hide_in_fullscreen: true,
         launch_at_login: false,
+        check_updates: true,
         workspace: ("general".into(), "General".into()),
         cheats: super::form::CheatsForm {
             found: littleguy_rewards::CHEATS

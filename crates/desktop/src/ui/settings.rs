@@ -147,6 +147,7 @@ pub enum Ctl {
     OnTop,
     HideFs,
     Login,
+    Updates,
     /// Where cheat codes are typed, and the button that tries one.
     Cheat,
     CheatEnter,
@@ -782,6 +783,7 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         (Ctl::OnTop, "Always on top", true),
         (Ctl::HideFs, "Hide during full-screen apps", true),
         (Ctl::Login, "Launch at Windows login", true),
+        (Ctl::Updates, "Check for updates once a day", true),
     ] {
         l.check(ctl, FIELD_X, CHECK_H, text, enabled)?;
         l.y += CHECK_H + 2.0;
@@ -1173,6 +1175,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::OnTop => c.always_on_top,
         Ctl::HideFs => c.hide_in_fullscreen,
         Ctl::Login => c.launch_at_login,
+        Ctl::Updates => c.check_updates,
         Ctl::NotesOn => c.notes.on,
         Ctl::NotesRecap => c.notes.recap,
         Ctl::CheatOn(i) => c
@@ -1655,6 +1658,7 @@ struct Fixed {
     on_top: HWND,
     hide_fs: HWND,
     login: HWND,
+    updates: HWND,
     cheat: HWND,
     cheat_enter: HWND,
     save: HWND,
@@ -2150,12 +2154,13 @@ impl Settings {
 
     fn create_fixed(&mut self) -> Result<()> {
         let c = &self.form.companion;
-        let (quiet, reduced, on_top, hide, login) = (
+        let (quiet, reduced, on_top, hide, login, updates) = (
             c.quiet,
             c.reduced_motion,
             c.always_on_top,
             c.hide_in_fullscreen,
             c.launch_at_login,
+            c.check_updates,
         );
         let f = Fixed {
             profile: self.combo()?,
@@ -2180,6 +2185,7 @@ impl Settings {
             on_top: self.check(on_top, true, false)?,
             hide_fs: self.check(hide, true, false)?,
             login: self.check(login, true, false)?,
+            updates: self.check(updates, true, false)?,
             cheat: self.edit("", false, None, false)?,
             cheat_enter: self.button(self.body, "Try it", 0, true)?,
             cancel: self.button(self.hwnd, "Cancel", 0, true)?,
@@ -2456,6 +2462,7 @@ impl Settings {
             Ctl::OnTop => f.on_top,
             Ctl::HideFs => f.hide_fs,
             Ctl::Login => f.login,
+            Ctl::Updates => f.updates,
             Ctl::Cheat => f.cheat,
             Ctl::CheatEnter => f.cheat_enter,
             Ctl::CheatOn(i) => *self.cheat_on.get(i)?,
@@ -2485,6 +2492,7 @@ impl Settings {
             (Ctl::OnTop, f.on_top),
             (Ctl::HideFs, f.hide_fs),
             (Ctl::Login, f.login),
+            (Ctl::Updates, f.updates),
             (Ctl::Cheat, f.cheat),
             (Ctl::CheatEnter, f.cheat_enter),
         ] {
@@ -2687,6 +2695,7 @@ impl Settings {
                 self.fixed.on_top,
                 self.fixed.hide_fs,
                 self.fixed.login,
+                self.fixed.updates,
             ])
             .chain(self.cheat_on.iter().copied())
             .filter(|h| !h.is_invalid())
@@ -3155,6 +3164,7 @@ impl Settings {
         comp.always_on_top = checked(f.on_top);
         comp.hide_in_fullscreen = checked(f.hide_fs);
         comp.launch_at_login = checked(f.login);
+        comp.check_updates = checked(f.updates);
         comp.notes.on = checked(f.notes_on);
         comp.notes.folder = super::window_text(f.notes_folder);
         comp.notes.recap = checked(f.notes_recap);

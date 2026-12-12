@@ -30,6 +30,7 @@ pub mod cmd {
     pub const IMPORT_PACK: u32 = 106;
     pub const PAUSE_JOBS: u32 = 107;
     pub const WARDROBE: u32 = 108;
+    pub const UPDATE: u32 = 109;
     pub const EXIT: u32 = 199;
     pub const CHARACTER_BASE: u32 = 1000;
 }
@@ -41,6 +42,8 @@ pub struct MenuState<'a> {
     pub jobs_paused: bool,
     pub characters: &'a [(String, String)],
     pub current: usize,
+    /// "Install update X", when there is one.
+    pub update: Option<String>,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -216,6 +219,9 @@ impl Tray {
             add(menu, MF_STRING, cmd::SETTINGS as usize, "Settings...");
             add(menu, MF_STRING, cmd::OPEN_DATA as usize, "Open data folder");
             add(menu, MF_SEPARATOR, 0, "");
+            if let Some(u) = &s.update {
+                add(menu, MF_STRING, cmd::UPDATE as usize, u);
+            }
             add(menu, MF_STRING, cmd::EXIT as usize, "Exit");
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);

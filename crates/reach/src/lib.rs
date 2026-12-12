@@ -1,6 +1,6 @@
 //! What Little Guy can reach outside its own database: web pages and
-//! downloads ([`web`]), files ([`files`]) and GitHub Actions runs
-//! ([`github`]).
+//! downloads ([`web`]), files ([`files`]), GitHub Actions runs
+//! ([`github`]) and Little Guy's own updates ([`update`]).
 //!
 //! Everything here is blocking, for a worker thread, and takes a [`Stop`] to
 //! ask whether to give up. Nothing here asks the user: the app decides what
@@ -9,6 +9,7 @@
 
 pub mod files;
 pub mod github;
+pub mod update;
 pub mod web;
 
 /// Whether to give up now (the user pressed Stop).

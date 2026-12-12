@@ -14,7 +14,9 @@ Start menu entry, and offers two options:
 - **Create a desktop shortcut**
 
 Installing a newer version over an older one keeps your data and settings. If
-Little Guy is running, setup asks you to close it first.
+Little Guy is running, setup asks you to close it first. Little Guy also
+looks for new versions itself and installs one when you say `/update install`:
+see [updates.md](updates.md).
 
 To build the installer yourself: install [Inno Setup 6](https://jrsoftware.org/isinfo.php),
 then run `installer\build.ps1`. It builds a release exe and writes
