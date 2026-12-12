@@ -46,6 +46,7 @@ pub const COMMANDS: &[Command] = &[
     ("/reach", "what the model can open"),
     ("/notes", "what needs you, and the notes folder"),
     ("/update", "look for a new Little Guy"),
+    ("/meetings", "today's meetings from your calendar"),
     ("/digest", "wrap up the day"),
     ("/clip", "use what's on the clipboard"),
     ("/wear", "put something on"),

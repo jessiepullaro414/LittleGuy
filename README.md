@@ -92,6 +92,10 @@ release install puts `packs/` next to `little-guy.exe`.
   any AI can use it.
 - **Updates** ([docs/updates.md](docs/updates.md)): it looks for a new
   version once a day; `/update install` or the tray menu installs it.
+- **Calendar** ([docs/calendar.md](docs/calendar.md)): give Settings your
+  calendar's ICS link (kept in Credential Manager) or an .ics file, and your
+  meetings show in `/meetings` and `/agenda`, with a nudge and the Teams,
+  Zoom or Meet link a few minutes before each.
 - **Outlook mail and calendar** ([docs/mail.md](docs/mail.md)): tick "Read
   my Outlook mail and calendar" in Settings and the model can read your mail
   and calendar in classic Outlook, only in that workspace and only reading.
@@ -123,6 +127,7 @@ to `out-*.png` files and exits, to check the look without clicking.
 |---|---|
 | `crates/core` | config, typed domain events, redaction wrappers, app paths, logging |
 | `crates/character` | pack loader and validation, animation player, behaviour state machine |
+| `crates/calendar` | reads iCalendar meetings: zones, repeats, join links |
 | `crates/mail` | `little-guy-mail.exe`: read-only Outlook mail and calendar as an MCP server over stdio |
 | `crates/store` | SQLite with versioned migrations, inbox capture, settings, window state, backup |
 | `crates/work` | slash commands, local tasks/journal/inbox/memories, local model tools, reports |

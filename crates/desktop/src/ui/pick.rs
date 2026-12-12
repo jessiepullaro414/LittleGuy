@@ -34,6 +34,29 @@ pub fn pack_file(owner: HWND) -> Option<PathBuf> {
     }
 }
 
+/// Ask for a calendar `.ics` file. `None` when cancelled or on error. Modal.
+pub fn ics_file(owner: HWND) -> Option<PathBuf> {
+    unsafe {
+        let dlg: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let filters = [COMDLG_FILTERSPEC {
+            pszName: w!("Calendar (*.ics)"),
+            pszSpec: w!("*.ics"),
+        }];
+        dlg.SetFileTypes(&filters).ok()?;
+        dlg.SetTitle(w!("Choose a calendar file")).ok()?;
+        let opts = dlg.GetOptions().ok()?;
+        dlg.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)
+            .ok()?;
+        dlg.Show(Some(owner)).ok()?;
+        let item = dlg.GetResult().ok()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = p.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(p.0 as *const _));
+        path
+    }
+}
+
 /// Ask for a picture of a pet. `None` when cancelled or on error. Modal.
 pub fn picture(owner: HWND) -> Option<PathBuf> {
     unsafe {

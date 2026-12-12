@@ -75,6 +75,7 @@ const BASE_URL_CUE: &str = "https://your-approved-gateway/v1";
 const MCP_URL_CUE: &str = "https://your-approved-mcp-endpoint";
 const STORED_CUE: &str = "Stored in Windows Credential Manager";
 const REMOVE_CUE: &str = "Will be removed when you save";
+const ICS_CUE: &str = "an .ics file on this computer";
 
 /// Control flags kept in each control's GWLP_USERDATA, so the stateless
 /// colour and owner-draw handlers know how to paint it.
@@ -139,6 +140,12 @@ pub enum Ctl {
     NotesBrowse,
     NotesRecap,
     NotesOpen,
+    CalOn,
+    CalLink,
+    /// "Forget link" / "Keep link".
+    CalForget,
+    CalFile,
+    CalBrowse,
     /// A character tile, by index into `CompanionForm::characters`.
     Char(usize),
     Hotkey,
@@ -182,6 +189,8 @@ pub fn ctl_for_field(f: Field) -> Ctl {
         Field::Character => Ctl::Char(0),
         Field::Hotkey => Ctl::Hotkey,
         Field::NotesFolder => Ctl::NotesFolder,
+        Field::CalendarLink => Ctl::CalLink,
+        Field::CalendarFile => Ctl::CalFile,
     }
 }
 
@@ -742,6 +751,65 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     );
     l.row();
 
+    // ---- Calendar
+    l.section(
+        "Calendar",
+        Some("Your meetings in /agenda, /meetings and the notes, and a nudge before each, with its Teams, Zoom or Meet link. Little Guy reads the calendar every 15 minutes while this is on. Anyone with a calendar's link can read it, so the link is kept in Windows Credential Manager."),
+    )?;
+    l.check(
+        Ctl::CalOn,
+        FIELD_X,
+        CHECK_H,
+        "Show my meetings and nudge me before them",
+        true,
+    )?;
+    l.y += CHECK_H + 8.0;
+    let cal = &f.companion.calendar;
+    l.label("Link", FIELD_H)?;
+    if cal.link == KeyState::Missing {
+        l.field(Ctl::CalLink, FIELD_X, full, FieldKind::Password);
+    } else {
+        l.field(
+            Ctl::CalLink,
+            FIELD_X,
+            full - LINK_W - 4.0,
+            FieldKind::Password,
+        );
+        let text = match cal.link {
+            KeyState::Remove => "Keep link",
+            _ => "Forget link",
+        };
+        l.button(
+            Ctl::CalForget,
+            FIELD_R - LINK_W,
+            LINK_W,
+            text,
+            ButtonStyle::Link,
+            true,
+        );
+    }
+    l.row();
+    l.label("Or a file", FIELD_H)?;
+    l.field(Ctl::CalFile, FIELD_X, full - 106.0, FieldKind::Edit);
+    l.button(
+        Ctl::CalBrowse,
+        FIELD_R - 96.0,
+        96.0,
+        "Browse...",
+        ButtonStyle::Secondary,
+        true,
+    );
+    l.row();
+    let h = l.text(
+        "The link: in Outlook on the web, Settings > Calendar > Shared calendars > Publish a calendar, then the ICS link. In Google Calendar, your calendar's settings > Secret address in iCal format.",
+        &g.small,
+        FIELD_X,
+        l.y - 6.0,
+        full,
+        Tone::Muted,
+    )?;
+    l.y += h + 6.0;
+
     // ---- Companion
     l.section(
         "Companion",
@@ -1200,6 +1268,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::NotesOn => c.notes.on,
         Ctl::MailHere => c.mail.here,
         Ctl::NotesRecap => c.notes.recap,
+        Ctl::CalOn => c.calendar.on,
         Ctl::CheatOn(i) => c
             .cheats
             .found
@@ -1222,6 +1291,8 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
             Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
         ),
         Ctl::NotesFolder => (f.companion.notes.folder.clone(), None),
+        Ctl::CalLink => (String::new(), key_cue(f.companion.calendar.link)),
+        Ctl::CalFile => (f.companion.calendar.file.clone(), Some(ICS_CUE)),
         Ctl::TextSize => (
             text_size_labels(&f.companion)[text_size_index(f.companion.text_size)].clone(),
             None,
@@ -1674,6 +1745,11 @@ struct Fixed {
     notes_browse: HWND,
     notes_recap: HWND,
     notes_open: HWND,
+    cal_on: HWND,
+    cal_link: HWND,
+    cal_forget: HWND,
+    cal_file: HWND,
+    cal_browse: HWND,
     hotkey: HWND,
     text_size: HWND,
     quiet: HWND,
@@ -1766,6 +1842,7 @@ enum Action {
     EditInstructions,
     NotesBrowse,
     NotesOpen,
+    CalBrowse,
     /// Try the cheat code typed.
     Cheat,
     CheatOn(usize),
@@ -2197,6 +2274,20 @@ impl Settings {
             notes_browse: self.button(self.body, "Browse...", 0, true)?,
             notes_recap: self.check(c.notes.recap, true, false)?,
             notes_open: self.button(self.body, "Open folder", 0, true)?,
+            cal_on: self.check(c.calendar.on, true, false)?,
+            cal_link: self.edit(
+                "",
+                true,
+                match c.calendar.link {
+                    KeyState::Missing => None,
+                    KeyState::Stored => Some(STORED_CUE),
+                    KeyState::Remove => Some(REMOVE_CUE),
+                },
+                false,
+            )?,
+            cal_forget: self.button(self.body, "Forget link", F_LINK, true)?,
+            cal_file: self.edit(&c.calendar.file, false, Some(ICS_CUE), false)?,
+            cal_browse: self.button(self.body, "Browse...", 0, true)?,
             hotkey: self.edit(
                 &self.form.companion.hotkey,
                 false,
@@ -2479,6 +2570,11 @@ impl Settings {
             Ctl::NotesBrowse => f.notes_browse,
             Ctl::NotesRecap => f.notes_recap,
             Ctl::NotesOpen => f.notes_open,
+            Ctl::CalOn => f.cal_on,
+            Ctl::CalLink => f.cal_link,
+            Ctl::CalForget => f.cal_forget,
+            Ctl::CalFile => f.cal_file,
+            Ctl::CalBrowse => f.cal_browse,
             Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Hotkey => f.hotkey,
             Ctl::TextSize => f.text_size,
@@ -2511,6 +2607,11 @@ impl Settings {
             (Ctl::NotesBrowse, f.notes_browse),
             (Ctl::NotesRecap, f.notes_recap),
             (Ctl::NotesOpen, f.notes_open),
+            (Ctl::CalOn, f.cal_on),
+            (Ctl::CalLink, f.cal_link),
+            (Ctl::CalForget, f.cal_forget),
+            (Ctl::CalFile, f.cal_file),
+            (Ctl::CalBrowse, f.cal_browse),
             (Ctl::Hotkey, f.hotkey),
             (Ctl::TextSize, f.text_size),
             (Ctl::Quiet, f.quiet),
@@ -2715,6 +2816,11 @@ impl Settings {
                 self.fixed.notes_browse,
                 self.fixed.notes_recap,
                 self.fixed.notes_open,
+                self.fixed.cal_on,
+                self.fixed.cal_link,
+                self.fixed.cal_forget,
+                self.fixed.cal_file,
+                self.fixed.cal_browse,
                 self.fixed.hotkey,
                 self.fixed.text_size,
                 self.fixed.quiet,
@@ -2866,6 +2972,10 @@ impl Settings {
                 self.fixed.notes_folder,
                 self.fixed.notes_browse,
                 self.fixed.notes_open,
+                self.fixed.cal_link,
+                self.fixed.cal_forget,
+                self.fixed.cal_file,
+                self.fixed.cal_browse,
                 self.fixed.cheat,
                 self.fixed.cheat_enter,
             ])
@@ -2965,6 +3075,10 @@ impl Settings {
                 self.form.servers.get_mut(i).map(|s| &mut s.token),
                 self.servers.get(i).map(|c| c.token),
             ),
+            Ctl::CalForget => (
+                Some(&mut self.form.companion.calendar.link),
+                Some(self.fixed.cal_link),
+            ),
             _ => return,
         };
         let (Some(state), Some(edit)) = (state, edit) else {
@@ -2984,6 +3098,8 @@ impl Settings {
             }),
         );
         let label = match (ctl, *state) {
+            (Ctl::CalForget, KeyState::Remove) => "Keep link",
+            (Ctl::CalForget, _) => "Forget link",
             (Ctl::M(..), KeyState::Remove) => "Keep key",
             (Ctl::M(..), _) => "Remove key",
             (_, KeyState::Remove) => "Keep token",
@@ -3114,7 +3230,10 @@ impl Settings {
                 }
                 return Action::Focus(self.fixed.add_server);
             }
-            Ctl::M(_, MCtl::RemoveKey) | Ctl::S(_, SCtl::RemoveToken) => self.toggle_key(ctl),
+            Ctl::M(_, MCtl::RemoveKey) | Ctl::S(_, SCtl::RemoveToken) | Ctl::CalForget => {
+                self.toggle_key(ctl)
+            }
+            Ctl::CalBrowse => return Action::CalBrowse,
             Ctl::M(i, MCtl::Test) => return Action::Test(i),
             Ctl::S(i, SCtl::SignIn) => return Action::SignIn(i),
             Ctl::M(i, MCtl::Chat) => {
@@ -3196,6 +3315,8 @@ impl Settings {
         comp.mail.here = checked(f.mail_here);
         comp.notes.folder = super::window_text(f.notes_folder);
         comp.notes.recap = checked(f.notes_recap);
+        comp.calendar.on = checked(f.cal_on);
+        comp.calendar.file = super::window_text(f.cal_file);
     }
 
     fn show_error(&mut self, e: &FormError) -> Option<HWND> {
@@ -3674,6 +3795,20 @@ fn browse_notes() {
     }
 }
 
+/// Choose the calendar's .ics file.
+fn browse_calendar() {
+    let at = with_settings(|s| (s.hwnd, s.fixed.cal_file, s.fixed.cal_on));
+    let Some((owner, edit, on)) = at else { return };
+    let Some(p) = super::pick::ics_file(owner) else {
+        return;
+    };
+    unsafe {
+        let _ = SetWindowTextW(edit, &windows::core::HSTRING::from(p.as_os_str()));
+        let ticked = Some(WPARAM(BST_CHECKED.0 as usize));
+        SendMessageW(on, BM_SETCHECK, ticked, None);
+    }
+}
+
 /// Open the notes folder, or say why not.
 fn open_notes() {
     let Some((edit, own)) = with_settings(|s| {
@@ -3747,6 +3882,25 @@ fn save() {
             s.hwnd_of(ctl_for_field(f))
                 .is_some_and(|h| unsafe { GetWindowTextLengthW(h) } > 0)
         };
+        // The calendar: a link must look like one, and when it's on there
+        // must be something to read.
+        let cal = &s.form.companion.calendar;
+        let link_typed = typed(Field::CalendarLink);
+        if link_typed {
+            let text = super::window_text(s.fixed.cal_link);
+            if let Err(e) = crate::calendar::check_link(&text) {
+                return Err(s.show_error(&FormError {
+                    message: format!("Calendar: {e}."),
+                    field: Some(Field::CalendarLink),
+                }));
+            }
+        }
+        if cal.on && !link_typed && cal.link != KeyState::Stored && cfg.calendar.file.is_none() {
+            return Err(s.show_error(&FormError {
+                message: "Calendar: give its link, or an .ics file, to turn it on.".into(),
+                field: Some(Field::CalendarLink),
+            }));
+        }
         let ops = s
             .form
             .secret_ops(&typed)
@@ -3764,7 +3918,11 @@ fn save() {
                                 "the token for server \"{}\"",
                                 s.form.servers.get(*i).map_or("", |m| m.id.trim())
                             ),
-                            Field::Character | Field::Hotkey | Field::NotesFolder => String::new(),
+                            Field::CalendarLink => "the calendar's link".into(),
+                            Field::Character
+                            | Field::Hotkey
+                            | Field::NotesFolder
+                            | Field::CalendarFile => String::new(),
                         },
                     ),
                     _ => (None, String::new()),
@@ -3852,6 +4010,13 @@ fn save() {
                 set_cue(c.token, stored.then_some(STORED_CUE));
             }
         }
+        let stored = crate::calendar::has_link();
+        s.form.companion.calendar.link = if stored {
+            KeyState::Stored
+        } else {
+            KeyState::Missing
+        };
+        set_cue(s.fixed.cal_link, stored.then_some(STORED_CUE));
         s.form.removed_refs.clear();
         s.rebuild();
         s.show_error(&FormError {
@@ -4083,6 +4248,7 @@ unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     Action::SignIn(i) => sign_in_clicked(i),
                     Action::EditInstructions => crate::app::edit_instructions(),
                     Action::NotesBrowse => browse_notes(),
+                    Action::CalBrowse => browse_calendar(),
                     Action::NotesOpen => open_notes(),
                     Action::Cheat => try_cheat(),
                     Action::CheatOn(i) => cheat_clicked(i),

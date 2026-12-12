@@ -9,7 +9,7 @@
 
 use littleguy_core::config::{
     mcp_credential_ref, model_credential_ref, AppConfig, ConfigError, McpServer, McpTransport,
-    ModelProfile,
+    ModelProfile, CALENDAR_CREDENTIAL,
 };
 
 /// The state of a stored key or token, as shown in its password field.
@@ -146,6 +146,26 @@ pub struct NotesForm {
     pub own: std::path::PathBuf,
 }
 
+/// The calendar (docs/calendar.md). Its link is a secret, so like a key
+/// it is only "stored" or not here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CalendarForm {
+    pub on: bool,
+    pub link: KeyState,
+    /// An .ics file, as typed.
+    pub file: String,
+}
+
+impl Default for CalendarForm {
+    fn default() -> Self {
+        Self {
+            on: false,
+            link: KeyState::Missing,
+            file: String::new(),
+        }
+    }
+}
+
 /// "Read my Outlook mail" (see `crate::mail`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct MailForm {
@@ -180,6 +200,7 @@ pub struct CompanionForm {
     pub cheats: CheatsForm,
     pub notes: NotesForm,
     pub mail: MailForm,
+    pub calendar: CalendarForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +241,8 @@ pub enum Field {
     Character,
     Hotkey,
     NotesFolder,
+    CalendarLink,
+    CalendarFile,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -466,6 +489,28 @@ impl Form {
                 }
             }
         }
+        let cal = &self.companion.calendar;
+        cfg.calendar.on = cal.on;
+        let file = cal.file.trim().trim_matches('"');
+        cfg.calendar.file = if file.is_empty() {
+            None
+        } else {
+            let lower = file.to_ascii_lowercase();
+            if lower.starts_with("https://") || lower.starts_with("webcal://") {
+                return Err(FormError::at(
+                    Field::CalendarFile,
+                    "Calendar: a link goes in the Link box above, which keeps it in Windows Credential Manager.",
+                ));
+            }
+            let p = std::path::PathBuf::from(file);
+            if !p.is_absolute() || !p.is_file() {
+                return Err(FormError::at(
+                    Field::CalendarFile,
+                    "Calendar: that isn't a file on this computer. Type its full path, or use Browse.",
+                ));
+            }
+            Some(p)
+        };
         cfg.models = Vec::with_capacity(self.models.len());
         for (i, m) in self.models.iter().enumerate() {
             let num = |s: &str, f: MField, what: &str| -> Result<u32, FormError> {
@@ -604,6 +649,9 @@ impl Form {
         if msg.starts_with("notes.folder") {
             return Some(Field::NotesFolder);
         }
+        if msg.starts_with("calendar.") {
+            return Some(Field::CalendarFile);
+        }
         if let Some(rest) = msg.strip_prefix("models.") {
             let end = rest.find(['.', ':']).unwrap_or(rest.len());
             let i = model(&rest[..end])?;
@@ -671,6 +719,14 @@ impl Form {
                         )
                     }),
             );
+        let cal = &self.companion.calendar;
+        let cal_old = (cal.link != KeyState::Missing).then(|| CALENDAR_CREDENTIAL.to_string());
+        let items = items.chain([(
+            Field::CalendarLink,
+            CALENDAR_CREDENTIAL.to_string(),
+            cal.link,
+            &cal_old,
+        )]);
         for (field, name, state, old) in items {
             if typed(field) {
                 stores.push(SecretOp::Store {
@@ -779,6 +835,7 @@ mod tests {
                 ..NotesForm::default()
             },
             mail: MailForm::default(),
+            calendar: CalendarForm::default(),
         }
     }
 
@@ -812,6 +869,47 @@ mod tests {
         let gone = off.to_config(&on).unwrap().mcp_servers;
         assert_eq!(gone.len(), servers);
         assert!(gone.iter().all(|s| s.id != crate::mail::ID));
+    }
+
+    #[test]
+    fn calendar_link_and_file() {
+        let cfg = base();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        assert_eq!(f.to_config(&cfg).unwrap().calendar, cfg.calendar);
+        // A typed link is stored; nothing else is done with it here.
+        f.companion.calendar.on = true;
+        let ops = f.secret_ops(&|fld| fld == Field::CalendarLink);
+        assert_eq!(
+            ops,
+            vec![SecretOp::Store {
+                name: CALENDAR_CREDENTIAL.into(),
+                field: Field::CalendarLink
+            }]
+        );
+        let out = f.to_config(&cfg).unwrap();
+        assert!(out.calendar.on);
+        assert_eq!(out.calendar.file, None);
+        // Kept, then forgotten.
+        f.companion.calendar.link = KeyState::Stored;
+        assert!(f.secret_ops(&|_| false).is_empty());
+        f.companion.calendar.link = KeyState::Remove;
+        assert_eq!(
+            f.secret_ops(&|_| false),
+            vec![SecretOp::Delete(CALENDAR_CREDENTIAL.into())]
+        );
+        // A file must be one; a link never goes in the file's box.
+        let dir = std::env::temp_dir().join(format!("lg-cal-form-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ics = dir.join("work.ics");
+        std::fs::write(&ics, "BEGIN:VCALENDAR").unwrap();
+        f.companion.calendar.file = ics.display().to_string();
+        assert_eq!(f.to_config(&cfg).unwrap().calendar.file, Some(ics.clone()));
+        for bad in ["https://example.com/a.ics", "webcal://x/y", "nope.ics"] {
+            f.companion.calendar.file = bad.into();
+            let e = f.to_config(&cfg).unwrap_err();
+            assert_eq!(e.field, Some(Field::CalendarFile), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 
 mod app;
 mod backup;
+mod calendar;
 mod clip;
 mod digest;
 mod effects;

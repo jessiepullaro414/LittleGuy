@@ -115,9 +115,11 @@ pub fn open(store: &Store, cfg: &NotesSection, ws: &str) -> Option<Notes> {
 }
 
 /// What the database knows, for the pages: what is due, and the last `days`.
+/// `meetings`: today's, for its page.
 pub fn facts(
     store: &Store,
     ws: &str,
+    meetings: &[String],
     now: Timestamp,
     tz: &TimeZone,
     days: i64,
@@ -177,6 +179,13 @@ pub fn facts(
             title: at.title,
             sections: vec![
                 Section {
+                    title: "Meetings".into(),
+                    lines: match back {
+                        0 => meetings.to_vec(),
+                        _ => Vec::new(),
+                    },
+                },
+                Section {
                     title: "Tasks done".into(),
                     lines: done
                         .iter()
@@ -207,6 +216,7 @@ pub fn refresh(
     cfg: &NotesSection,
     ws: &str,
     events: &[Event],
+    meetings: &[String],
     now: Timestamp,
     tz: &TimeZone,
 ) -> Result<(), String> {
@@ -215,7 +225,7 @@ pub fn refresh(
     };
     // The first time, there is a week to look back on.
     let days = if notes.is_new() { 7 } else { 2 };
-    let facts = facts(store, ws, now, tz, days)?;
+    let facts = facts(store, ws, meetings, now, tz, days)?;
     notes.refresh(&facts, events, &stamp(now, tz))
 }
 
@@ -569,7 +579,8 @@ mod tests {
         }
         let e = event(stamp(now(), &TimeZone::UTC), "**Watch 1** failed", true);
         let later = now() + std::time::Duration::from_secs(3600);
-        refresh(s, &b.2, ws, &[e], later, &TimeZone::UTC).unwrap();
+        let meetings = ["16:00-16:30 Team sync".to_string()];
+        refresh(s, &b.2, ws, &[e], &meetings, later, &TimeZone::UTC).unwrap();
         let n = open(s, &b.2, ws).unwrap();
         let read = |p: &str| std::fs::read_to_string(n.dir().join(p)).unwrap();
         assert!(
@@ -583,6 +594,10 @@ mod tests {
             .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
             .collect();
         assert!(day.contains("- 15:00 Watch 1 failed"), "{day}");
+        assert!(
+            day.contains("## Meetings\n\n- 16:00-16:30 Team sync"),
+            "{day}"
+        );
         assert!(read("MEMORY.md").contains("Sam owns"));
         assert!(show(&n).contains("1. Watch 1 failed"));
     }

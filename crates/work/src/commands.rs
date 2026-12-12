@@ -171,6 +171,7 @@ const HELP: &str = "\
 - `/notes` (what needs you) · `/notes open` · `/notes today` · `/notes add call Sam` · `/notes done 1` · `/notes update`
 - `/focus 25 write the report` · `/focus` · `/focus stop`
 - `/update` (look for a new version) · `/update install` · `/update skip` · `/update off`
+- `/meetings` (today's, from your calendar) · `/meetings tomorrow` · `/meetings join` · `/meetings update`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
 

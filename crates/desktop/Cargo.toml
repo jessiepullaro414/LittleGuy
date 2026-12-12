@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+littleguy-calendar = { version = "0.1.0", path = "../calendar" }
 littleguy-character = { version = "0.1.0", path = "../character" }
 littleguy-rewards = { version = "0.1.0", path = "../rewards" }
 littleguy-jobs = { version = "0.1.0", path = "../jobs" }

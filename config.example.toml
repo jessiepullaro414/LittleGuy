@@ -44,6 +44,14 @@ credential_ref = "LittleGuy/jira"
 # [update]
 # check = false
 
+# Meetings from your calendar (docs/calendar.md), off unless turned on here or
+# in Settings. A calendar's link is a secret: set it in Settings, which keeps
+# it in Windows Credential Manager. A file can be named here instead.
+# [calendar]
+# on = true
+# file = 'C:\Users\you\Documents\calendar.ics'
+# nudge_minutes = 5
+
 # Notes in a folder of Markdown files (docs/notes.md). Off unless turned on
 # here, in Settings or with /notes on.
 # [notes]

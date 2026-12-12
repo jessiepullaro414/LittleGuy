@@ -1573,6 +1573,7 @@ dependencies = [
  "embed-resource",
  "image",
  "littleguy-agent",
+ "littleguy-calendar",
  "littleguy-character",
  "littleguy-core",
  "littleguy-jobs",
@@ -1602,6 +1603,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "littleguy-calendar"
+version = "0.1.0"
+dependencies = [
+ "jiff",
 ]
 
 [[package]]

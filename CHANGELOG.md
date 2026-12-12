@@ -6,6 +6,13 @@ All eight phases of docs/plan.md: the companion, chat with a model, local
 productivity, MCP tool servers, scheduled jobs and scripts, rewards, and an
 installer.
 
+- **Calendar**: turn it on in Settings with your calendar's ICS link (kept
+  in Windows Credential Manager, never in config.toml or the logs) or an
+  .ics file. Today's meetings show in `/meetings` and `/agenda` and on the
+  notes' daily page, a nudge comes 5 minutes before each with its Teams,
+  Zoom, Meet or Webex link (`/meetings join`), and the model can look with
+  the read-only `calendar_today`. Repeats, moved and cancelled meetings and
+  Windows zone names are understood. (`docs/calendar.md`, ADR 0012)
 - **Make your own pet**: `/make` or the tray's Character menu turns a picture
   of your pet into a pixel-art character with every animation (a breath, a
   blink, Zzz, a dance...). Pick its size, how much background to take away

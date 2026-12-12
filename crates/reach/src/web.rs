@@ -214,6 +214,57 @@ pub(crate) fn fetch_with(url: &Url, stop: crate::Stop, testing: bool) -> Result<
     })
 }
 
+/// A calendar's text from its link (`webcal://` is read as `https://`),
+/// refused if bigger than `max` bytes. A calendar's link is a secret, so no
+/// error names it, or where it was sent.
+pub fn calendar(link: &str, stop: crate::Stop, max: usize) -> Result<String, String> {
+    calendar_with(link, stop, max, false)
+}
+
+pub(crate) fn calendar_with(
+    link: &str,
+    stop: crate::Stop,
+    max: usize,
+    testing: bool,
+) -> Result<String, String> {
+    let link = link.trim();
+    let link = match link.get(..9) {
+        Some(w) if w.eq_ignore_ascii_case("webcal://") => format!("https://{}", &link[9..]),
+        _ => link.to_string(),
+    };
+    let url = check_with(&link, testing).map_err(|e| e.replace("opened", "used"))?;
+    let client = client(false, testing).map_err(|e| e.to_string())?;
+    let got = run(stop, async {
+        let mut r = client
+            .get(url)
+            .timeout(PAGE_TIME)
+            .send()
+            .await
+            .map_err(explain)?;
+        if !r.status().is_success() {
+            return Err(match r.status().is_redirection() {
+                true => other("The calendar's link sends me to another site."),
+                false => WebError::Status(r.status().as_u16()),
+            });
+        }
+        let mut body: Vec<u8> = Vec::new();
+        while let Some(b) = r.chunk().await.map_err(explain)? {
+            body.extend_from_slice(&b);
+            if body.len() > max {
+                return Err(other(format!(
+                    "The calendar is bigger than {} MB.",
+                    max / (1024 * 1024)
+                )));
+            }
+        }
+        Ok(String::from_utf8_lossy(&body).into_owned())
+    });
+    got.map_err(|e| match e {
+        WebError::Elsewhere(_) => "The calendar's link sends me to another site.".to_string(),
+        e => e.to_string(),
+    })
+}
+
 /// Save what is at `url` in `folder`, under its own name (a new one if that
 /// is taken). It may come from another site than `url`'s.
 pub fn download(url: &Url, folder: &Path, stop: crate::Stop) -> Result<Saved, WebError> {
@@ -533,6 +584,35 @@ mod tests {
             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}",
             body.len()
         )
+    }
+
+    #[test]
+    fn reads_a_calendar_without_naming_its_link() {
+        let at = serve(|p| match p {
+            "/secret-cal.ics" => answer(
+                "200 OK",
+                "Content-Type: text/calendar\r\n",
+                "BEGIN:VCALENDAR",
+            ),
+            "/big.ics" => answer("200 OK", "", &"x".repeat(3000)),
+            "/away.ics" => answer(
+                "302 Found",
+                "Location: https://other.invalid/secret2\r\n",
+                "",
+            ),
+            _ => answer("404 Not Found", "", ""),
+        });
+        let get = |p: &str, max| calendar_with(&format!("{at}{p}"), &|| false, max, true);
+        assert_eq!(get("/secret-cal.ics", 1000).unwrap(), "BEGIN:VCALENDAR");
+        assert!(get("/big.ics", 1000).unwrap_err().contains("bigger"));
+        for p in ["/away.ics", "/gone.ics"] {
+            let e = get(p, 1000).unwrap_err();
+            assert!(!e.contains("secret") && !e.contains("127.0.0.1"), "{e}");
+        }
+        // webcal:// is https://, and plain http isn't taken.
+        let e = calendar("webcal://localhost/x.ics", &|| false, 1000).unwrap_err();
+        assert!(e.contains("this computer"), "{e}");
+        assert!(calendar("http://example.invalid/x.ics", &|| false, 1000).is_err());
     }
 
     #[test]

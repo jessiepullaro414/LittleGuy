@@ -159,10 +159,20 @@ Guy keeps Markdown files of what's been happening, what needs you, and what
 it has learned. `/notes` shows what needs you and `/notes open` opens the
 folder. Edit anything in there: it only rewrites the parts that are marked.
 
+## Calendar
+
+See [calendar.md](calendar.md). In Settings, under Calendar, give your
+calendar's ICS link (from Outlook's "Publish a calendar" or Google's "Secret
+address in iCal format") or an .ics file, and tick "Show my meetings".
+`/meetings` lists today's, `/meetings join` opens the next one's Teams, Zoom
+or Meet link, `/agenda` starts with them, and a nudge comes 5 minutes before
+each. The link is kept in Credential Manager: anyone with it can read the
+calendar.
+
 ## Privacy, in one paragraph
 
 Everything stays on your PC except what you send to the model endpoint and
 tool servers you configure, and the addresses of the web pages and files you
-let it open. The notes folder, if you turn it on, is plain files. Secrets go to Windows Credential Manager, never to
+let it open, and the calendar link you give it. The notes folder, if you turn it on, is plain files. Secrets go to Windows Credential Manager, never to
 `config.toml`, the database, logs or backups. Logs redact keys and tokens. The
 threat model is in [threat-model.md](threat-model.md).

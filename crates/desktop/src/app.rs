@@ -96,6 +96,12 @@ const WM_WARDROBE: u32 = WM_APP + 10;
 const WM_NOTES: u32 = WM_APP + 11;
 /// The update thread is done.
 const WM_UPDATE: u32 = WM_APP + 12;
+/// The calendar has been read (posted from its thread).
+const WM_CALENDAR: u32 = WM_APP + 13;
+/// Read the calendar again.
+const TIMER_CALENDAR: usize = 10;
+/// A meeting is coming up.
+const TIMER_MEETING: usize = 11;
 /// `meta` of a saved slash command: shown in the transcript, never sent to the model.
 const COMMAND_META: &str = r#"{"kind":"command"}"#;
 /// How many saved messages the panel shows when a conversation is opened.
@@ -216,6 +222,16 @@ struct App {
     /// The update thread is at work.
     update_busy: bool,
     update_done: Arc<Mutex<Vec<crate::update::Done>>>,
+    /// The calendar as last read, while it's on.
+    calendar: Option<Arc<littleguy_calendar::Calendar>>,
+    calendar_busy: bool,
+    calendar_done: Arc<Mutex<Option<Result<littleguy_calendar::Calendar, String>>>>,
+    /// What last went wrong reading it, so that it is said once.
+    calendar_trouble: Option<String>,
+    /// Meetings already nudged about (`Meeting::key`).
+    calendar_told: std::collections::HashSet<String>,
+    /// Today's meetings as the notes last had them.
+    calendar_noted: Vec<String>,
     /// Follow-ups from the model's tool calls (filled on the agent's thread).
     tool_actions: Arc<Mutex<Vec<WorkAction>>>,
     tz: TimeZone,
@@ -563,6 +579,12 @@ pub fn run() -> Result<(), BoxError> {
         update_found: None,
         update_busy: false,
         update_done: Default::default(),
+        calendar: None,
+        calendar_busy: false,
+        calendar_done: Default::default(),
+        calendar_trouble: None,
+        calendar_told: Default::default(),
+        calendar_noted: Vec::new(),
         tool_actions: Arc::new(Mutex::new(Vec::new())),
         tz,
         transcript_stale: true,
@@ -617,6 +639,7 @@ pub fn run() -> Result<(), BoxError> {
     app.warm_mcp();
     app.sync_notes();
     app.look_for_update(false, false);
+    app.sync_calendar();
     app.check_fullscreen();
     unsafe {
         let _ = ShowWindow(sprite, SW_SHOWNOACTIVATE);
@@ -1412,6 +1435,14 @@ impl App {
                 }) as Arc<dyn ToolExecutor>),
                 None => local,
             };
+            let local = match &self.calendar {
+                Some(cal) => Some(Arc::new(crate::calendar::CalendarTools {
+                    base: local,
+                    calendar: cal.clone(),
+                    tz: self.tz.clone(),
+                }) as Arc<dyn ToolExecutor>),
+                None => local,
+            };
             self.chat_tools(local, conversation.as_deref())
         } else {
             None
@@ -1567,6 +1598,12 @@ impl App {
             }
         }
         let mut markdown = reply.markdown;
+        if text.trim().eq_ignore_ascii_case("/agenda") && !reply.is_error {
+            let meetings = self.meetings_section(0, "Meetings today");
+            if !meetings.is_empty() {
+                markdown = format!("{meetings}\n{markdown}");
+            }
+        }
         if let Some(line) = thanks {
             // The pack's own words come first, as the character speaking.
             markdown = format!(
@@ -1634,6 +1671,12 @@ impl App {
             "reach" => self.reach_command(rest),
             "notes" => crate::notes::parse(rest).and_then(|a| self.notes_command(a)),
             "update" | "updates" => crate::update::parse(rest).and_then(|a| self.update_command(a)),
+            "meetings" | "meeting" | "calendar" => {
+                return Some(match crate::calendar::parse(rest) {
+                    Ok(a) => self.meetings_command(text, a),
+                    Err(e) => self.helper_reply(text, Err(e)),
+                })
+            }
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
@@ -2374,6 +2417,246 @@ impl App {
         exit
     }
 
+    // ---- the calendar ------------------------------------------------------
+
+    /// Read the calendar now (and every 15 minutes) while it's on; forget it
+    /// when it's turned off.
+    fn sync_calendar(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.sprite), TIMER_CALENDAR);
+            let _ = KillTimer(Some(self.sprite), TIMER_MEETING);
+        }
+        if !self.cfg.calendar.on {
+            if self.calendar.take().is_some() {
+                tracing::info!("calendar off");
+                self.touch_notes();
+            }
+            self.calendar_trouble = None;
+            return;
+        }
+        self.read_calendar();
+    }
+
+    /// TIMER_CALENDAR: read it on a thread.
+    fn read_calendar(&mut self) {
+        if !self.cfg.calendar.on {
+            return;
+        }
+        unsafe {
+            SetTimer(
+                Some(self.sprite),
+                TIMER_CALENDAR,
+                crate::calendar::EVERY_MS,
+                None,
+            );
+        }
+        if self.calendar_busy {
+            return;
+        }
+        self.calendar_busy = true;
+        let (cfg, out) = (self.cfg.calendar.clone(), self.calendar_done.clone());
+        let run = move || {
+            let got = match crate::calendar::source(&cfg) {
+                Ok(Some(src)) => crate::calendar::load(src, &|| false),
+                Ok(None) => Err("There's no calendar to read: give its link or an .ics file in Settings, under Calendar.".into()),
+                Err(e) => Err(e),
+            };
+            *out.lock().unwrap_or_else(|e| e.into_inner()) = Some(got);
+            post_to_sprite(WM_CALENDAR);
+        };
+        let spawned = std::thread::Builder::new()
+            .name("littleguy-calendar".into())
+            .spawn(run);
+        if let Err(e) = spawned {
+            self.calendar_busy = false;
+            tracing::warn!(error = %e, "could not start the calendar thread");
+        }
+    }
+
+    /// WM_CALENDAR: keep what was read, or say once what went wrong.
+    fn on_calendar_done(&mut self) {
+        let got = self
+            .calendar_done
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let Some(got) = got else { return };
+        self.calendar_busy = false;
+        if !self.cfg.calendar.on {
+            return;
+        }
+        match got {
+            Ok(cal) => {
+                tracing::info!(events = cal.len(), "calendar read");
+                self.calendar_trouble = None;
+                self.calendar = Some(Arc::new(cal));
+                if self.meeting_lines() != self.calendar_noted {
+                    self.touch_notes();
+                }
+            }
+            // The reasons never hold the link.
+            Err(e) => {
+                tracing::warn!(error = %e, "calendar not read");
+                if self.calendar_trouble.as_deref() != Some(e.as_str()) {
+                    let ws = self.workspace.0.clone();
+                    self.job_note(&ws, &format!("**Calendar:** {e}"));
+                    self.calendar_trouble = Some(e);
+                }
+            }
+        }
+        self.arm_meetings();
+    }
+
+    /// Today's and tomorrow's meetings (one just after midnight counts).
+    fn coming_meetings(&self) -> Vec<littleguy_calendar::Meeting> {
+        let Some(cal) = &self.calendar else {
+            return Vec::new();
+        };
+        let now = Timestamp::now();
+        let mut list = crate::calendar::day(cal, now, &self.tz, 0);
+        list.extend(crate::calendar::day(cal, now, &self.tz, 1));
+        list
+    }
+
+    /// Today's meetings for the notes.
+    fn meeting_lines(&self) -> Vec<String> {
+        let Some(cal) = &self.calendar else {
+            return Vec::new();
+        };
+        crate::calendar::day(cal, Timestamp::now(), &self.tz, 0)
+            .iter()
+            .map(|m| crate::calendar::plain(m, &self.tz))
+            .collect()
+    }
+
+    /// The day's meetings under `title`; empty if there are none (or no
+    /// calendar).
+    fn meetings_section(&self, days: i64, title: &str) -> String {
+        let Some(cal) = &self.calendar else {
+            return String::new();
+        };
+        let now = Timestamp::now();
+        let list = crate::calendar::day(cal, now, &self.tz, days);
+        crate::calendar::section(title, &list, now, &self.tz)
+    }
+
+    /// One timer, for the next nudge.
+    fn arm_meetings(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.sprite), TIMER_MEETING);
+        }
+        let list = self.coming_meetings();
+        let (now, minutes) = (Timestamp::now(), self.cfg.calendar.nudge_minutes);
+        let ms = if !crate::calendar::due(&list, now, minutes, &self.calendar_told).is_empty() {
+            100
+        } else {
+            match crate::calendar::next_nudge(&list, now, minutes) {
+                Some(at) => (at.as_millisecond() - now.as_millisecond())
+                    .clamp(1000, i64::from(crate::calendar::EVERY_MS))
+                    as u32,
+                None => return,
+            }
+        };
+        unsafe {
+            SetTimer(Some(self.sprite), TIMER_MEETING, ms, None);
+        }
+    }
+
+    /// TIMER_MEETING: say which meetings are about to start. They were
+    /// asked for, so they show in quiet mode and a focus session too.
+    fn pump_meetings(&mut self) {
+        let list = self.coming_meetings();
+        let now = Timestamp::now();
+        let minutes = self.cfg.calendar.nudge_minutes;
+        let due: Vec<littleguy_calendar::Meeting> =
+            crate::calendar::due(&list, now, minutes, &self.calendar_told)
+                .into_iter()
+                .cloned()
+                .collect();
+        if !due.is_empty() {
+            // Only this day's and the next's are kept.
+            let keep: BTreeSet<String> = list.iter().map(|m| m.key()).collect();
+            self.calendar_told.retain(|k| keep.contains(k));
+            let ws = self.workspace.0.clone();
+            for m in &due {
+                self.calendar_told.insert(m.key());
+                self.job_note(&ws, &crate::calendar::nudge(m, now, &self.tz));
+            }
+            tracing::info!(count = due.len(), "meeting nudge");
+            let titles: Vec<&str> = due.iter().map(|m| m.title.as_str()).collect();
+            self.tray.notify("Meeting soon", &titles.join("\n"));
+            self.feed(Input::Notify);
+        }
+        self.arm_meetings();
+    }
+
+    /// `/meetings ...`.
+    fn meetings_command(&mut self, typed: &str, ask: crate::calendar::Ask) -> Submitted {
+        use crate::calendar::Ask;
+        let off = "The calendar is off. Turn it on in Settings, under Calendar, with your calendar's link or an .ics file.";
+        let said: Result<String, String> = match ask {
+            Ask::On | Ask::Off => {
+                let on = ask == Ask::On;
+                let set = !on || self.cfg.calendar.file.is_some() || crate::calendar::has_link();
+                if !set {
+                    Err("Give your calendar's link or an .ics file in Settings, under Calendar, first.".into())
+                } else {
+                    self.edit_config(|c| c.calendar.on = on).map(|()| {
+                        self.sync_calendar();
+                        match on {
+                            true => "The calendar is on: I'll read it now and every 15 minutes, and tell you before a meeting.".into(),
+                            false => "The calendar is off. I won't read it.".into(),
+                        }
+                    })
+                }
+            }
+            _ if !self.cfg.calendar.on => Err(off.into()),
+            Ask::Update => {
+                self.read_calendar();
+                Ok("Reading the calendar again.".into())
+            }
+            _ if self.calendar.is_none() => Err(match &self.calendar_trouble {
+                Some(e) => e.clone(),
+                None => "I haven't read the calendar yet. Give me a moment.".into(),
+            }),
+            Ask::Join => {
+                let today = self
+                    .calendar
+                    .as_ref()
+                    .map(|c| crate::calendar::day(c, Timestamp::now(), &self.tz, 0))
+                    .unwrap_or_default();
+                match crate::calendar::to_join(&today, Timestamp::now()) {
+                    Some(m) => {
+                        let link = m.join.clone().unwrap_or_default();
+                        open_meeting(&link);
+                        Ok(format!(
+                            "Opening the {} link for **{}**.",
+                            littleguy_calendar::join::service(&link),
+                            littleguy_work::fmt::md(&m.title)
+                        ))
+                    }
+                    None => Err("There's no meeting with a link on now or later today.".into()),
+                }
+            }
+            Ask::Today | Ask::Tomorrow => {
+                let (days, title) = match ask {
+                    Ask::Tomorrow => (1, "Tomorrow"),
+                    _ => (0, "Today"),
+                };
+                let s = self.meetings_section(days, title);
+                Ok(match s.is_empty() {
+                    true => format!("No meetings {}.", title.to_lowercase()),
+                    false if days == 0 => {
+                        format!("{s}\n`/meetings join` opens the next one's link.")
+                    }
+                    false => s,
+                })
+            }
+        };
+        tracing::info!(error = said.is_err(), "meetings command ran");
+        self.helper_reply(typed, said)
+    }
+
     /// `/update`
     fn update_command(&mut self, ask: crate::update::Ask) -> Result<String, String> {
         use crate::update::Ask;
@@ -2501,6 +2784,9 @@ impl App {
             }
         }
         let (cfg, tz) = (self.cfg.notes.clone(), self.tz.clone());
+        let here = self.workspace.0.clone();
+        let meetings = self.meeting_lines();
+        self.calendar_noted = meetings.clone();
         self.notes_thread(move |store| {
             let store = match store {
                 Ok(s) => s,
@@ -2512,7 +2798,8 @@ impl App {
                     .filter(|(w, _)| w == ws)
                     .map(|(_, e)| e.clone())
                     .collect();
-                crate::notes::refresh(store, &cfg, ws, &these, Timestamp::now(), &tz)
+                let m: &[String] = if *ws == here { &meetings } else { &[] };
+                crate::notes::refresh(store, &cfg, ws, &these, m, Timestamp::now(), &tz)
             });
             NotesDone::Refreshed(events, done)
         });
@@ -4672,6 +4959,18 @@ impl App {
                     here: false,
                     exe: crate::mail::exe(),
                 },
+                calendar: crate::ui::form::CalendarForm {
+                    on: base.calendar.on,
+                    link: match crate::calendar::has_link() {
+                        true => crate::ui::form::KeyState::Stored,
+                        false => crate::ui::form::KeyState::Missing,
+                    },
+                    file: base
+                        .calendar
+                        .file
+                        .as_ref()
+                        .map_or(String::new(), |p| p.display().to_string()),
+                },
                 workspace: self.workspace.clone(),
             },
             mcp_signed_in,
@@ -4713,6 +5012,7 @@ impl App {
         }
         self.update_mcp(&removed);
         self.sync_notes();
+        self.sync_calendar();
         if cfg.app.launch_at_login != crate::startup::is_enabled() {
             match crate::startup::set(cfg.app.launch_at_login) {
                 Ok(()) => tracing::info!(on = cfg.app.launch_at_login, "launch at login changed"),
@@ -4943,6 +5243,29 @@ pub fn edit_instructions() {
                 );
             }
         }
+    }
+}
+
+/// Open a meeting's link in the browser (or the meeting's own app). Only
+/// links to the services `littleguy_calendar::join` knows.
+fn open_meeting(link: &str) {
+    if !littleguy_calendar::join::is_meeting(link) {
+        tracing::warn!("not a meeting link; not opened");
+        return;
+    }
+    let u = wide(link);
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(u.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if (r.0 as isize) <= 32 {
+        tracing::warn!(code = r.0 as isize, "could not open a meeting link");
     }
 }
 
@@ -5382,6 +5705,20 @@ unsafe extern "system" fn sprite_proc(
                 timer_tick(hwnd, TIMER_RECAP, App::on_recap_timer);
                 After::Nothing
             }
+            WM_CALENDAR => {
+                if !jobs_tick(App::on_calendar_done) {
+                    look_later(hwnd);
+                }
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_CALENDAR => {
+                timer_tick(hwnd, TIMER_CALENDAR, App::read_calendar);
+                After::Nothing
+            }
+            WM_TIMER if wparam.0 == TIMER_MEETING => {
+                timer_tick(hwnd, TIMER_MEETING, App::pump_meetings);
+                After::Nothing
+            }
             WM_TIMER if wparam.0 == TIMER_REMIND => {
                 timer_tick(hwnd, TIMER_REMIND, App::pump_reminders);
                 After::Nothing
@@ -5411,6 +5748,7 @@ unsafe extern "system" fn sprite_proc(
                     WM_MCP,
                     WM_NOTES,
                     WM_UPDATE,
+                    WM_CALENDAR,
                 ] {
                     post_to_sprite(m);
                 }

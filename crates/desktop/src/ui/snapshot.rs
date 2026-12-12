@@ -482,6 +482,11 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
             here: true,
             exe: Some("C:\\Apps\\Little Guy\\little-guy-mail.exe".into()),
         },
+        calendar: super::form::CalendarForm {
+            on: true,
+            link: super::form::KeyState::Stored,
+            file: String::new(),
+        },
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

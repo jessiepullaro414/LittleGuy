@@ -31,6 +31,39 @@ pub struct AppConfig {
     pub notes: NotesSection,
     #[serde(default, skip_serializing_if = "UpdateSection::is_default")]
     pub update: UpdateSection,
+    #[serde(default, skip_serializing_if = "CalendarSection::is_default")]
+    pub calendar: CalendarSection,
+}
+
+/// Meetings from a calendar (docs/calendar.md). A calendar's link is a
+/// secret: it lives in Credential Manager under [`CALENDAR_CREDENTIAL`],
+/// never here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct CalendarSection {
+    /// Look at the calendar (every 15 minutes) and nudge before meetings.
+    pub on: bool,
+    /// An .ics file to read, when there is no link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<std::path::PathBuf>,
+    /// Minutes before a meeting to say so (0: don't).
+    pub nudge_minutes: u32,
+}
+
+impl Default for CalendarSection {
+    fn default() -> Self {
+        Self {
+            on: false,
+            file: None,
+            nudge_minutes: 5,
+        }
+    }
+}
+
+impl CalendarSection {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Updates from the project's GitHub Releases (docs/updates.md).
@@ -463,6 +496,15 @@ impl AppConfig {
                 self.app.character
             ));
         }
+        if self.calendar.nudge_minutes > 120 {
+            return bad("calendar.nudge_minutes must be 0 to 120".into());
+        }
+        if let Some(f) = &self.calendar.file {
+            let f = f.to_string_lossy().to_ascii_lowercase();
+            if f.contains("://") || f.starts_with("webcal:") {
+                return bad("calendar.file is for a file on this computer; a calendar's link is a secret, so it goes in Settings (which keeps it in Windows Credential Manager)".into());
+            }
+        }
         if self.app.scale > 16 {
             return bad("app.scale must be 0 (auto) to 16".into());
         }
@@ -687,6 +729,9 @@ pub fn model_credential_ref(id: &str) -> String {
 
 /// The Credential Manager name the settings window uses for an MCP server's
 /// token: `LittleGuy/mcp/<id>`.
+/// Where a calendar's link is kept.
+pub const CALENDAR_CREDENTIAL: &str = "LittleGuy/calendar";
+
 pub fn mcp_credential_ref(id: &str) -> String {
     format!("{CREDENTIAL_PREFIX}mcp/{id}")
 }
@@ -973,6 +1018,25 @@ mod tests {
         assert!(!c.update.check);
         assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
         assert!(AppConfig::parse("[update]\nskip = '1'").is_err());
+    }
+
+    #[test]
+    fn the_calendar_is_off_and_its_link_never_goes_here() {
+        let c = AppConfig::parse("").unwrap();
+        assert!(!c.calendar.on);
+        assert_eq!(c.calendar.nudge_minutes, 5);
+        assert!(!toml::to_string(&c).unwrap().contains("calendar"));
+        let c = AppConfig::parse("[calendar]\non = true\nfile = 'C:/cal/work.ics'").unwrap();
+        assert!(c.calendar.on);
+        assert_eq!(AppConfig::parse(&toml::to_string(&c).unwrap()).unwrap(), c);
+        for bad in [
+            "[calendar]\nfile = 'https://example.com/cal.ics'",
+            "[calendar]\nfile = 'webcal://example.com/cal.ics'",
+            "[calendar]\nlink = 'https://example.com/cal.ics'",
+            "[calendar]\nnudge_minutes = 500",
+        ] {
+            assert!(AppConfig::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
