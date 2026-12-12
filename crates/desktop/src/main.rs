@@ -11,6 +11,7 @@ mod fun;
 mod geometry;
 mod hotkey;
 mod local_tools;
+mod mail;
 mod mcp_glue;
 mod monitor;
 mod notes;

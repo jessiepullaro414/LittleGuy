@@ -6,7 +6,7 @@ Push-Location $root
 try {
     $cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
     if (-not $cargo) { $cargo = Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe' }
-    & $cargo build --release -p little-guy
+    & $cargo build --release -p little-guy -p littleguy-mail
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     $iscc = @(

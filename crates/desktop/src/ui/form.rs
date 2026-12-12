@@ -146,6 +146,15 @@ pub struct NotesForm {
     pub own: std::path::PathBuf,
 }
 
+/// "Read my Outlook mail" (see `crate::mail`).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MailForm {
+    /// On in the open workspace.
+    pub here: bool,
+    /// `little-guy-mail.exe` beside Little Guy, if it is there.
+    pub exe: Option<std::path::PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct CompanionForm {
     /// Loaded character packs as (id, display name).
@@ -170,6 +179,7 @@ pub struct CompanionForm {
     pub workspace: (String, String),
     pub cheats: CheatsForm,
     pub notes: NotesForm,
+    pub mail: MailForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -256,8 +266,9 @@ impl Form {
     pub fn from_config(
         cfg: &AppConfig,
         exists: &dyn Fn(&str) -> bool,
-        companion: CompanionForm,
+        mut companion: CompanionForm,
     ) -> Form {
+        companion.mail.here = crate::mail::on_in(&cfg.mcp_servers, &companion.workspace.0);
         let models: Vec<ModelForm> = cfg
             .models
             .iter()
@@ -289,6 +300,8 @@ impl Form {
         let servers = cfg
             .mcp_servers
             .iter()
+            // Mail has its own switch.
+            .filter(|s| s.id != crate::mail::ID)
             .map(|s| match s.transport {
                 McpTransport::Stdio => ServerForm {
                     id: s.id.clone(),
@@ -542,6 +555,18 @@ impl Form {
                 }
             })
             .collect();
+        let mail = &self.companion.mail;
+        crate::mail::set(
+            &mut cfg.mcp_servers,
+            base.mcp_servers.iter().find(|s| s.id == crate::mail::ID),
+            &self.companion.workspace.0,
+            mail.here,
+            mail.exe.as_deref(),
+        )
+        .map_err(|message| FormError {
+            message,
+            field: None,
+        })?;
         match cfg.validate() {
             Ok(()) => Ok(cfg),
             Err(e) => {
@@ -753,6 +778,7 @@ mod tests {
                 own: "C:\\lg-own".into(),
                 ..NotesForm::default()
             },
+            mail: MailForm::default(),
         }
     }
 
@@ -762,6 +788,30 @@ mod tests {
 
     fn none(_: &str) -> bool {
         false
+    }
+
+    #[test]
+    fn outlook_mail_per_workspace() {
+        let cfg = base();
+        let servers = cfg.mcp_servers.len();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        assert!(!f.companion.mail.here);
+        f.companion.mail.here = true;
+        let e = f.to_config(&cfg).unwrap_err();
+        assert!(e.message.contains("little-guy-mail.exe"), "{}", e.message);
+        f.companion.mail.exe = Some("C:\\Apps\\little-guy-mail.exe".into());
+        let on = f.to_config(&cfg).unwrap();
+        assert_eq!(on.mcp_servers.len(), servers + 1);
+        assert!(crate::mail::on_in(&on.mcp_servers, "ws-1"));
+        // Its own switch, not a card among the tool servers.
+        let again = Form::from_config(&on, &none, companion());
+        assert!(again.companion.mail.here);
+        assert_eq!(again.servers.len(), servers);
+        let mut off = again.clone();
+        off.companion.mail.here = false;
+        let gone = off.to_config(&on).unwrap().mcp_servers;
+        assert_eq!(gone.len(), servers);
+        assert!(gone.iter().all(|s| s.id != crate::mail::ID));
     }
 
     #[test]

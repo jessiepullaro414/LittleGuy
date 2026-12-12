@@ -1645,6 +1645,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "littleguy-mail"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "littleguy-mcp"
 version = "0.1.0"
 dependencies = [

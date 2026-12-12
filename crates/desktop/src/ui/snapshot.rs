@@ -477,6 +477,10 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
             recap: true,
             own: "C:\\lg-own".into(),
         },
+        mail: super::form::MailForm {
+            here: true,
+            exe: Some("C:\\Apps\\Little Guy\\little-guy-mail.exe".into()),
+        },
     };
     // The model's key is stored, the Jira token is not.
     let form = Form::from_config(&cfg, &|name| name.contains("work"), companion);

@@ -132,6 +132,7 @@ pub enum Ctl {
     M(usize, MCtl),
     S(usize, SCtl),
     AddServer,
+    MailHere,
     EditInstructions,
     NotesOn,
     NotesFolder,
@@ -655,6 +656,23 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     );
     l.row();
 
+    // ---- Outlook mail
+    l.section(
+        "Outlook mail",
+        Some(match &f.companion.mail.exe {
+            Some(_) => "Lets the model read your mail in classic Outlook on this computer: list, search and read, never send, move or delete. What it reads goes to your model, so with a cloud model your mail leaves this computer.",
+            None => "Lets the model read your mail in classic Outlook on this computer. little-guy-mail.exe isn't next to Little Guy, so this can't be turned on here; reinstalling Little Guy puts it back.",
+        }),
+    )?;
+    l.check(
+        Ctl::MailHere,
+        FIELD_X,
+        CHECK_H,
+        &format!("Read my Outlook mail in {}", f.companion.workspace.1),
+        f.companion.mail.exe.is_some() || f.companion.mail.here,
+    )?;
+    l.y += CHECK_H + 8.0;
+
     // ---- Instructions
     l.section(
         "Instructions",
@@ -1177,6 +1195,7 @@ fn checked(f: &Form, ctl: Ctl) -> bool {
         Ctl::Login => c.launch_at_login,
         Ctl::Updates => c.check_updates,
         Ctl::NotesOn => c.notes.on,
+        Ctl::MailHere => c.mail.here,
         Ctl::NotesRecap => c.notes.recap,
         Ctl::CheatOn(i) => c
             .cheats
@@ -1645,6 +1664,7 @@ struct Fixed {
     add_profile: HWND,
     remove_profile: HWND,
     add_server: HWND,
+    mail_here: HWND,
     instructions: HWND,
     notes_on: HWND,
     notes_folder: HWND,
@@ -2167,6 +2187,7 @@ impl Settings {
             add_profile: self.button(self.body, "Add", 0, true)?,
             remove_profile: self.button(self.body, "Remove", 0, true)?,
             add_server: self.button(self.body, "Add server", 0, true)?,
+            mail_here: self.check(c.mail.here, true, false)?,
             instructions: self.button(self.body, "Edit instructions...", 0, true)?,
             notes_on: self.check(c.notes.on, true, false)?,
             notes_folder: self.edit(&c.notes.folder, false, None, false)?,
@@ -2448,6 +2469,7 @@ impl Settings {
             Ctl::AddProfile => f.add_profile,
             Ctl::RemoveProfile => f.remove_profile,
             Ctl::AddServer => f.add_server,
+            Ctl::MailHere => f.mail_here,
             Ctl::EditInstructions => f.instructions,
             Ctl::NotesOn => f.notes_on,
             Ctl::NotesFolder => f.notes_folder,
@@ -2481,6 +2503,7 @@ impl Settings {
             (Ctl::AddServer, f.add_server),
             (Ctl::EditInstructions, f.instructions),
             (Ctl::NotesOn, f.notes_on),
+            (Ctl::MailHere, f.mail_here),
             (Ctl::NotesFolder, f.notes_folder),
             (Ctl::NotesBrowse, f.notes_browse),
             (Ctl::NotesRecap, f.notes_recap),
@@ -2683,6 +2706,7 @@ impl Settings {
                 self.fixed.add_profile,
                 self.fixed.remove_profile,
                 self.fixed.add_server,
+                self.fixed.mail_here,
                 self.fixed.notes_on,
                 self.fixed.notes_folder,
                 self.fixed.notes_browse,
@@ -3166,6 +3190,7 @@ impl Settings {
         comp.launch_at_login = checked(f.login);
         comp.check_updates = checked(f.updates);
         comp.notes.on = checked(f.notes_on);
+        comp.mail.here = checked(f.mail_here);
         comp.notes.folder = super::window_text(f.notes_folder);
         comp.notes.recap = checked(f.notes_recap);
     }

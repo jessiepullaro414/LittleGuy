@@ -4642,6 +4642,10 @@ impl App {
                     recap: base.notes.recap,
                     own: self.paths.root.clone(),
                 },
+                mail: crate::ui::form::MailForm {
+                    here: false,
+                    exe: crate::mail::exe(),
+                },
                 workspace: self.workspace.clone(),
             },
             mcp_signed_in,

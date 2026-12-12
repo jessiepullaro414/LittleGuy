@@ -48,6 +48,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#Root}\target\release\little-guy.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\target\release\little-guy-mail.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\packs\*"; DestDir: "{app}\packs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 Source: "{#Root}\README.md"; DestDir: "{app}"
