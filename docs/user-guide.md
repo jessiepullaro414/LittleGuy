@@ -26,6 +26,11 @@ The exe is not code-signed, so Windows SmartScreen may warn the first time it
 runs. Signing needs a certificate (the plan makes it an organisational
 choice); Inno Setup's `SignTool` directive is where it would go.
 
+On a work computer, endpoint protection (CrowdStrike, Defender for Endpoint
+and the like) may block it. Don't try to get around that: send your IT team
+[for-it.md](for-it.md), which lists what Little Guy installs, runs and
+connects to.
+
 ## Uninstall
 
 Use **Settings > Apps > Installed apps > Little Guy > Uninstall** (or the
