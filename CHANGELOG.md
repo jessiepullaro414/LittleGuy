@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 - 2026-12-14
 
 - **Always allow, for changes too**: an approval card now offers **Always
   allow** for any tool that doesn't look like it deletes, not only for reads.
