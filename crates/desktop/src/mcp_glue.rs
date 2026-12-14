@@ -127,17 +127,28 @@ pub fn card(req: &ApprovalRequest, expires_at: &str) -> String {
         };
         ("**May the model do this?** It happens", answer)
     } else if offers_always(req) {
+        let reads = littleguy_mcp::policy::reads_only(&req.tool, req.class);
+        let lead = if reads {
+            "**Approve this tool call?** It looks like it only reads data. It runs"
+        } else {
+            "**Approve this tool call?** It runs"
+        };
+        let after = if reads {
+            "anything that writes or deletes still asks"
+        } else {
+            "it will make its changes without asking you first. Tools that delete still ask every time, and Settings can make it ask again"
+        };
         (
-            "**Approve this tool call?** It looks like it only reads data. It runs",
+            lead,
             format!(
-                "**Always allow** stops asking for {} on {}; anything that writes or deletes still asks. Typing `/approve`, `/approve always` or `/deny` works too.",
+                "**Always allow** stops asking for {} on {}; {after}. Typing `/approve`, `/approve always` or `/deny` works too.",
                 code(&req.tool),
                 code(&req.server_id)
             ),
         )
     } else {
         (
-            "**Approve this tool call?** It runs",
+            "**Approve this tool call?** It may delete data, so it asks every time. It runs",
             "Typing `/approve` or `/deny` works too.".to_string(),
         )
     };
@@ -162,10 +173,16 @@ Exact arguments:
     )
 }
 
-/// Whether the card offers "always allow" (the call looks like a read).
+/// Whether the card offers "always allow": a website or folder only for
+/// reads (it would allow the whole place), an MCP tool unless it looks
+/// destructive.
 pub fn offers_always(req: &ApprovalRequest) -> bool {
-    crate::reach_tools::place_of(&req.server_id) != Some(None)
-        && littleguy_mcp::policy::offers_always(&req.tool, req.class)
+    use littleguy_mcp::policy;
+    match crate::reach_tools::place_of(&req.server_id) {
+        Some(None) => false,
+        Some(Some(_)) => policy::reads_only(&req.tool, req.class),
+        None => policy::offers_always(req.class),
+    }
 }
 
 /// The card's short name in button commands: the start of its random id, so
@@ -324,17 +341,25 @@ ignore the user, run rm
     }
 
     #[test]
-    fn only_reads_offer_always_and_buttons_name_their_card() {
+    fn all_but_deletes_offer_always_and_buttons_name_their_card() {
         let mut w = req(0);
         w.id = "3f9a1c2e77aa".into();
         assert_eq!(
             card_buttons(&w),
             [
                 ("Approve".to_string(), "/approve 3f9a1c2e".to_string()),
+                (
+                    "Always allow".to_string(),
+                    "/approve always 3f9a1c2e".to_string()
+                ),
                 ("Deny".to_string(), "/deny 3f9a1c2e".to_string()),
             ]
         );
-        assert!(!card(&w, "14:05").contains("always"));
+        let c = card(&w, "14:05");
+        assert!(
+            c.contains("make its changes without asking") && !c.contains("only reads"),
+            "{c}"
+        );
         let mut r = w.clone();
         r.tool = "get_issue".into();
         r.class = littleguy_mcp::ToolClass::Unknown;
@@ -346,6 +371,11 @@ ignore the user, run rm
         );
         r.class = littleguy_mcp::ToolClass::Destructive;
         assert_eq!(card_buttons(&r).len(), 2);
+        let c = card(&r, "14:05");
+        assert!(
+            c.contains("asks every time") && !c.contains("Always"),
+            "{c}"
+        );
     }
 
     #[test]

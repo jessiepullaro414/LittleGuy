@@ -33,6 +33,44 @@ pub struct AppConfig {
     pub update: UpdateSection,
     #[serde(default, skip_serializing_if = "CalendarSection::is_default")]
     pub calendar: CalendarSection,
+    #[serde(default, skip_serializing_if = "LimitsSection::is_default")]
+    pub limits: LimitsSection,
+}
+
+/// Limits on the model's tools (set in Settings, under MCP servers).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LimitsSection {
+    /// Most tool calls the model may make for one reply.
+    pub tool_steps: u32,
+    /// Minutes you have to answer an approval card.
+    pub answer_minutes: u32,
+    /// How much of one MCP tool's result the model gets, in KB.
+    pub result_kb: u32,
+    /// How long one MCP tool call may run, in seconds.
+    pub call_seconds: u32,
+}
+
+impl Default for LimitsSection {
+    fn default() -> Self {
+        Self {
+            tool_steps: 6,
+            answer_minutes: 5,
+            result_kb: 7,
+            call_seconds: 120,
+        }
+    }
+}
+
+impl LimitsSection {
+    pub const TOOL_STEPS: std::ops::RangeInclusive<u32> = 1..=50;
+    pub const ANSWER_MINUTES: std::ops::RangeInclusive<u32> = 1..=60;
+    pub const RESULT_KB: std::ops::RangeInclusive<u32> = 1..=256;
+    pub const CALL_SECONDS: std::ops::RangeInclusive<u32> = 5..=3600;
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Meetings from a calendar (docs/calendar.md). A calendar's link is a
@@ -495,6 +533,25 @@ impl AppConfig {
                 "app.character {:?} is not a valid pack id",
                 self.app.character
             ));
+        }
+        let l = &self.limits;
+        for (name, v, r) in [
+            ("tool_steps", l.tool_steps, LimitsSection::TOOL_STEPS),
+            (
+                "answer_minutes",
+                l.answer_minutes,
+                LimitsSection::ANSWER_MINUTES,
+            ),
+            ("result_kb", l.result_kb, LimitsSection::RESULT_KB),
+            ("call_seconds", l.call_seconds, LimitsSection::CALL_SECONDS),
+        ] {
+            if !r.contains(&v) {
+                return bad(format!(
+                    "limits.{name} must be {} to {}",
+                    r.start(),
+                    r.end()
+                ));
+            }
         }
         if self.calendar.nudge_minutes > 120 {
             return bad("calendar.nudge_minutes must be 0 to 120".into());
@@ -979,6 +1036,28 @@ mod tests {
             .scripts
             .approved_dirs
             .is_empty());
+    }
+
+    #[test]
+    fn limits_default_stay_out_of_the_file_and_are_checked() {
+        let c = AppConfig::parse("").unwrap();
+        assert_eq!(c.limits, LimitsSection::default());
+        assert!(!toml::to_string(&c).unwrap().contains("limits"));
+        let c = AppConfig::parse("[limits]\ntool_steps = 20\ncall_seconds = 600\n").unwrap();
+        assert_eq!((c.limits.tool_steps, c.limits.call_seconds), (20, 600));
+        assert_eq!(c.limits.answer_minutes, 5);
+        assert!(toml::to_string(&c).unwrap().contains("[limits]"));
+        for bad in [
+            "tool_steps = 0",
+            "answer_minutes = 61",
+            "result_kb = 0",
+            "call_seconds = 1",
+        ] {
+            assert!(
+                AppConfig::parse(&format!("[limits]\n{bad}\n")).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

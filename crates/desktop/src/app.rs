@@ -1512,7 +1512,14 @@ impl App {
         let estimate = request
             .estimated_prompt_tokens
             .saturating_add(if tools.is_some() { tools_tokens } else { 0 });
-        let mut job = ChatJob::new(profile, key, request);
+        let limits = &self.cfg.limits;
+        let mut job = ChatJob::new(profile, key, request)
+            .with_max_tool_steps(limits.tool_steps)
+            // The MCP cap applies first; this one also covers Little Guy's own tools.
+            .with_max_tool_result_bytes(
+                littleguy_agent::DEFAULT_MAX_TOOL_RESULT_BYTES
+                    .max(limits.result_kb as usize * 1024 + 1024),
+            );
         if let Some(t) = tools {
             job = job.with_tools(t);
         }
@@ -3479,7 +3486,10 @@ impl App {
         let hub = littleguy_mcp::McpHub::new(
             rt,
             self.cfg.mcp_servers.clone(),
-            littleguy_mcp::HubOptions::default(),
+            littleguy_mcp::HubOptions {
+                call_timeout: call_timeout(&self.cfg.limits),
+                ..Default::default()
+            },
         );
         hub.set_on_change(|| post_to_sprite(WM_MCP));
         tracing::info!(servers = self.cfg.mcp_servers.len(), "MCP hub started");
@@ -3499,12 +3509,14 @@ impl App {
     /// Settings were saved: new server list, and removed servers' sign-ins
     /// deleted.
     fn update_mcp(&mut self, removed: &[String]) {
+        // A hub not started yet gets the limits when it starts.
         if self.mcp.is_none() && removed.is_empty() {
             self.warm_mcp();
             return;
         }
         let hub = self.mcp_hub();
         hub.update_servers(self.cfg.mcp_servers.clone());
+        hub.set_call_timeout(call_timeout(&self.cfg.limits));
         for id in removed {
             match hub.forget_server(id) {
                 Ok(true) => tracing::info!(server = %id, "removed server's sign-in deleted"),
@@ -3555,18 +3567,24 @@ impl App {
                     asks.lock().unwrap_or_else(|e| e.into_inner()).push(r);
                     post_to_sprite(WM_WATCH);
                 }),
+                answer_ms: answer_ms(&self.cfg.limits),
             }));
         }
         if self.mcp_here() {
             let hub = self.mcp_hub();
-            tools = Some(Arc::new(littleguy_mcp::McpExecutor::new(
-                hub,
-                tools,
-                gate,
-                audit,
-                &self.workspace.0,
-                conversation,
-            )));
+            let limits = &self.cfg.limits;
+            tools = Some(Arc::new(
+                littleguy_mcp::McpExecutor::new(
+                    hub,
+                    tools,
+                    gate,
+                    audit,
+                    &self.workspace.0,
+                    conversation,
+                )
+                .with_approval_ttl_ms(answer_ms(limits))
+                .with_max_result_bytes(limits.result_kb as usize * 1024),
+            ));
         }
         tools
     }
@@ -3623,7 +3641,7 @@ impl App {
         let tool = crate::mcp_glue::code(&req.tool);
         if answer.always && !crate::mcp_glue::offers_always(&req) {
             // Leave the card waiting: the user can still approve it once.
-            return format!("{tool} can change things, so it can't be always allowed. Type `/approve` to run it once, or `/deny`.");
+            return format!("{tool} may delete things, so it can't be always allowed. Type `/approve` to run it once, or `/deny`.");
         }
         let Some(p) = slot.take() else {
             return "Nothing is waiting for your approval.".into();
@@ -3668,7 +3686,7 @@ impl App {
         }
         let server = crate::mcp_glue::code(&req.server_id);
         match self.always_allow(&req.server_id, &req.tool) {
-            Ok(()) => format!("Approved: running {tool}, and from now on it runs on {server} without asking. To undo it, remove it from `always_allow` for {server} in config.toml."),
+            Ok(()) => format!("Approved: running {tool}, and from now on it runs on {server} without asking. To undo it, press **Ask again** under {server} in Settings."),
             Err(e) => format!("Approved: running {tool} once. I couldn't save \"always allow\", so it will ask again next time: {}", littleguy_work::fmt::md(&e)),
         }
     }
@@ -5221,6 +5239,7 @@ impl App {
                 hide_in_fullscreen: base.app.hide_in_fullscreen,
                 launch_at_login: crate::startup::is_enabled(),
                 check_updates: base.update.check,
+                limits: base.limits.clone(),
                 cheats: self.cheats_form(String::new()),
                 notes: crate::ui::form::NotesForm {
                     on: base.notes.on,
@@ -5570,6 +5589,16 @@ pub fn open_folder(dir: &Path) {
 
 /// Read the profile's API key from Credential Manager (none for a local model).
 /// At or past three quarters of the model's context.
+/// How long an approval card waits, from the limits.
+fn answer_ms(l: &littleguy_core::config::LimitsSection) -> i64 {
+    i64::from(l.answer_minutes) * 60_000
+}
+
+/// How long one MCP tool call may run, from the limits.
+fn call_timeout(l: &littleguy_core::config::LimitsSection) -> std::time::Duration {
+    std::time::Duration::from_secs(u64::from(l.call_seconds))
+}
+
 fn nearly_full(used: u32, limit: u32) -> bool {
     limit > 0 && u64::from(used) * 4 >= u64::from(limit) * 3
 }

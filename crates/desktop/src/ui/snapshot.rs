@@ -418,7 +418,7 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         credential_ref: None,
         workspaces: Vec::new(),
         allow_reads: false,
-        always_allow: Vec::new(),
+        always_allow: vec!["create_issue".into(), "add_comment".into()],
         deny_tools: Vec::new(),
         oauth_client_id: None,
         token_env: None,
@@ -463,6 +463,7 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         hide_in_fullscreen: true,
         launch_at_login: false,
         check_updates: true,
+        limits: Default::default(),
         workspace: ("general".into(), "General".into()),
         cheats: super::form::CheatsForm {
             found: littleguy_rewards::CHEATS

@@ -58,6 +58,10 @@ pub struct ServerForm {
     pub here: bool,
     /// Read-only tools run without an approval card.
     pub allow_reads: bool,
+    /// Tools that run without asking (`always_allow`), as loaded.
+    pub always: Vec<String>,
+    /// "Ask again": those tools go back to asking on Save.
+    pub ask_again: bool,
     /// Loaded from config.toml (so it can sign in), and signed in now.
     pub saved: bool,
     pub signed_in: bool,
@@ -208,6 +212,8 @@ pub struct CompanionForm {
     pub launch_at_login: bool,
     /// Look for a new version once a day.
     pub check_updates: bool,
+    /// Limits on the model's tools.
+    pub limits: littleguy_core::config::LimitsSection,
     /// The open workspace: (id, name).
     pub workspace: (String, String),
     pub cheats: CheatsForm,
@@ -362,6 +368,8 @@ impl Form {
                     workspaces: s.workspaces.clone(),
                     here: s.workspaces.contains(&companion.workspace.0),
                     allow_reads: s.allow_reads,
+                    always: s.always_allow.clone(),
+                    ask_again: false,
                     saved: true,
                     signed_in: false,
                 },
@@ -382,6 +390,8 @@ impl Form {
                         workspaces: s.workspaces.clone(),
                         here: s.workspaces.contains(&companion.workspace.0),
                         allow_reads: s.allow_reads,
+                        always: s.always_allow.clone(),
+                        ask_again: false,
                         saved: true,
                         signed_in: false,
                     }
@@ -461,6 +471,8 @@ impl Form {
             here: true,
             // Reads run without asking unless the user turns it off.
             allow_reads: true,
+            always: Vec::new(),
+            ask_again: false,
             saved: false,
             signed_in: false,
         });
@@ -489,6 +501,7 @@ impl Form {
         cfg.app.hide_in_fullscreen = self.companion.hide_in_fullscreen;
         cfg.app.launch_at_login = self.companion.launch_at_login;
         cfg.update.check = self.companion.check_updates;
+        cfg.limits = self.companion.limits.clone();
         cfg.app.hotkey = match littleguy_core::hotkey::Hotkey::parse(&self.companion.hotkey) {
             Ok(Some(h)) => h.to_string(),
             Ok(None) => "off".into(),
@@ -588,7 +601,19 @@ impl Form {
             .servers
             .iter()
             .map(|s| match &s.fixed {
-                Some(f) => f.clone(),
+                Some(f) => {
+                    // As saved now (an approval card may have changed it).
+                    let mut out = base
+                        .mcp_servers
+                        .iter()
+                        .find(|b| b.id == f.id)
+                        .cloned()
+                        .unwrap_or_else(|| f.clone());
+                    if s.ask_again {
+                        out.always_allow.retain(|t| !s.always.contains(t));
+                    }
+                    out
+                }
                 None => {
                     let id = s.id.trim().to_string();
                     // Keep what the form doesn't show (workspaces, permissions,
@@ -622,6 +647,10 @@ impl Form {
                         out.workspaces.push(ws.clone());
                     }
                     out.allow_reads = s.allow_reads;
+                    if s.ask_again {
+                        // Only the ones shown: a card may have added one since.
+                        out.always_allow.retain(|t| !s.always.contains(t));
+                    }
                     out
                 }
             })
@@ -895,6 +924,7 @@ mod tests {
             hide_in_fullscreen: true,
             launch_at_login: false,
             check_updates: true,
+            limits: Default::default(),
             workspace: ("ws-1".into(), "General".into()),
             cheats: CheatsForm::default(),
             notes: NotesForm {
@@ -1352,5 +1382,61 @@ mod tests {
         f.servers[0].here = false;
         let out = f.to_config(&out).unwrap();
         assert_eq!(out.mcp_servers[0].workspaces, vec!["ws-2"]);
+    }
+
+    #[test]
+    fn ask_again_drops_only_the_tools_shown() {
+        let mut cfg = base();
+        cfg.mcp_servers[0].always_allow = vec!["create_issue".into(), "add_comment".into()];
+        let mut f = Form::from_config(&cfg, &none, companion());
+        assert_eq!(f.servers[0].always, ["create_issue", "add_comment"]);
+        // Untouched, they stay.
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!(
+            out.mcp_servers[0].always_allow,
+            cfg.mcp_servers[0].always_allow
+        );
+        // A card always allowed another one while Settings was open.
+        let mut now = cfg.clone();
+        now.mcp_servers[0].always_allow.push("send_message".into());
+        f.servers[0].ask_again = true;
+        let out = f.to_config(&now).unwrap();
+        assert_eq!(out.mcp_servers[0].always_allow, ["send_message"]);
+    }
+
+    #[test]
+    fn local_servers_can_ask_again_and_keep_card_changes() {
+        let mut cfg = base();
+        let mut gh = cfg.mcp_servers[0].clone();
+        gh.id = "gh".into();
+        gh.transport = McpTransport::Stdio;
+        gh.url = None;
+        gh.command = Some(vec!["gh-mcp.exe".into()]);
+        gh.always_allow = vec!["create_issue".into()];
+        cfg.mcp_servers.push(gh);
+        let mut f = Form::from_config(&cfg, &none, companion());
+        let mut now = cfg.clone();
+        now.mcp_servers[1].always_allow.push("add_comment".into());
+        assert_eq!(
+            f.to_config(&now).unwrap().mcp_servers[1].always_allow,
+            ["create_issue", "add_comment"]
+        );
+        f.servers[1].ask_again = true;
+        assert_eq!(
+            f.to_config(&now).unwrap().mcp_servers[1].always_allow,
+            ["add_comment"]
+        );
+    }
+
+    #[test]
+    fn limits_flow_through() {
+        let cfg = base();
+        let mut c = companion();
+        c.limits.tool_steps = 20;
+        c.limits.call_seconds = 600;
+        let f = Form::from_config(&cfg, &none, c);
+        let out = f.to_config(&cfg).unwrap();
+        assert_eq!((out.limits.tool_steps, out.limits.call_seconds), (20, 600));
+        assert!(out.validate().is_ok());
     }
 }

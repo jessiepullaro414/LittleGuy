@@ -178,6 +178,8 @@ struct Inner {
     slots: Mutex<BTreeMap<String, Slot>>,
     on_change: Mutex<Option<OnChange>>,
     gens: AtomicU64,
+    /// `opts.call_timeout`, changeable while running (Settings).
+    call_ms: AtomicU64,
 }
 
 /// All MCP servers of the app. Cheap to clone (shared state).
@@ -220,6 +222,7 @@ impl McpHub {
         McpHub {
             inner: Arc::new(Inner {
                 rt,
+                call_ms: AtomicU64::new(opts.call_timeout.as_millis() as u64),
                 opts,
                 vault,
                 slots: Mutex::new(slots),
@@ -229,10 +232,21 @@ impl McpHub {
         }
     }
 
+    /// How long one `tools/call` may run from now on (calls already running
+    /// keep theirs).
+    pub fn set_call_timeout(&self, d: Duration) {
+        let ms = (d.as_millis() as u64).max(1);
+        self.inner.call_ms.store(ms, Ordering::Relaxed);
+    }
+
     /// Called (from any thread) whenever a status or tool list changes. The
     /// app posts a message to its UI thread and reads [`McpHub::statuses`].
     pub fn set_on_change(&self, f: impl Fn() + Send + Sync + 'static) {
         *self.inner.on_change.lock().unwrap() = Some(Arc::new(f));
+    }
+
+    fn call_timeout(&self) -> Duration {
+        Duration::from_millis(self.inner.call_ms.load(Ordering::Relaxed))
     }
 
     fn notify(&self) {
@@ -716,7 +730,7 @@ impl McpHub {
                 .unwrap_or(0);
             let r = conn
                 .client
-                .call_tool(tool, &args, self.inner.opts.call_timeout, &cancel)
+                .call_tool(tool, &args, self.call_timeout(), &cancel)
                 .await;
             match &r {
                 Err(McpError::SessionExpired) if round == 0 => {

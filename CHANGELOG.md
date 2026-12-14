@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Always allow, for changes too**: an approval card now offers **Always
+  allow** for any tool that doesn't look like it deletes, not only for reads.
+  Approve it once and it stops asking. Tools that may delete still ask every
+  time. Settings shows each server's always-allowed tools, and **Ask again**
+  puts them back to asking.
+- **Tool limits in Settings**: tool calls per reply, time to approve a card,
+  how much of a tool's answer the model reads, and how long a tool call may
+  run (`[limits]` in config.toml).
+
 ## 0.1.2 - 2026-12-12
 
 - **Getting started**: on the first start, the chat opens with a short

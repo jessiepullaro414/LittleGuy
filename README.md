@@ -73,7 +73,10 @@ release install puts `packs/` next to `little-guy.exe`.
 - **Tool servers (MCP)**: bind a server to a workspace and its tools join the
   chat there. Anything that could change data shows an approval card with the
   exact arguments first; click Approve or Deny (or type `/approve` or
-  `/deny`). Calls that only read data run without asking. Servers with a browser
+  `/deny`), or **Always allow** to stop it asking about that tool (tools that
+  may delete always ask). Calls that only read data run without asking. Tool
+  limits (calls per reply, time to approve, result size, call time) are in
+  Settings. Servers with a browser
   sign-in get **Sign in with browser...** in Settings. See
   [docs/mcp.md](docs/mcp.md).
 - **Jobs and scripts**: `/job add every weekday at 9:00 : /agenda`, prompt jobs

@@ -21,7 +21,7 @@
 //! wrapped in `Secret` and dropped when Save returns. Nothing here logs a value.
 
 use super::form::{
-    CompanionForm, Field, Form, FormError, KeyState, MField, Portrait, SField, SecretOp,
+    CompanionForm, Field, Form, FormError, KeyState, MField, Portrait, SField, SecretOp, ServerForm,
 };
 use super::gfx::{
     self, col, draw_icon, draw_text, inset, metrics, rect, rrect, Gfx, Theme, ICON_CHECK,
@@ -29,7 +29,7 @@ use super::gfx::{
 };
 use super::{colorref, lparam_pt};
 use crate::geometry::Rect;
-use littleguy_core::config::AppConfig;
+use littleguy_core::config::{AppConfig, LimitsSection};
 use littleguy_core::credentials;
 use littleguy_rewards::CHEATS;
 use std::cell::{Cell, RefCell};
@@ -123,6 +123,8 @@ pub enum SCtl {
     Here,
     Reads,
     SignIn,
+    /// "Ask again" for the tools that run without asking.
+    AskAgain,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,6 +166,8 @@ pub enum Ctl {
     CheatEnter,
     /// A found cheat code's box, by index into `CHEATS`.
     CheatOn(usize),
+    /// A tool limit's choice, by index into [`LIMITS`].
+    Limit(usize),
 }
 
 const TEAMS_CLIENT_CUE: &str = "From your app registration";
@@ -583,6 +587,7 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                     Tone::Muted,
                 )?;
                 l.y += h;
+                always_row(&mut l, i, s, full)?;
             }
             None => {
                 let c = |x| Ctl::S(i, x);
@@ -641,7 +646,7 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                     c(SCtl::Reads),
                     FIELD_X,
                     CHECK_H,
-                    "Let it read without asking (changes always ask)",
+                    "Let it read without asking",
                     true,
                 )?;
                 l.y += CHECK_H + 10.0;
@@ -654,6 +659,7 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
                     s.saved,
                 );
                 l.y += FIELD_H;
+                always_row(&mut l, i, s, full)?;
             }
         }
         l.y += CARD_PAD;
@@ -672,6 +678,17 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
         true,
     );
     l.row();
+
+    // ---- Tool limits
+    l.section(
+        "Tool limits",
+        Some("How far the model may go with its tools in one reply. Small local models do better with fewer, smaller results."),
+    )?;
+    for (i, spec) in LIMITS.iter().enumerate() {
+        l.labelled(spec.label, Ctl::Limit(i), 220.0, FieldKind::Combo)?;
+        let h = l.text(spec.help, &g.small, FIELD_X, l.y - 6.0, full, Tone::Muted)?;
+        l.y += h + 10.0;
+    }
 
     // ---- Outlook mail
     l.section(
@@ -1280,6 +1297,137 @@ fn text_size_index(percent: u32) -> usize {
     at.map_or(0, |i| i + 1)
 }
 
+/// One tool limit in Settings: a choice from a short list.
+pub struct LimitSpec {
+    label: &'static str,
+    help: &'static str,
+    choices: &'static [u32],
+    get: fn(&LimitsSection) -> u32,
+    set: fn(&mut LimitsSection, u32),
+    show: fn(u32) -> String,
+}
+
+impl LimitSpec {
+    fn get(&self, l: &LimitsSection) -> u32 {
+        (self.get)(l)
+    }
+
+    fn show(&self, v: u32) -> String {
+        (self.show)(v)
+    }
+
+    /// The choices, with `current` among them (a hand-edited value).
+    fn choices(&self, current: u32) -> Vec<u32> {
+        let mut c = self.choices.to_vec();
+        if !c.contains(&current) {
+            c.push(current);
+            c.sort_unstable();
+        }
+        c
+    }
+}
+
+fn plural(n: u32, one: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {one}s")
+    }
+}
+
+fn show_seconds(v: u32) -> String {
+    if v >= 60 && v.is_multiple_of(60) {
+        plural(v / 60, "minute")
+    } else {
+        plural(v, "second")
+    }
+}
+
+/// The tool limits, in the order Settings shows them.
+pub const LIMITS: [LimitSpec; 4] = [
+    LimitSpec {
+        label: "Tool calls per reply",
+        help: "Most tools the model may use before it has to answer.",
+        choices: &[3, 6, 10, 15, 20, 30],
+        get: |l| l.tool_steps,
+        set: |l, v| l.tool_steps = v,
+        show: |v| plural(v, "call"),
+    },
+    LimitSpec {
+        label: "Time to approve",
+        help: "How long an approval card waits for you before it counts as no.",
+        choices: &[1, 2, 5, 10, 15, 30, 60],
+        get: |l| l.answer_minutes,
+        set: |l, v| l.answer_minutes = v,
+        show: |v| plural(v, "minute"),
+    },
+    LimitSpec {
+        label: "Tool result size",
+        help: "How much of one MCP tool's answer the model reads. Bigger uses more of its context.",
+        choices: &[4, 7, 16, 32, 64],
+        get: |l| l.result_kb,
+        set: |l, v| l.result_kb = v,
+        show: |v| format!("{v} KB"),
+    },
+    LimitSpec {
+        label: "Tool call time limit",
+        help: "How long one MCP tool call may take before Little Guy gives up on it.",
+        choices: &[30, 60, 120, 300, 600, 900],
+        get: |l| l.call_seconds,
+        set: |l, v| l.call_seconds = v,
+        show: show_seconds,
+    },
+];
+
+/// The tools of a server that run without asking, and the button that makes
+/// them ask again (nothing when there are none).
+fn always_row(l: &mut Lay<'_>, i: usize, s: &ServerForm, full: f32) -> Result<()> {
+    if s.always.is_empty() {
+        return Ok(());
+    }
+    const SHOWN: usize = 6;
+    let mut names = s
+        .always
+        .iter()
+        .take(SHOWN)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if s.always.len() > SHOWN {
+        names.push_str(&format!(" and {} more", s.always.len() - SHOWN));
+    }
+    let text = if s.ask_again {
+        format!("Will ask again after you save: {names}")
+    } else {
+        format!("Runs without asking: {names}")
+    };
+    l.y += 8.0;
+    let tone = if s.ask_again { Tone::Text } else { Tone::Muted };
+    let w = full - LINK_W - 8.0;
+    // Centred on the button's row when it fits on it.
+    let h = metrics(&l.g.layout(&text, &l.g.small, w)?)?.height;
+    let y = l.y + ((FIELD_H - h) / 2.0).max(0.0);
+    l.text(&text, &l.g.small, FIELD_X, y, w, tone)?;
+    l.button(
+        Ctl::S(i, SCtl::AskAgain),
+        FIELD_R - LINK_W,
+        LINK_W,
+        ask_again_label(s),
+        ButtonStyle::Link,
+        true,
+    );
+    l.y += h.max(FIELD_H);
+    Ok(())
+}
+
+fn ask_again_label(s: &ServerForm) -> &'static str {
+    if s.ask_again {
+        "Keep"
+    } else {
+        "Ask again"
+    }
+}
+
 fn checked(f: &Form, ctl: Ctl) -> bool {
     let c = &f.companion;
     match ctl {
@@ -1330,6 +1478,12 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
         Ctl::TeamsTenant => (f.companion.teams.tenant.clone(), Some(TEAMS_TENANT_CUE)),
         Ctl::TextSize => (
             text_size_labels(&f.companion)[text_size_index(f.companion.text_size)].clone(),
+            None,
+        ),
+        Ctl::Limit(i) => (
+            LIMITS.get(i).map_or(String::new(), |spec| {
+                spec.show(spec.get(&f.companion.limits))
+            }),
             None,
         ),
         Ctl::ProfileCombo => (
@@ -1736,6 +1890,7 @@ struct ServerCtls {
     here: HWND,
     reads: HWND,
     sign_in: HWND,
+    ask_again: HWND,
 }
 
 impl ServerCtls {
@@ -1750,9 +1905,10 @@ impl ServerCtls {
             SCtl::Here => self.here,
             SCtl::Reads => self.reads,
             SCtl::SignIn => self.sign_in,
+            SCtl::AskAgain => self.ask_again,
         }
     }
-    fn all(&self) -> [HWND; 9] {
+    fn all(&self) -> [HWND; 10] {
         [
             self.id,
             self.url,
@@ -1763,6 +1919,7 @@ impl ServerCtls {
             self.here,
             self.reads,
             self.sign_in,
+            self.ask_again,
         ]
     }
 }
@@ -1790,6 +1947,8 @@ struct Fixed {
     cal_browse: HWND,
     hotkey: HWND,
     text_size: HWND,
+    /// One combo per entry of [`LIMITS`].
+    limits: [HWND; 4],
     quiet: HWND,
     reduced: HWND,
     on_top: HWND,
@@ -2117,6 +2276,7 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
         }
         st.fill_profile_combo();
         st.fill_text_sizes();
+        st.fill_limits();
         st.place_body();
         st.apply_layout();
         st.start_anim();
@@ -2336,6 +2496,7 @@ impl Settings {
                 false,
             )?,
             text_size: self.combo()?,
+            limits: [self.combo()?, self.combo()?, self.combo()?, self.combo()?],
             quiet: self.check(quiet, true, false)?,
             reduced: self.check(reduced, true, false)?,
             on_top: self.check(on_top, true, false)?,
@@ -2535,8 +2696,12 @@ impl Settings {
 
     fn create_server(&self, i: usize) -> Result<ServerCtls> {
         let s = self.form.servers[i].clone();
+        let ask_again = self.button(self.body, ask_again_label(&s), F_LINK | F_CARD, true)?;
         if s.is_local() {
-            return Ok(ServerCtls::default());
+            return Ok(ServerCtls {
+                ask_again,
+                ..Default::default()
+            });
         }
         let cue = match s.token {
             KeyState::Missing => None,
@@ -2553,6 +2718,7 @@ impl Settings {
             here: self.check(s.here, true, true)?,
             reads: self.check(s.allow_reads, true, true)?,
             sign_in: self.button(self.body, sign_in_label(&s), 0, s.saved)?,
+            ask_again,
         })
     }
 
@@ -2597,6 +2763,23 @@ impl Settings {
         }
     }
 
+    fn fill_limits(&self) {
+        for (spec, h) in LIMITS.iter().zip(self.fixed.limits) {
+            let now = spec.get(&self.form.companion.limits);
+            let choices = spec.choices(now);
+            for v in &choices {
+                let t = HSTRING::from(spec.show(*v));
+                unsafe {
+                    SendMessageW(h, CB_ADDSTRING, None, Some(LPARAM(t.as_ptr() as isize)));
+                }
+            }
+            let at = choices.iter().position(|v| *v == now).unwrap_or(0);
+            unsafe {
+                SendMessageW(h, CB_SETCURSEL, Some(WPARAM(at)), None);
+            }
+        }
+    }
+
     fn hwnd_of(&self, ctl: Ctl) -> Option<HWND> {
         let f = &self.fixed;
         let h = match ctl {
@@ -2622,6 +2805,7 @@ impl Settings {
             Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Hotkey => f.hotkey,
             Ctl::TextSize => f.text_size,
+            Ctl::Limit(i) => *f.limits.get(i)?,
             Ctl::Quiet => f.quiet,
             Ctl::Reduced => f.reduced,
             Ctl::OnTop => f.on_top,
@@ -2680,6 +2864,9 @@ impl Settings {
         if let Some(i) = self.cheat_on.iter().position(|t| *t == h) {
             return Some(Ctl::CheatOn(i));
         }
+        if let Some(i) = self.fixed.limits.iter().position(|t| *t == h) {
+            return Some(Ctl::Limit(i));
+        }
         const M: [MCtl; 15] = [
             MCtl::Id,
             MCtl::BaseUrl,
@@ -2697,7 +2884,7 @@ impl Settings {
             MCtl::Chat,
             MCtl::Test,
         ];
-        const S: [SCtl; 9] = [
+        const S: [SCtl; 10] = [
             SCtl::Id,
             SCtl::Url,
             SCtl::Enabled,
@@ -2707,6 +2894,7 @@ impl Settings {
             SCtl::Here,
             SCtl::Reads,
             SCtl::SignIn,
+            SCtl::AskAgain,
         ];
         for (i, m) in self.models.iter().enumerate() {
             if let Some(c) = M.iter().find(|c| m.get(**c) == h) {
@@ -2881,6 +3069,7 @@ impl Settings {
                 self.fixed.updates,
             ])
             .chain(self.cheat_on.iter().copied())
+            .chain(self.fixed.limits)
             .filter(|h| !h.is_invalid())
             .collect();
         for h in all {
@@ -3010,6 +3199,7 @@ impl Settings {
             .flat_map(|m| m.all())
             .chain(self.servers.iter().flat_map(|s| s.all()))
             .chain(self.tiles.iter().copied())
+            .chain(self.fixed.limits)
             .chain([
                 self.fixed.profile,
                 self.fixed.hotkey,
@@ -3288,6 +3478,14 @@ impl Settings {
             Ctl::CalBrowse => return Action::CalBrowse,
             Ctl::M(i, MCtl::Test) => return Action::Test(i),
             Ctl::S(i, SCtl::SignIn) => return Action::SignIn(i),
+            Ctl::S(i, SCtl::AskAgain) => {
+                self.read_controls();
+                if let Some(s) = self.form.servers.get_mut(i) {
+                    s.ask_again = !s.ask_again;
+                }
+                self.rebuild();
+                self.invalidate_all();
+            }
             Ctl::M(i, MCtl::Chat) => {
                 // One chat profile: ticking this one unticks the others.
                 let on = self.models.get(i).is_some_and(|c| unsafe {
@@ -3357,6 +3555,13 @@ impl Settings {
                 .unwrap_or(0),
             _ => 0,
         };
+        for (spec, h) in LIMITS.iter().zip(f.limits) {
+            let at = unsafe { SendMessageW(h, CB_GETCURSEL, None, None) }.0;
+            let choices = spec.choices(spec.get(&comp.limits));
+            if let Some(v) = usize::try_from(at).ok().and_then(|i| choices.get(i)) {
+                (spec.set)(&mut comp.limits, *v);
+            }
+        }
         comp.quiet = checked(f.quiet);
         comp.reduced_motion = checked(f.reduced);
         comp.always_on_top = checked(f.on_top);
@@ -4332,6 +4537,31 @@ mod tests {
     use crate::ui::form::{Field, MField};
     use littleguy_core::config::model_credential_ref;
     use littleguy_core::Secret;
+
+    #[test]
+    fn limit_choices_are_valid_and_keep_a_hand_edited_value() {
+        let d = LimitsSection::default();
+        let ranges = [
+            LimitsSection::TOOL_STEPS,
+            LimitsSection::ANSWER_MINUTES,
+            LimitsSection::RESULT_KB,
+            LimitsSection::CALL_SECONDS,
+        ];
+        for (spec, r) in LIMITS.iter().zip(ranges) {
+            // The default is one of the choices, and every choice is allowed.
+            assert!(spec.choices.contains(&spec.get(&d)), "{}", spec.label);
+            assert!(spec.choices.iter().all(|v| r.contains(v)), "{}", spec.label);
+            let mut l = d.clone();
+            (spec.set)(&mut l, *r.end());
+            assert_eq!(spec.get(&l), *r.end());
+        }
+        assert_eq!(LIMITS[0].choices(7), [3, 6, 7, 10, 15, 20, 30]);
+        assert_eq!(LIMITS[0].choices(6).len(), 6);
+        assert_eq!(LIMITS[3].show(90), "90 seconds");
+        assert_eq!(LIMITS[3].show(120), "2 minutes");
+        assert_eq!(LIMITS[1].show(1), "1 minute");
+        assert_eq!(LIMITS[2].show(7), "7 KB");
+    }
 
     #[test]
     fn thousands_separators() {

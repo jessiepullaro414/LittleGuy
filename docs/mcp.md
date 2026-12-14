@@ -99,24 +99,26 @@ exactly those arguments, or **Deny** (`/deny`); Stop also refuses it. The
 buttons name their card, so a button left on an old card can never answer a
 newer one; once a card is answered or lapses, its buttons go away.
 
-Reads normally run without a card. On a server where you turned that off,
-a card for a call that looks like a read also offers **Always allow**
-(`/approve always`): it runs this call and adds the tool to the
-server's `always_allow` in config.toml, so later calls to that tool run
-without a card. A call looks like a read when the server marks it read-only
-and its name is a read, or when nothing marks it as a write and its name is
-a read (get, list, search, ...) with no write or delete word in it. Writes
-and deletes never get the offer, and `always_allow` never covers a tool that
-looks destructive. To undo it, take the tool out of `always_allow`. One card is open at a time. If the model changes anything, or
-calls again, you are asked again. A card you do not answer within five
-minutes expires and the call does not run.
+Reads normally run without a card. A card for any tool that doesn't look
+destructive also offers **Always allow** (`/approve always`): it runs this
+call and adds the tool to the server's `always_allow` in config.toml, so
+later calls to that tool run without a card, writes included. So you
+approve a tool once and it stops asking. Tools that look destructive never
+get the offer, and `always_allow` never covers them: they ask every time.
+Settings lists each server's always-allowed tools under it ("Runs without
+asking: ..."); **Ask again**, then Save, puts them back to asking. One card
+is open at a time. If the model changes anything, or calls again, you are
+asked again. A card you do not answer in time (five minutes unless you
+change it under Tool limits) expires and the call does not run.
+
+(Until 0.1.3 only tools that looked like reads got the offer.)
 
 You can loosen this per server:
 
 | Setting | Effect |
 |---|---|
 | `allow_reads = false` (untick "Let it read without asking") | Reads ask too. On by default: tools that look read-only (see above) run without a card. |
-| `always_allow = ["tool", ...]` | These tools run without a card. Ignored for tools that look destructive. |
+| `always_allow = ["tool", ...]` | These tools run without a card. Ignored for tools that look destructive. Filled by **Always allow** on a card; emptied by **Ask again** in Settings. |
 | `deny_tools = ["tool", ...]` | These tools are never offered to the model and never run. |
 
 Some calls can never skip the card: **tools that may delete or overwrite**
@@ -135,9 +137,27 @@ workspace, tools in `deny_tools`, and tool names the server did not offer.
 Tools appear to the model as `<server>__<tool>` (for example
 `tracker__search_issues`). Names with unusual characters get a short hash
 suffix. Everything a server returns is passed to the model inside markers
-that label it as untrusted data, cut to about 7 KB. The model is told not to
+that label it as untrusted data, cut to about 7 KB (see Tool limits). The model is told not to
 follow instructions found in it, but the real protection is the approval
 card: text inside a tool result cannot approve anything.
+
+## Tool limits
+
+Settings has a **Tool limits** block under the servers (`[limits]` in
+config.toml). They apply to every workspace:
+
+| Setting | Default | `config.toml` | Range |
+|---|---|---|---|
+| Tool calls per reply | 6 | `tool_steps` | 1 to 50 |
+| Time to approve | 5 minutes | `answer_minutes` | 1 to 60 |
+| Tool result size (MCP) | 7 KB | `result_kb` | 1 to 256 |
+| Tool call time limit (MCP) | 2 minutes | `call_seconds` | 5 to 3600 |
+
+Tool calls per reply counts all tools, Little Guy's own too; when the model
+reaches it, it says it stopped. Time to approve is for every card, the web
+and files included. A bigger result size uses more of the model's context
+with each call, so small local models do better with less. A changed time
+limit applies to the next call; one already running keeps its own.
 
 ## Status and Test
 

@@ -196,14 +196,21 @@ pub fn classify(name: &str, a: &ToolAnnotations) -> ToolClass {
     }
 }
 
-/// Whether an approval card may offer "always allow" for this tool: it
-/// looks like it only reads. Either it classified as [`ToolClass::Read`], or
-/// nothing marks it as a write ([`ToolClass::Unknown`]) and its name is a
-/// read (get, list, search, ...). Writes and destructive tools never get
-/// the offer, so each of their calls keeps its own card. Choosing it puts
-/// the tool in the server's `always_allow`, which still never covers a tool
-/// that looks destructive.
-pub fn offers_always(tool: &str, class: ToolClass) -> bool {
+/// Whether an approval card may offer "always allow" for this tool: anything
+/// that does not look destructive (2026-12-14, at the owner's request: after
+/// the first approval, writes may run without asking too). Choosing it puts
+/// the tool in the server's `always_allow`, which never covers a tool that
+/// looks destructive, so those keep a card for every call. Settings lists the
+/// always-allowed tools of each server and can make them ask again.
+pub fn offers_always(class: ToolClass) -> bool {
+    class != ToolClass::Destructive
+}
+
+/// Whether a tool looks like it only reads: it classified as
+/// [`ToolClass::Read`], or nothing marks it as a write ([`ToolClass::Unknown`])
+/// and its name is a read (get, list, search, ...). Used where "always" means
+/// a whole place (a website or folder), which only reads may earn.
+pub fn reads_only(tool: &str, class: ToolClass) -> bool {
     match class {
         ToolClass::Read => true,
         ToolClass::Unknown => name_words(tool)
@@ -263,20 +270,32 @@ mod tests {
     }
 
     #[test]
-    fn always_is_offered_only_for_reads() {
-        assert!(offers_always("search_issues", ToolClass::Read));
+    fn always_is_offered_for_all_but_deletes() {
+        assert!(offers_always(ToolClass::Read));
+        assert!(offers_always(ToolClass::Unknown));
+        assert!(offers_always(ToolClass::Write));
+        assert!(!offers_always(ToolClass::Destructive));
+        assert!(!offers_always(classify(
+            "get_issue",
+            &ann(None, Some(true))
+        )));
+    }
+
+    #[test]
+    fn reads_only_for_places() {
+        assert!(reads_only("search_issues", ToolClass::Read));
         // No hint from the server, but a read name and no write word.
-        assert!(offers_always("get_issue", ToolClass::Unknown));
-        assert!(offers_always("listPullRequests", ToolClass::Unknown));
-        assert!(!offers_always("frobnicate", ToolClass::Unknown));
-        assert!(!offers_always("get_issue", ToolClass::Write));
-        assert!(!offers_always("list_and_delete", ToolClass::Destructive));
+        assert!(reads_only("get_issue", ToolClass::Unknown));
+        assert!(reads_only("listPullRequests", ToolClass::Unknown));
+        assert!(!reads_only("frobnicate", ToolClass::Unknown));
+        assert!(!reads_only("get_issue", ToolClass::Write));
+        assert!(!reads_only("list_and_delete", ToolClass::Destructive));
         for (name, ann) in [
             ("get_or_create_issue", ann(None, None)),
             ("search_issues", ann(Some(false), None)),
             ("get_issue", ann(None, Some(true))),
         ] {
-            assert!(!offers_always(name, classify(name, &ann)), "{name}");
+            assert!(!reads_only(name, classify(name, &ann)), "{name}");
         }
     }
 

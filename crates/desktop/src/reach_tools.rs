@@ -15,7 +15,7 @@ use littleguy_agent::{ToolExecutor, ToolResult, ToolSpec};
 use littleguy_core::config::ReachSection;
 use littleguy_mcp::{
     ApprovalGate, ApprovalOutcome, Ask, AuditSink, CancellationToken, ToolClass,
-    DEFAULT_APPROVAL_TTL_MS, DEFAULT_MAX_RESULT_BYTES,
+    DEFAULT_MAX_RESULT_BYTES,
 };
 use littleguy_reach::github::{self, Repo, Which};
 use littleguy_reach::web::{self, WebError};
@@ -55,6 +55,8 @@ pub struct ReachTools {
     pub own: PathBuf,
     /// Start a watch.
     pub start: Arc<dyn Fn(Request) + Send + Sync>,
+    /// How long an approval card waits for an answer.
+    pub answer_ms: i64,
 }
 
 /// What a tool did: for the model, and a line for the user.
@@ -578,7 +580,7 @@ impl ReachTools {
                     preview: preview(name, &plan.record),
                     consequence: plan.consequence,
                     requested_ms: now,
-                    expires_ms: now + DEFAULT_APPROVAL_TTL_MS,
+                    expires_ms: now.saturating_add(self.answer_ms),
                 },
                 &now_ms,
                 cancel,
@@ -738,6 +740,7 @@ mod tests {
                     conversation: None,
                     own: dir.join("own"),
                     start: Arc::new(move |r| s2.lock().unwrap().push(r)),
+                    answer_ms: littleguy_mcp::DEFAULT_APPROVAL_TTL_MS,
                 },
                 gate,
                 audit,
