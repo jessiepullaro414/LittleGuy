@@ -191,7 +191,7 @@ pub fn from_file(path: &Path, images: bool, own: &Path) -> Result<Attached, Stri
             picture_body(w, h, bgra, images)?
         }
         _ => {
-            let (text, cut) = read::read_text(&full, kind, MAX_TEXT)?;
+            let (text, cut) = read_document(&full, kind)?;
             Body::Text {
                 text,
                 cut,
@@ -204,6 +204,91 @@ pub fn from_file(path: &Path, images: bool, own: &Path) -> Result<Attached, Stri
         screen: false,
         body,
     })
+}
+
+/// How long a document may take to read before it is given up on.
+const READ_TIMEOUT_MS: u32 = 30_000;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+
+/// The text of a document, read by a child copy of this program
+/// (`--read-file`). The readers are other people's code run on any file at
+/// all, and the app stops on a panic rather than unwinding: a crash or a
+/// hang on a damaged file must take only the child with it. Tests read in
+/// their own process (their program is not Little Guy).
+fn read_document(path: &Path, kind: Kind) -> Result<(String, bool), String> {
+    if cfg!(test) {
+        return read::read_text(path, kind, MAX_TEXT);
+    }
+    use std::io::Read as _;
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::WaitForSingleObject;
+    let damaged = || "I can't read that file; it seems to be damaged.".to_string();
+    let exe = std::env::current_exe().map_err(|e| format!("I can't read that file: {e}"))?;
+    let mut child = Command::new(exe)
+        .arg("--read-file")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
+        .spawn()
+        .map_err(|e| format!("I can't read that file: {e}"))?;
+    let Some(mut out) = child.stdout.take() else {
+        let _ = child.kill();
+        return Err(damaged());
+    };
+    // Read on a thread, so a long answer can't fill the pipe and stall the
+    // child while this one waits for it to end.
+    let reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = out.read_to_end(&mut b);
+        b
+    });
+    let handle = HANDLE(child.as_raw_handle());
+    if unsafe { WaitForSingleObject(handle, READ_TIMEOUT_MS) } != WAIT_OBJECT_0 {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+        tracing::warn!("reading a dropped file timed out");
+        return Err("That file took too long to read, so I gave up on it.".into());
+    }
+    let ok = child.wait().is_ok_and(|s| s.success());
+    let bytes = reader.join().unwrap_or_default();
+    if !ok {
+        tracing::warn!("the reader of a dropped file stopped");
+        return Err(damaged());
+    }
+    let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| damaged())?;
+    match (v["text"].as_str(), v["error"].as_str()) {
+        (Some(t), _) => Ok((t.to_string(), v["cut"].as_bool().unwrap_or(false))),
+        (_, Some(e)) => Err(e.to_string()),
+        _ => Err(damaged()),
+    }
+}
+
+/// `--read-file <path>`: the child's side of [`read_document`]. Prints
+/// `{"text":..,"cut":..}` or `{"error":..}` and exits.
+pub fn read_file_child(path: Option<&String>) -> i32 {
+    use std::io::Write as _;
+    let Some(path) = path.map(Path::new) else {
+        return 2;
+    };
+    let v = match read::kind_of(path).and_then(|k| read::read_text(path, k, MAX_TEXT)) {
+        Ok((text, cut)) => serde_json::json!({ "text": text, "cut": cut }),
+        Err(e) => serde_json::json!({ "error": e }),
+    };
+    let mut out = std::io::stdout().lock();
+    match out
+        .write_all(v.to_string().as_bytes())
+        .and_then(|_| out.flush())
+    {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
 }
 
 /// A picture of the window `hwnd`, as you see it.

@@ -119,9 +119,28 @@ To save it every evening, make it a job:
 next message. It reads:
 
 - text files (logs, code, CSV, Markdown, anything that is text),
-- Word documents (`.docx`; the text, not pictures or tables' layout),
+- Word documents, new and old (`.docx`, `.doc`), RTF and OpenDocument text
+  (`.odt`): the words, tables as rows, not pictures or layout,
+- spreadsheets (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`): every sheet as
+  rows, with row numbers and column letters so the model can name a cell;
+  the values the formulas last worked out, not the formulas,
+- slides (`.pptx`, `.odp`): each slide's text in the order shown, hidden ones
+  marked, with the speaker notes. Old `.ppt` files aren't read; save them as
+  `.pptx`,
 - PDFs (their text; a scanned PDF has none, so send a picture of it instead),
-- pictures (PNG, JPEG, GIF, BMP, WebP, TIFF and whatever else Windows reads).
+- web pages saved as files (`.html`, `.htm`, `.mht`): the words, no scripts,
+- emails (`.eml`, and `.msg` saved from Outlook): who, when, the subject and
+  the text, with attachments named but not opened,
+- ebooks (`.epub`, chapters in reading order; copy-protected ones can't be
+  read), Jupyter notebooks (`.ipynb`: cells and the text they printed),
+- zip files: the list of what's inside, without unpacking anything,
+- pictures (PNG, JPEG, GIF, BMP, WebP, TIFF, HEIC and whatever else Windows
+  reads).
+
+Documents are read by a short-lived copy of Little Guy in the background, at
+low priority. If a damaged file crashes the reader or it takes more than 30
+seconds, only that copy stops, and the chat says it couldn't read the file.
+Nothing in a file runs: no macros, no scripts, no links followed.
 
 **Ctrl+Alt+Shift+S** (Settings, Companion, "Screen hotkey") takes a picture
 of the window you're in. `/screen` in the chat takes one of the window you

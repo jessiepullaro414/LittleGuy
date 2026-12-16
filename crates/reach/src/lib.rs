@@ -9,6 +9,7 @@
 
 pub mod attach;
 pub mod files;
+mod formats;
 pub mod github;
 pub mod update;
 pub mod web;

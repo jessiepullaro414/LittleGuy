@@ -91,7 +91,8 @@ release install puts `packs/` next to `little-guy.exe`.
   and journal; `/clip` asks about, or keeps, what's on the clipboard,
   screenshots included.
 - **Ask about a file or a window** ([docs/helpers.md](docs/helpers.md)):
-  drop a text file, Word document, PDF or picture on the character, or press
+  drop a text file, Word, Excel or PowerPoint file, PDF, email, ebook or
+  picture on the character, or press
   **Ctrl+Alt+Shift+S** for a picture of the window you're in, then ask. A
   model without pictures gets the text Windows reads in it, on this PC.
 - **Memories**: `/remember` keeps a fact in every chat in the workspace;

@@ -155,7 +155,8 @@ See [helpers.md](helpers.md).
   or a journal entry. `/clip what does this mean?` asks the model. For a
   screenshot, snip with Win+Shift+S first; the model's profile needs
   "Supports images" ticked.
-- **Drop a file** (text, Word, PDF or a picture) on the character or the
+- **Drop a file** (text, Word, Excel, PowerPoint, PDF, email, ebook, a
+  zip's list or a picture; the full list is in docs/helpers.md) on the character or the
   chat, then ask about it. **Ctrl+Alt+Shift+S** does the same with a
   picture of the window you're in (`/screen` from the chat). A model without
   pictures gets the text Windows reads in it. `/detach` drops it.

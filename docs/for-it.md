@@ -71,9 +71,15 @@ There is no telemetry.
   that model doesn't take pictures, Windows' own OCR (`Windows.Media.Ocr`)
   reads the text in it on the computer. Nothing is captured in the
   background.
-- **Dropped files.** A file dropped on Little Guy is read (text, `.docx`,
-  PDF or a picture) and sent to the user's chat model with their next
-  message.
+- **Dropped files.** A file dropped on Little Guy is read (text, office
+  documents, spreadsheets, slides, PDF, email, ebooks, zip listings or a
+  picture) and sent to the user's chat model with their next message.
+  Documents are read by a child copy of the app,
+  `little-guy.exe --read-file <path>`, started without a window at below-normal
+  priority; it prints the text on a pipe and exits, and is killed after 30
+  seconds. That keeps a damaged file from crashing the app. A security tool
+  will see little-guy.exe start little-guy.exe each time a document is
+  dropped.
 
 - **Updates.** When the user chooses to install an update, Little Guy
   downloads the installer from the GitHub release, checks its SHA-256

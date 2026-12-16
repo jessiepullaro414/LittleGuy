@@ -583,7 +583,7 @@ pub(crate) fn collect_zip(bytes: &[u8], types: FileTypes) -> Result<Files, PackE
     let mut dir_names: Vec<String> = Vec::new();
     for index in 0..count {
         let entry = archive.by_index_raw(index).map_err(zip_err)?;
-        let raw = entry.name().to_string();
+        let raw = entry.name().map_err(zip_err)?.into_owned();
         if entry.encrypted() {
             return Err(PackError::Encrypted { name: raw });
         }

@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-- **Drop a file on the pet**: text files, Word documents, PDFs and pictures
-  dropped on the character or the chat go with your next message, to ask
-  about. Files that look like they hold keys or passwords are refused.
+- **Drop a file on the pet**: text files, Word (`.docx` and old `.doc`),
+  RTF, OpenDocument, spreadsheets (`.xlsx`, `.xls`, `.xlsb`, `.ods`), slides
+  (`.pptx`, `.odp`, with speaker notes), PDFs, saved web pages, emails
+  (`.eml`, `.msg`), ebooks (`.epub`), notebooks (`.ipynb`), a zip's list of
+  contents and pictures, dropped on the character or the chat, go with your
+  next message, to ask about. Files that look like they hold keys or
+  passwords are refused. Documents are read in a short-lived child copy of
+  the app, so a damaged file can't crash it.
 - **Ask about my screen**: **Ctrl+Alt+Shift+S** (or `/screen`) takes a
   picture of the window you're in for the next message. A model without
   pictures gets the text Windows reads in it, on this computer. Only when you

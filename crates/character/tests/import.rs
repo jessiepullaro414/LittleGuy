@@ -365,7 +365,8 @@ fn lie_about_size(zip: &mut [u8], name: &str, size: u32) {
 #[test]
 fn refuses_a_zip_bomb_whose_headers_lie() {
     // 8 MiB of zeros deflates to a few KiB; the headers claim 1000 bytes, so
-    // only the sizes measured while inflating can catch it.
+    // only the sizes measured while inflating can catch it: ours, or the zip
+    // library's own check, which since zip 9 often gets there first.
     let mut files = pack_files("sam", "Sam");
     files.push(("bomb.txt".into(), vec![0u8; 8 * 1024 * 1024]));
     let mut bytes = zip_bytes(&files, CompressionMethod::Deflated);
@@ -380,7 +381,7 @@ fn refuses_a_zip_bomb_whose_headers_lie() {
             matches!(
                 e,
                 PackError::CompressionRatio { .. } | PackError::EntryTooLarge { .. }
-            )
+            ) || matches!(e, PackError::Zip(m) if m.contains("larger than its declared"))
         },
     );
     assert_user_dir_untouched(user.path());

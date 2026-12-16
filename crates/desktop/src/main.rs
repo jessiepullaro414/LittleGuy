@@ -32,6 +32,10 @@ mod win;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args.iter().position(|a| a == "--read-file") {
+        // A child reading one dropped file (see `attach::read_document`).
+        std::process::exit(attach::read_file_child(args.get(i + 1)));
+    }
     if let Some(i) = args.iter().position(|a| a == "--restore") {
         std::process::exit(restore(args.get(i + 1)));
     }

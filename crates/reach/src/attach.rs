@@ -1,38 +1,64 @@
-//! The text of a file someone dropped on Little Guy: plain text, a Word
-//! document (.docx) or a PDF. Pictures are the app's job (Windows decodes
-//! them); this module only says a file is one.
+//! The text of a file someone dropped on Little Guy: plain text, office
+//! documents, spreadsheets and slides, PDFs, web pages, emails, ebooks,
+//! notebooks and zip listings (the readers are in `formats`). Pictures are
+//! the app's job (Windows decodes them); this module only says a file is one.
 //!
 //! The file is the user's own choice, so the folder rules for the model's
 //! file tools do not apply, but files with keys or passwords in them are
 //! still refused: a dropped `.env` would go straight to a model.
 
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 
 use crate::files::{decode, size};
+use crate::formats;
 
 /// Bigger files are refused.
 pub const MAX_FILE: u64 = 50 * 1024 * 1024;
-/// At most this much of a .docx's text part is unpacked (bytes).
-const MAX_XML: u64 = 32 * 1024 * 1024;
 
 /// What a file is, by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Text,
+    /// A web page saved as a file.
+    Web,
+    /// .docx
     Word,
+    /// .doc, Word 97-2003
+    OldWord,
+    Rtf,
+    /// .pptx
+    Slides,
+    /// .odt, .odp
+    OpenDoc,
+    /// .xlsx, .xls, .ods and the like
+    Sheet,
+    /// .eml, and web pages saved as one file (.mht)
+    Email,
+    /// .msg, saved from Outlook
+    Outlook,
+    /// .epub
+    Ebook,
+    /// .ipynb
+    Notebook,
+    /// .zip: listed, not unpacked
+    Archive,
     Pdf,
     Picture,
 }
 
 const PICTURES: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "ico", "heic", "jxr",
+    "png", "jpg", "jpeg", "jfif", "gif", "bmp", "webp", "tif", "tiff", "ico", "heic", "heif",
+    "avif", "jxr", "dng",
 ];
 const NOT_TEXT: &[&str] = &[
-    "exe", "dll", "msi", "zip", "7z", "rar", "gz", "tar", "iso", "doc", "xls", "xlsx", "ppt",
-    "pptx", "mp3", "mp4", "mov", "avi", "wav", "mkv", "db", "sqlite", "bin",
+    "exe", "dll", "msi", "sys", "lnk", "scr", "com", "7z", "rar", "gz", "tgz", "bz2", "xz", "tar",
+    "cab", "iso", "img", "vhd", "vhdx", "pages", "key", "numbers", "mp3", "m4a", "flac", "ogg",
+    "wav", "mp4", "mov", "avi", "mkv", "webm", "db", "sqlite", "mdb", "accdb", "bin", "psd", "dwg",
+    "class", "pyc", "o", "obj", "woff", "woff2", "ttf", "otf",
 ];
+/// What can be read, for the message when something can't.
+const CAN_READ: &str = "I can read text, Word, Excel, PowerPoint, OpenDocument and RTF files, PDFs, web pages, emails (.eml, .msg), ebooks (.epub), notebooks (.ipynb), what's in a zip, and pictures.";
 
 /// The kind of file `path` is. `Err` says what can be dropped instead.
 pub fn kind_of(path: &Path) -> Result<Kind, String> {
@@ -40,19 +66,36 @@ pub fn kind_of(path: &Path) -> Result<Kind, String> {
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    match ext.as_str() {
-        "docx" => Ok(Kind::Word),
-        "pdf" => Ok(Kind::Pdf),
-        e if PICTURES.contains(&e) => Ok(Kind::Picture),
-        e if NOT_TEXT.contains(&e) => Err(format!(
-            "I can't read .{e} files. I can read text files, Word documents (.docx), PDFs and pictures."
-        )),
-        _ => Ok(Kind::Text),
-    }
+    Ok(match ext.as_str() {
+        "docx" | "docm" | "dotx" | "dotm" => Kind::Word,
+        "doc" | "dot" => Kind::OldWord,
+        "rtf" => Kind::Rtf,
+        "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" => Kind::Slides,
+        "odt" | "ott" | "odp" | "otp" => Kind::OpenDoc,
+        "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "xls" | "xla" | "xlam" | "ods" | "ots" => {
+            Kind::Sheet
+        }
+        "html" | "htm" | "xhtml" => Kind::Web,
+        "eml" | "mht" | "mhtml" => Kind::Email,
+        "msg" => Kind::Outlook,
+        "epub" => Kind::Ebook,
+        "ipynb" => Kind::Notebook,
+        "zip" => Kind::Archive,
+        "pdf" => Kind::Pdf,
+        "ppt" | "pps" | "pot" => {
+            return Err(
+                "I can't read old PowerPoint files (.ppt). Save it as .pptx in PowerPoint and drop that."
+                    .into(),
+            )
+        }
+        e if PICTURES.contains(&e) => Kind::Picture,
+        e if NOT_TEXT.contains(&e) => return Err(format!("I can't read .{e} files. {CAN_READ}")),
+        _ => Kind::Text,
+    })
 }
 
-/// The text of a text file, Word document or PDF, at most `max_chars`
-/// characters of it, and whether it was cut short.
+/// The text of a file that isn't a picture, at most `max_chars` characters
+/// of it, and whether it was cut short.
 pub fn read_text(path: &Path, kind: Kind, max_chars: usize) -> Result<(String, bool), String> {
     let meta = fs::metadata(path).map_err(|e| format!("I can't open that file: {e}"))?;
     if meta.is_dir() {
@@ -62,18 +105,46 @@ pub fn read_text(path: &Path, kind: Kind, max_chars: usize) -> Result<(String, b
         return Err(format!("That file is too big ({}).", size(meta.len())));
     }
     let bytes = fs::read(path).map_err(|e| format!("I can't read that file: {e}"))?;
+    // Readers stop soon after this many bytes; a character is at most four.
+    let budget = max_chars.saturating_mul(4);
+    let not_text = || "That doesn't look like a text file, so I can't read it.".to_string();
     let text = match kind {
-        Kind::Text => decode(&bytes)
-            .ok_or_else(|| "That doesn't look like a text file, so I can't read it.".to_string())?,
-        Kind::Word => docx_text(&bytes)?,
+        Kind::Text => decode(&bytes).ok_or_else(not_text)?,
+        Kind::Web => crate::web::page_text(&decode(&bytes).ok_or_else(not_text)?),
+        Kind::Word => formats::docx(&bytes)?,
+        Kind::OldWord => formats::doc(&bytes)?,
+        Kind::Rtf => formats::rtf(&bytes)?,
+        Kind::Slides => formats::pptx(&bytes, budget)?,
+        Kind::OpenDoc => formats::odf(&bytes)?,
+        Kind::Sheet => match formats::workbook(&bytes, budget) {
+            Ok(t) => t,
+            // Programs often save a web page or comma-separated text with
+            // an .xls name.
+            Err(e) => match decode(&bytes) {
+                Some(t) if t.trim_start().starts_with('<') => crate::web::page_text(&t),
+                Some(t) if !t.trim().is_empty() => t,
+                _ => return Err(e),
+            },
+        },
+        Kind::Email => formats::eml(&bytes)?,
+        Kind::Outlook => match formats::msg(&bytes) {
+            Ok(t) => t,
+            // Other programs use .msg for text too (translation catalogues).
+            Err(e) => decode(&bytes).filter(|t| !t.trim().is_empty()).ok_or(e)?,
+        },
+        Kind::Ebook => formats::epub(&bytes, budget)?,
+        Kind::Notebook => formats::notebook(&bytes)?,
+        Kind::Archive => formats::zip_list(&bytes)?,
         Kind::Pdf => pdf_text(&bytes)?,
         Kind::Picture => return Err("That's a picture, not text.".into()),
     };
     let text = tidy(&text);
     if text.trim().is_empty() {
         return Err(match kind {
+            Kind::Text => "That file is empty.".into(),
             Kind::Pdf => "I found no text in that PDF. If it's scanned pages, a picture of them would work better.".into(),
-            _ => "That file is empty.".into(),
+            Kind::Sheet => "That spreadsheet is empty.".into(),
+            _ => "I found no text in that file.".into(),
         });
     }
     let cut = text.chars().count() > max_chars;
@@ -101,7 +172,9 @@ fn tidy(text: &str) -> String {
 }
 
 fn pdf_text(bytes: &[u8]) -> Result<String, String> {
-    // The PDF reader is not ours: a broken file must not take the app down.
+    // The PDF reader is not ours. This guard works where panics unwind
+    // (tests); the app also reads documents in a child process, so a crash
+    // there does not take it down (see the desktop's `attach`).
     let got = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(bytes));
     match got {
         Ok(Ok(t)) => Ok(t),
@@ -115,88 +188,6 @@ fn pdf_text(bytes: &[u8]) -> Result<String, String> {
         }),
         Err(_) => Err("I can't read that PDF; it seems to be damaged.".into()),
     }
-}
-
-/// The words of a .docx: its `word/document.xml`, paragraphs as lines.
-fn docx_text(bytes: &[u8]) -> Result<String, String> {
-    let bad = || "I can't read that Word document.".to_string();
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| bad())?;
-    let part = zip.by_name("word/document.xml").map_err(|_| bad())?;
-    let mut xml = String::new();
-    part.take(MAX_XML)
-        .read_to_string(&mut xml)
-        .map_err(|_| bad())?;
-    Ok(word_xml_text(&xml))
-}
-
-/// Text runs (`<w:t>`), tabs and breaks of WordprocessingML; a paragraph
-/// (`</w:p>`) ends a line.
-fn word_xml_text(xml: &str) -> String {
-    let mut out = String::new();
-    let mut rest = xml;
-    while let Some(i) = rest.find('<') {
-        let Some(j) = rest[i..].find('>') else { break };
-        let tag = &rest[i + 1..i + j];
-        rest = &rest[i + j + 1..];
-        let name = tag
-            .trim_end_matches('/')
-            .split_whitespace()
-            .next()
-            .unwrap_or("");
-        match name {
-            "w:t" if !tag.ends_with('/') => {
-                let end = rest.find("</w:t>").unwrap_or(rest.len());
-                out.push_str(&unescape(&rest[..end]));
-                rest = &rest[end..];
-            }
-            "w:tab" => out.push('\t'),
-            "w:br" | "w:cr" | "/w:p" => out.push('\n'),
-            _ => {}
-        }
-    }
-    out
-}
-
-fn unescape(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        let Some(end) = rest.find(';').filter(|e| *e <= 10) else {
-            out.push('&');
-            rest = &rest[1..];
-            continue;
-        };
-        let ent = &rest[1..end];
-        let ch = match ent {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            _ => ent
-                .strip_prefix("#x")
-                .and_then(|h| u32::from_str_radix(h, 16).ok())
-                .or_else(|| ent.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
-        };
-        match ch {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The message sent to the model for a question about a file's text: the
@@ -231,8 +222,21 @@ mod tests {
         assert_eq!(kind_of(Path::new("r.docx")), Ok(Kind::Word));
         assert_eq!(kind_of(Path::new("r.Pdf")), Ok(Kind::Pdf));
         assert_eq!(kind_of(Path::new("snip.jpeg")), Ok(Kind::Picture));
+        assert_eq!(kind_of(Path::new("old.DOC")), Ok(Kind::OldWord));
+        assert_eq!(kind_of(Path::new("deck.pptx")), Ok(Kind::Slides));
+        assert_eq!(kind_of(Path::new("parts.xls")), Ok(Kind::Sheet));
+        assert_eq!(kind_of(Path::new("parts.ods")), Ok(Kind::Sheet));
+        assert_eq!(kind_of(Path::new("page.htm")), Ok(Kind::Web));
+        assert_eq!(kind_of(Path::new("saved.mht")), Ok(Kind::Email));
+        assert_eq!(kind_of(Path::new("mail.msg")), Ok(Kind::Outlook));
+        assert_eq!(kind_of(Path::new("data.csv")), Ok(Kind::Text));
+        assert_eq!(kind_of(Path::new("photo.heic")), Ok(Kind::Picture));
         let e = kind_of(Path::new("setup.exe")).unwrap_err();
-        assert!(e.starts_with("I can't read .exe files."), "{e}");
+        assert!(
+            e.starts_with("I can't read .exe files. I can read text, Word,"),
+            "{e}"
+        );
+        assert!(kind_of(Path::new("old.ppt")).unwrap_err().contains(".pptx"));
     }
 
     #[test]
@@ -349,11 +353,37 @@ mod tests {
     }
 
     #[test]
-    fn entities_and_stray_ampersands() {
+    fn web_pages_and_mislabelled_spreadsheets() {
+        let d = scratch("web");
+        let page = d.join("p.html");
+        fs::write(
+            &page,
+            "<html><head><style>p{}</style></head><body><p>Hi &amp; bye</p></body></html>",
+        )
+        .unwrap();
+        assert_eq!(read_text(&page, Kind::Web, 100).unwrap().0, "Hi & bye");
+        // Exports often give comma-separated text or a web page an .xls name.
+        let csv = d.join("export.xls");
+        fs::write(&csv, "part,qty\nbolt,4\n").unwrap();
         assert_eq!(
-            unescape("a &lt;b&gt; &quot;c&apos; &#65; & d &bogus; e"),
-            "a <b> \"c' A & d &bogus; e"
+            read_text(&csv, Kind::Sheet, 100).unwrap().0,
+            "part,qty\nbolt,4"
         );
+        let html = d.join("report.xls");
+        fs::write(&html, "<table><tr><td>A</td><td>B</td></tr></table>").unwrap();
+        assert_eq!(read_text(&html, Kind::Sheet, 100).unwrap().0, "| A | B");
+        let catalogue = d.join("de.msg");
+        fs::write(&catalogue, "::msgcat::mcset de \"Yes\" \"Ja\"\n").unwrap();
+        assert_eq!(
+            read_text(&catalogue, Kind::Outlook, 100).unwrap().0,
+            "::msgcat::mcset de \"Yes\" \"Ja\""
+        );
+        let junk = d.join("junk.xlsx");
+        fs::write(&junk, [0u8, 1, 2, 0]).unwrap();
+        assert!(read_text(&junk, Kind::Sheet, 100)
+            .unwrap_err()
+            .contains("spreadsheet"));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

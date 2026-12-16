@@ -175,7 +175,7 @@ const HELP: &str = "\
 - `/meetings` (today's, from your calendar) · `/meetings tomorrow` · `/meetings join` · `/meetings update`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
-- Drop a file (text, Word, PDF or a picture) on me or the chat, then ask about it.
+- Drop a file (text, Word, Excel, PowerPoint, PDF, email, ebook, zip or a picture) on me or the chat, then ask about it.
 - Ctrl+Alt+Shift+S takes a picture of the window you're in to ask about; `/screen` does it from here. `/detach` drops what's waiting to be sent.
 
 **Wardrobe and treats**

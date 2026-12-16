@@ -384,7 +384,7 @@ pub(crate) fn file_name(name: &str) -> Option<String> {
 }
 
 /// A page's words, without its markup.
-fn page_text(html: &str) -> String {
+pub(crate) fn page_text(html: &str) -> String {
     let mut out = String::new();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
