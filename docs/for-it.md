@@ -97,8 +97,8 @@ There is no telemetry.
 The SHA-256 of an installer:
 
 ```powershell
-Get-FileHash .\LittleGuy-Setup-0.1.3.exe -Algorithm SHA256
+Get-FileHash .\LittleGuy-Setup-0.1.4.exe -Algorithm SHA256
 ```
 
-It should match the one on the release page. For 0.1.3 that is
-`dc82e4cce461660c5046156951d49d8250c25601564a23513e5f5ac58e06fd04`.
+It should match the one on the release page. For 0.1.4 that is
+`84d93a1c6c90ec6fed8e088532bbaec1c74a0fbc42d528889689b32b7f96f4c5`.
