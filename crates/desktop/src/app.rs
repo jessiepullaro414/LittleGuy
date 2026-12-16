@@ -50,8 +50,8 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{
-    SHQueryUserNotificationState, ShellExecuteW, QUNS_BUSY, QUNS_PRESENTATION_MODE,
-    QUNS_RUNNING_D3D_FULL_SCREEN,
+    DragAcceptFiles, SHQueryUserNotificationState, ShellExecuteW, HDROP, QUNS_BUSY,
+    QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -98,6 +98,8 @@ const WM_NOTES: u32 = WM_APP + 11;
 const WM_UPDATE: u32 = WM_APP + 12;
 /// The calendar has been read (posted from its thread).
 const WM_CALENDAR: u32 = WM_APP + 13;
+/// A dropped file or a window's picture is ready (posted from its thread).
+const WM_ATTACH: u32 = WM_APP + 14;
 /// Read the calendar again.
 const TIMER_CALENDAR: usize = 10;
 /// A meeting is coming up.
@@ -116,6 +118,9 @@ thread_local! {
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
 }
 static SPRITE_HWND: AtomicIsize = AtomicIsize::new(0);
+/// The last window in front that isn't one of ours: what `/screen` takes a
+/// picture of, since typing it puts the chat in front.
+static LAST_OTHER: AtomicIsize = AtomicIsize::new(0);
 
 type BoxError = Box<dyn std::error::Error>;
 
@@ -228,6 +233,11 @@ struct App {
     calendar: Option<Arc<littleguy_calendar::Calendar>>,
     calendar_busy: bool,
     calendar_done: Arc<Mutex<Option<Result<littleguy_calendar::Calendar, String>>>>,
+    /// A dropped file or a window's picture, for the next message.
+    attached: Option<crate::attach::Attached>,
+    /// A file is being read, or a picture taken, on a thread.
+    attach_busy: bool,
+    attach_done: Arc<Mutex<Vec<Result<crate::attach::Attached, String>>>>,
     /// What last went wrong reading it, so that it is said once.
     calendar_trouble: Option<String>,
     /// Meetings already nudged about (`Meeting::key`).
@@ -527,6 +537,8 @@ pub fn run() -> Result<(), BoxError> {
         )?
     };
     SPRITE_HWND.store(sprite.0 as isize, Ordering::Relaxed);
+    // Files dropped on the pet are asked about.
+    unsafe { DragAcceptFiles(sprite, true) };
     TASKBAR_CREATED.with(|t| t.set(unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }));
 
     let clock = Instant::now();
@@ -585,6 +597,9 @@ pub fn run() -> Result<(), BoxError> {
         calendar: None,
         calendar_busy: false,
         calendar_done: Default::default(),
+        attached: None,
+        attach_busy: false,
+        attach_done: Default::default(),
         calendar_trouble: None,
         calendar_told: Default::default(),
         calendar_noted: Vec::new(),
@@ -651,6 +666,7 @@ pub fn run() -> Result<(), BoxError> {
     app.apply(out, 0);
     app.schedule();
     app.register_hotkey(false);
+    app.register_screen_hotkey(false);
     let first_run = app.first_run();
     APP.with(|a| *a.borrow_mut() = Some(app));
     if first_run {
@@ -1393,7 +1409,184 @@ impl App {
         if let Some(done) = self.run_command(text) {
             return done;
         }
+        if let Some(a) = self.attached.take() {
+            return self.send_attached(text, a);
+        }
         self.send_to_model(text, None)
+    }
+
+    /// Ask the model `question` about a dropped file or a window's picture.
+    /// If it can't be sent now, it is kept for the next message.
+    fn send_attached(&mut self, question: &str, a: crate::attach::Attached) -> Submitted {
+        let md = littleguy_work::fmt::md;
+        let Some(profile) = self.cfg.chat_profile() else {
+            let reply = format!(
+                "Asking about **{}** needs a model. Add one in Settings, or `/detach` to drop it.",
+                md(&a.name)
+            );
+            self.attached = Some(a);
+            return Submitted::Reply(reply);
+        };
+        if self.chat_turn.is_some() {
+            self.attached = Some(a);
+            return Submitted::Reply(
+                "I'm still answering your last message. Press Stop first.".into(),
+            );
+        }
+        let (msg, image) = a.ask(question);
+        if image.is_some() && !profile.supports_images {
+            return Submitted::Reply(format!(
+                "This model doesn't take pictures, so I've dropped **{}**. Send it again and I'll read its text instead.",
+                md(&a.name)
+            ));
+        }
+        tracing::info!(attached = ?a, "asking about an attachment");
+        self.send_to_model(&msg, image)
+    }
+
+    /// Read dropped files (the first; one at a time) on a thread.
+    fn attach_files(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+    ) -> Option<(String, Vec<(String, String)>)> {
+        let md = littleguy_work::fmt::md;
+        let first = paths.first()?.clone();
+        let name = first.file_name().map_or_else(
+            || first.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        if let Some(refused) = self.attach_refused() {
+            return Some((refused, Vec::new()));
+        }
+        let images = self.cfg.chat_profile().is_some_and(|p| p.supports_images);
+        let own = self.paths.root.clone();
+        let mut note = format!("Reading **{}**...", md(&name));
+        if paths.len() > 1 {
+            note = format!(
+                "I take one file at a time, so I'm reading **{}** first.",
+                md(&name)
+            );
+        }
+        self.attach_thread(move || crate::attach::from_file(&first, images, &own));
+        Some((note, Vec::new()))
+    }
+
+    /// Take a picture of `target` on a thread. Says why not, if it can't.
+    fn attach_window(&mut self, target: Option<HWND>) -> Result<String, String> {
+        let md = littleguy_work::fmt::md;
+        if let Some(refused) = self.attach_refused() {
+            return Err(refused);
+        }
+        let Some(target) = target.filter(|h| unsafe { IsWindow(Some(*h)) }.as_bool()) else {
+            let key = match littleguy_core::hotkey::Hotkey::parse(&self.cfg.app.screen_hotkey) {
+                Ok(Some(h)) => format!("press **{h}** there"),
+                _ => "come back and type `/screen`".into(),
+            };
+            return Err(format!(
+                "Click the window you want me to look at, then {key}."
+            ));
+        };
+        let title = crate::attach::window_title(target);
+        let images = self.cfg.chat_profile().is_some_and(|p| p.supports_images);
+        let hwnd = target.0 as isize;
+        self.attach_thread(move || crate::attach::from_window(HWND(hwnd as *mut _), images));
+        Ok(if title.is_empty() {
+            "Taking a picture of that window...".into()
+        } else {
+            format!("Taking a picture of **{}**...", md(&title))
+        })
+    }
+
+    /// Why a file or a picture can't be taken now, if it can't.
+    fn attach_refused(&self) -> Option<String> {
+        if self.cfg.chat_profile().is_none() {
+            return Some(
+                "To ask about files and windows I need a model. Add one in Settings.".into(),
+            );
+        }
+        self.attach_busy
+            .then(|| "I'm still busy with the last one. Give me a moment.".into())
+    }
+
+    fn attach_thread(
+        &mut self,
+        work: impl FnOnce() -> Result<crate::attach::Attached, String> + Send + 'static,
+    ) {
+        self.attach_busy = true;
+        let out = self.attach_done.clone();
+        let run = move || {
+            let got = work();
+            out.lock().unwrap_or_else(|e| e.into_inner()).push(got);
+            post_to_sprite(WM_ATTACH);
+        };
+        if let Err(e) = std::thread::Builder::new()
+            .name("littleguy-attach".into())
+            .spawn(run)
+        {
+            tracing::warn!(error = %e, "could not start the attach thread");
+            self.attach_busy = false;
+        }
+    }
+
+    /// WM_ATTACH: what to say about it, with buttons.
+    fn on_attach_done(&mut self) -> Vec<(String, Vec<(String, String)>)> {
+        let md = littleguy_work::fmt::md;
+        let done = std::mem::take(&mut *self.attach_done.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut out = Vec::new();
+        for got in done {
+            self.attach_busy = false;
+            match got {
+                Ok(a) => {
+                    tracing::info!(attached = ?a, "attachment ready");
+                    let detach = ("Don't send it".to_string(), "/detach".to_string());
+                    let (text, buttons) = if a.screen {
+                        (
+                            format!(
+                                "I've got a picture of **{}** ({}). Ask me about it in your next message.",
+                                md(&a.name),
+                                a.size()
+                            ),
+                            vec![
+                                ("What's this?".to_string(), "What am I looking at here?".to_string()),
+                                ("Any problems?".to_string(), "Do you see any errors or problems here?".to_string()),
+                                detach,
+                            ],
+                        )
+                    } else {
+                        (
+                            format!(
+                                "I've got **{}** ({}). Ask me about it in your next message.",
+                                md(&a.name),
+                                a.size()
+                            ),
+                            vec![
+                                ("Sum it up".to_string(), "Sum this up for me.".to_string()),
+                                ("Explain it".to_string(), "Explain this to me.".to_string()),
+                                detach,
+                            ],
+                        )
+                    };
+                    self.attached = Some(a);
+                    out.push((text, buttons));
+                }
+                Err(e) => {
+                    self.feed(Input::Error);
+                    out.push((md(&e), Vec::new()));
+                }
+            }
+        }
+        out
+    }
+
+    /// `/detach`: drop what was going to go with the next message.
+    fn detach_command(&mut self) -> Result<String, String> {
+        match self.attached.take() {
+            Some(a) => Ok(format!(
+                "Dropped **{}**; it won't be sent.",
+                littleguy_work::fmt::md(&a.name)
+            )),
+            None => Ok("Nothing is waiting to be sent.".into()),
+        }
     }
 
     /// Send `text` (and a picture, as a `data:` URL) to the chat's model.
@@ -1701,6 +1894,11 @@ impl App {
             "focus" => crate::focus::parse(rest).and_then(|r| self.focus_command(r)),
             "digest" => crate::digest::parse(rest).and_then(|r| self.digest_command(r)),
             "remind" | "reminder" | "reminders" => self.remind_command(rest),
+            "screen" => {
+                let target = HWND(LAST_OTHER.load(Ordering::Relaxed) as *mut _);
+                self.attach_window((!target.is_invalid()).then_some(target))
+            }
+            "detach" => self.detach_command(),
             "roll" => crate::fun::roll(rest, &mut dice()),
             "flip" => Ok(crate::fun::flip(&mut dice())),
             "context" => Ok(self.context_reply()),
@@ -1817,7 +2015,13 @@ impl App {
             Request::Remember => match &self.store {
                 Some(st) => st
                     .add_memory(&ws, text.trim(), littleguy_store::MemorySource::User, now)
-                    .map(|m| format!("Got it, I'll remember that (**M{}**).", m.seq))
+                    .and_then(|m| st.set_memory_pinned(&ws, &m.id, true, now).map(|()| m))
+                    .map(|m| {
+                        format!(
+                            "Got it, I'll keep that in mind in every chat here (**M{}**).",
+                            m.seq
+                        )
+                    })
                     .map_err(err),
                 None => Err("Memories need the local database, and it isn't available.".into()),
             },
@@ -3298,6 +3502,7 @@ impl App {
         }
         self.reset_conversation();
         self.transcript_stale = false;
+        self.attached = None;
         Submitted::Reset {
             transcript: Vec::new(),
             reply: format!(
@@ -5168,11 +5373,12 @@ impl App {
     /// for each problem, or every time when it was just changed (`chosen`).
     fn register_hotkey(&mut self, chosen: bool) {
         let spec = self.cfg.app.hotkey.clone();
-        let mut got = crate::hotkey::register(self.sprite, &spec);
+        let mut got = crate::hotkey::register(self.sprite, crate::hotkey::ID, &spec);
         let mut problem = got.as_ref().err().cloned();
         if problem.is_some() && spec == littleguy_core::hotkey::DEFAULT_HOTKEY {
             // The default is popular: use another rather than none.
-            let spare = crate::hotkey::register(self.sprite, crate::hotkey::SPARE);
+            let spare =
+                crate::hotkey::register(self.sprite, crate::hotkey::ID, crate::hotkey::SPARE);
             if let Ok(Some(h)) = &spare {
                 problem = Some(format!(
                     "{spec} is already used by another app, so {h} opens the chat instead. You can pick another in Settings (Companion)."
@@ -5196,6 +5402,38 @@ impl App {
         }
         if !problem.is_empty() {
             tracing::warn!(%problem, "chat hotkey not as set");
+            if chosen || said != problem {
+                let ws = self.workspace.0.clone();
+                self.job_note(&ws, &littleguy_work::fmt::md(&problem));
+            }
+        }
+    }
+
+    /// Register the screen hotkey. A problem is said in the chat once, or
+    /// every time it was just changed (`chosen`).
+    fn register_screen_hotkey(&mut self, chosen: bool) {
+        let spec = self.cfg.app.screen_hotkey.clone();
+        let problem = match crate::hotkey::register(self.sprite, crate::hotkey::SCREEN_ID, &spec) {
+            Ok(Some(h)) => {
+                tracing::info!(hotkey = %h, "screen hotkey registered");
+                String::new()
+            }
+            Ok(None) => {
+                tracing::info!("screen hotkey off");
+                String::new()
+            }
+            Err(e) => e,
+        };
+        let said = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_setting("screen_hotkey_problem").ok().flatten())
+            .unwrap_or_default();
+        if said != problem {
+            self.save_setting("screen_hotkey_problem", &problem);
+        }
+        if !problem.is_empty() {
+            tracing::warn!(%problem, "screen hotkey not as set");
             if chosen || said != problem {
                 let ws = self.workspace.0.clone();
                 self.job_note(&ws, &littleguy_work::fmt::md(&problem));
@@ -5230,6 +5468,11 @@ impl App {
                     String::new()
                 } else {
                     base.app.hotkey.clone()
+                },
+                screen_hotkey: if base.app.screen_hotkey == "off" {
+                    String::new()
+                } else {
+                    base.app.screen_hotkey.clone()
                 },
                 quiet: self.quiet,
                 reduced_motion: self.reduced_motion,
@@ -5269,6 +5512,7 @@ impl App {
                     ..Default::default()
                 },
                 workspace: self.workspace.clone(),
+                memories: self.memory_rows(),
             },
             mcp_signed_in,
             base,
@@ -5290,8 +5534,55 @@ impl App {
     /// After Save: the same paths the tray uses for character, quiet and
     /// reduced motion (the database stays their source of truth); window
     /// order and the full-screen check follow the new config at once.
+    /// The open workspace's memories, for Settings.
+    fn memory_rows(&self) -> Vec<crate::ui::form::MemoryRow> {
+        let Some(store) = &self.store else {
+            return Vec::new();
+        };
+        match store.list_memories(&self.workspace.0) {
+            Ok(ms) => ms
+                .into_iter()
+                .map(|m| crate::ui::form::MemoryRow {
+                    id: m.id,
+                    seq: m.seq,
+                    text: m.text,
+                    pinned: m.pinned,
+                    by_model: m.source == littleguy_store::MemorySource::Model,
+                    pin: m.pinned,
+                    forget: false,
+                })
+                .collect(),
+            Err(e) => {
+                tracing::warn!(error = %e, "memories not listed for Settings");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Pin, unpin and forget what Settings said to.
+    fn apply_memory_changes(&mut self, ws: &str, changes: &[crate::ui::form::MemoryChange]) {
+        use crate::ui::form::MemoryChange;
+        let Some(store) = &self.store else { return };
+        let now = now_ms();
+        for c in changes {
+            let done = match c {
+                MemoryChange::Pin { id, pinned } => store.set_memory_pinned(ws, id, *pinned, now),
+                MemoryChange::Forget { id } => store.delete_memory(ws, id).map(|_| ()),
+            };
+            if let Err(e) = done {
+                tracing::warn!(error = %e, "memory change from Settings failed");
+            }
+        }
+        if !changes.is_empty() {
+            tracing::info!(changes = changes.len(), "memories changed in Settings");
+            self.touch_notes();
+        }
+    }
+
     fn apply_settings(&mut self, cfg: &AppConfig, applied: &settings::Applied) {
+        self.apply_memory_changes(&applied.workspace, &applied.memories);
         let hotkey_changed = cfg.app.hotkey != self.cfg.app.hotkey;
+        let screen_changed = cfg.app.screen_hotkey != self.cfg.app.screen_hotkey;
         let on_top = cfg.app.always_on_top;
         let on_top_changed = on_top != self.cfg.app.always_on_top;
         let removed: Vec<String> = self
@@ -5306,6 +5597,9 @@ impl App {
         self.show_context(None);
         if hotkey_changed {
             self.register_hotkey(true);
+        }
+        if screen_changed {
+            self.register_screen_hotkey(true);
         }
         self.update_mcp(&removed);
         self.sync_notes();
@@ -5469,6 +5763,43 @@ fn hotkey_pressed() {
     } else {
         show_chat();
     }
+}
+
+/// The screen hotkey: a picture of the window in front (or, if that's
+/// ours, the one before it) for the next message.
+fn screen_hotkey_pressed() {
+    let front = unsafe { GetForegroundWindow() };
+    let target = if is_ours(front) {
+        HWND(LAST_OTHER.load(Ordering::Relaxed) as *mut _)
+    } else {
+        front
+    };
+    let said = with_app(|a| a.attach_window((!target.is_invalid()).then_some(target)));
+    if let Some(said) = said {
+        show_chat();
+        match said {
+            Ok(t) => chat::push_note(&t),
+            Err(e) => chat::push_note(&e),
+        }
+    }
+}
+
+/// Files dropped on the pet or the chat.
+pub fn files_dropped(paths: Vec<std::path::PathBuf>) {
+    if let Some(Some((text, buttons))) = with_app(|a| a.attach_files(paths)) {
+        show_chat();
+        chat::push_note_with(&text, &buttons);
+    }
+}
+
+/// A window of this app (the pet, the chat, Settings, ...).
+fn is_ours(hwnd: HWND) -> bool {
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid == std::process::id()
 }
 
 fn toggle_chat() {
@@ -5971,6 +6302,28 @@ unsafe extern "system" fn sprite_proc(
                 hotkey_pressed();
                 After::Nothing
             }
+            WM_HOTKEY if wparam.0 as i32 == crate::hotkey::SCREEN_ID => {
+                screen_hotkey_pressed();
+                After::Nothing
+            }
+            WM_DROPFILES => {
+                files_dropped(crate::attach::dropped(HDROP(wparam.0 as *mut _)));
+                After::Nothing
+            }
+            WM_ATTACH => {
+                match with_app(App::on_attach_done) {
+                    Some(notes) => {
+                        if !notes.is_empty() {
+                            show_chat();
+                        }
+                        for (text, buttons) in notes {
+                            chat::push_note_with(&text, &buttons);
+                        }
+                    }
+                    None => look_later(hwnd),
+                }
+                After::Nothing
+            }
             WM_SCRIPT_DONE => {
                 if !jobs_tick(App::on_script_done) {
                     look_later(hwnd);
@@ -6155,12 +6508,15 @@ unsafe extern "system" fn sprite_proc(
 unsafe extern "system" fn on_foreground(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    _hwnd: HWND,
+    hwnd: HWND,
     _object: i32,
     _child: i32,
     _thread: u32,
     _time: u32,
 ) {
+    if !hwnd.is_invalid() && !is_ours(hwnd) {
+        LAST_OTHER.store(hwnd.0 as isize, Ordering::Relaxed);
+    }
     unsafe {
         let h = SPRITE_HWND.load(Ordering::Relaxed);
         if h != 0 {

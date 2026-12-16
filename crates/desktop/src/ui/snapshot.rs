@@ -455,6 +455,7 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         portraits,
         character: 0,
         hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
+        screen_hotkey: littleguy_core::hotkey::DEFAULT_SCREEN_HOTKEY.into(),
         quiet: theme_dark,
         reduced_motion: false,
         text_size: 0,
@@ -465,6 +466,45 @@ pub(super) fn sample_form(theme_dark: bool) -> (AppConfig, Form) {
         check_updates: true,
         limits: Default::default(),
         workspace: ("general".into(), "General".into()),
+        memories: {
+            let row =
+                |seq: i64, text: &str, pinned, by_model, pin, forget| super::form::MemoryRow {
+                    id: format!("m{seq}"),
+                    seq,
+                    text: text.into(),
+                    pinned,
+                    by_model,
+                    pin,
+                    forget,
+                };
+            vec![
+                row(1, "Sam owns the build box.", true, false, true, false),
+                row(
+                    2,
+                    "Release notes go out on Thursdays, after the team call.",
+                    true,
+                    false,
+                    true,
+                    true,
+                ),
+                row(
+                    3,
+                    "The staging server is staging.example.test.",
+                    false,
+                    true,
+                    true,
+                    false,
+                ),
+                row(
+                    4,
+                    "Prefers short answers with the command first.",
+                    false,
+                    true,
+                    false,
+                    false,
+                ),
+            ]
+        },
         cheats: super::form::CheatsForm {
             found: littleguy_rewards::CHEATS
                 .iter()

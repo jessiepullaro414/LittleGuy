@@ -555,8 +555,8 @@ fn read_tools() {
 fn context_block_is_labelled_and_bounded() {
     let s = store();
     ok(&s, "/remember Sam owns the build box");
-    ok(&s, "/pin 1");
     ok(&s, "/remember not pinned");
+    ok(&s, "/pin 2");
     ok(&s, "/task overdue thing due 2026-12-01");
     ok(&s, "/task later thing");
     for i in 0..30 {

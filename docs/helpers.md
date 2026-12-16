@@ -113,6 +113,43 @@ repository. A saved digest is not part of the next one.
 To save it every evening, make it a job:
 `/job add every weekday at 17:30 : /digest save`.
 
+## Files and windows: drop a file, or the screen hotkey
+
+**Drop a file** on the character or on the chat, then ask about it in your
+next message. It reads:
+
+- text files (logs, code, CSV, Markdown, anything that is text),
+- Word documents (`.docx`; the text, not pictures or tables' layout),
+- PDFs (their text; a scanned PDF has none, so send a picture of it instead),
+- pictures (PNG, JPEG, GIF, BMP, WebP, TIFF and whatever else Windows reads).
+
+**Ctrl+Alt+Shift+S** (Settings, Companion, "Screen hotkey") takes a picture
+of the window you're in. `/screen` in the chat takes one of the window you
+were in before the chat. It is the whole window, drawn as if nothing covered
+it; for part of the screen, snip with Win+Shift+S and use `/clip`.
+
+Either way the chat opens and says what it has ("I've got **report.pdf**
+(4,210 characters of text)"), with buttons to sum it up or explain it, and
+**Don't send it**. Your next message to the model carries it, once. `/detach`
+drops it, and so does `/new`.
+
+- One file at a time; text is cut at 12,000 characters, and files over
+  50 MB are refused.
+- Files that look like they hold keys or passwords (`.env`, `.pem`, SSH keys,
+  password vaults, Little Guy's own data folder; the same list as the
+  model's file tools) are refused.
+- Pictures go to a model with "Supports images" ticked, scaled to at most
+  1568 pixels and sent as PNG with that one message. The picture is not
+  saved.
+- For a model without pictures, Windows' own text recognition (OCR) reads
+  the text in the picture on this computer, offline, and that text is sent
+  instead. It needs a Windows OCR language (most installs have their display
+  language); the message says it was read by OCR and may have mistakes.
+- Text read from a file or a picture is part of your message, so it is kept
+  with the chat like anything else you send, and the model's server sees it.
+- Nothing is captured unless you press the hotkey or type `/screen`: there
+  is no background capture.
+
 ## Clipboard: `/clip`
 
 | Command | Does |

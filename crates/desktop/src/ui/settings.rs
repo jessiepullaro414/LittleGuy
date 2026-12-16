@@ -153,7 +153,12 @@ pub enum Ctl {
     CalBrowse,
     /// A character tile, by index into `CompanionForm::characters`.
     Char(usize),
+    /// A memory's Pin/Unpin and Forget/Keep, by index into
+    /// `CompanionForm::memories`.
+    MemPin(usize),
+    MemForget(usize),
     Hotkey,
+    ScreenHotkey,
     TextSize,
     Quiet,
     Reduced,
@@ -198,6 +203,7 @@ pub fn ctl_for_field(f: Field) -> Ctl {
         ),
         Field::Character => Ctl::Char(0),
         Field::Hotkey => Ctl::Hotkey,
+        Field::ScreenHotkey => Ctl::ScreenHotkey,
         Field::NotesFolder => Ctl::NotesFolder,
         Field::CalendarLink => Ctl::CalLink,
         Field::CalendarFile => Ctl::CalFile,
@@ -749,6 +755,9 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     );
     l.row();
 
+    // ---- Memories
+    memory_rows(&mut l, &f.companion, full)?;
+
     // ---- Notes
     l.section(
         "Notes",
@@ -897,6 +906,16 @@ pub fn build_layout(g: &Gfx, f: &Form) -> Result<Layout> {
     l.labelled("Chat hotkey", Ctl::Hotkey, 220.0, FieldKind::Edit)?;
     let h = l.text(
         "Opens the chat from any app. Leave empty for none.",
+        &g.small,
+        FIELD_X,
+        l.y - 6.0,
+        full,
+        Tone::Muted,
+    )?;
+    l.y += h + 10.0;
+    l.labelled("Screen hotkey", Ctl::ScreenHotkey, 220.0, FieldKind::Edit)?;
+    let h = l.text(
+        "Sends a picture of the window you're in to the chat, to ask about. Only when you press it. Leave empty for none.",
         &g.small,
         FIELD_X,
         l.y - 6.0,
@@ -1420,6 +1439,82 @@ fn always_row(l: &mut Lay<'_>, i: usize, s: &ServerForm, full: f32) -> Result<()
     Ok(())
 }
 
+/// Memories shown in Settings; `/memories` in the chat lists them all.
+const MEM_SHOWN: usize = 40;
+
+/// The open workspace's memories, each with Pin/Unpin and Forget/Keep.
+fn memory_rows(l: &mut Lay<'_>, c: &CompanionForm, full: f32) -> Result<()> {
+    let note = format!(
+        "What I remember in {}. Pinned ones go into every chat here; I look the others up when I need them. Type \"/remember ...\" in the chat to add one. Changes apply when you save.",
+        c.workspace.1
+    );
+    l.section("Memories", Some(&note))?;
+    if c.memories.is_empty() {
+        let h = l.text(
+            "Nothing yet. Type \"/remember ...\" in the chat, or ask me to remember something.",
+            &l.g.small,
+            PAD_X,
+            l.y,
+            full,
+            Tone::Muted,
+        )?;
+        l.y += h;
+        return Ok(());
+    }
+    let w = FIELD_R - PAD_X - 2.0 * LINK_W - 16.0;
+    for (i, m) in c.memories.iter().take(MEM_SHOWN).enumerate() {
+        let mut text = format!("M{}  {}", m.seq, littleguy_work::fmt::clip(&m.text, 160));
+        let mut said = Vec::new();
+        if m.forget {
+            said.push("forgotten when you save");
+        } else if m.pin != m.pinned {
+            said.push(if m.pin {
+                "pinned when you save"
+            } else {
+                "unpinned when you save"
+            });
+        } else if m.pinned {
+            said.push("pinned");
+        }
+        if m.by_model {
+            said.push("saved by the model");
+        }
+        if !said.is_empty() {
+            text.push_str(&format!("  ({})", said.join(", ")));
+        }
+        let tone = if m.forget { Tone::Muted } else { Tone::Text };
+        let h = metrics(&l.g.layout(&text, &l.g.small, w)?)?.height;
+        let y = l.y + ((FIELD_H - h) / 2.0).max(0.0);
+        l.text(&text, &l.g.small, PAD_X, y, w, tone)?;
+        l.button(
+            Ctl::MemPin(i),
+            FIELD_R - 2.0 * LINK_W - 8.0,
+            LINK_W,
+            if m.pin { "Unpin" } else { "Pin" },
+            ButtonStyle::Link,
+            !m.forget,
+        );
+        l.button(
+            Ctl::MemForget(i),
+            FIELD_R - LINK_W,
+            LINK_W,
+            if m.forget { "Keep" } else { "Forget" },
+            ButtonStyle::Link,
+            true,
+        );
+        l.y += h.max(FIELD_H) + 8.0;
+    }
+    if c.memories.len() > MEM_SHOWN {
+        let more = format!(
+            "And {} more: type \"/memories\" in the chat to see them all.",
+            c.memories.len() - MEM_SHOWN
+        );
+        let h = l.text(&more, &l.g.small, PAD_X, l.y + 4.0, full, Tone::Muted)?;
+        l.y += h + 4.0;
+    }
+    Ok(())
+}
+
 fn ask_again_label(s: &ServerForm) -> &'static str {
     if s.ask_again {
         "Keep"
@@ -1470,6 +1565,10 @@ fn field_text(f: &Form, ctl: Ctl) -> (String, Option<&'static str>) {
         Ctl::Hotkey => (
             f.companion.hotkey.clone(),
             Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
+        ),
+        Ctl::ScreenHotkey => (
+            f.companion.screen_hotkey.clone(),
+            Some(littleguy_core::hotkey::DEFAULT_SCREEN_HOTKEY),
         ),
         Ctl::NotesFolder => (f.companion.notes.folder.clone(), None),
         Ctl::CalLink => (String::new(), key_cue(f.companion.calendar.link)),
@@ -1817,6 +1916,9 @@ pub struct Applied {
     pub reduced_motion: bool,
     /// In percent; 0 for Windows' own.
     pub text_size: u32,
+    /// The workspace Settings showed, and what to do to its memories.
+    pub workspace: String,
+    pub memories: Vec<super::form::MemoryChange>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -1946,6 +2048,7 @@ struct Fixed {
     cal_file: HWND,
     cal_browse: HWND,
     hotkey: HWND,
+    screen_hotkey: HWND,
     text_size: HWND,
     /// One combo per entry of [`LIMITS`].
     limits: [HWND; 4],
@@ -2010,6 +2113,9 @@ struct Settings {
     tiles: Vec<HWND>,
     /// One box per cheat code that can be on or off (none for the others).
     cheat_on: Vec<HWND>,
+    /// Link buttons of the memories shown.
+    mem_pin: Vec<HWND>,
+    mem_forget: Vec<HWND>,
     font: HFONT,
     line_px: i32,
     layout: Layout,
@@ -2250,6 +2356,8 @@ fn create(data: OpenData) -> Result<Option<HWND>> {
             fixed: Fixed::default(),
             tiles: Vec::new(),
             cheat_on: Vec::new(),
+            mem_pin: Vec::new(),
+            mem_forget: Vec::new(),
             font,
             line_px,
             layout,
@@ -2495,6 +2603,12 @@ impl Settings {
                 Some(littleguy_core::hotkey::DEFAULT_HOTKEY),
                 false,
             )?,
+            screen_hotkey: self.edit(
+                &self.form.companion.screen_hotkey,
+                false,
+                Some(littleguy_core::hotkey::DEFAULT_SCREEN_HOTKEY),
+                false,
+            )?,
             text_size: self.combo()?,
             limits: [self.combo()?, self.combo()?, self.combo()?, self.combo()?],
             quiet: self.check(quiet, true, false)?,
@@ -2535,6 +2649,13 @@ impl Settings {
             })
             .collect::<Result<_>>()?;
         self.tick_cheats();
+        let shown = c.memories.len().min(MEM_SHOWN);
+        self.mem_pin = (0..shown)
+            .map(|_| self.button(self.body, "", F_LINK, true))
+            .collect::<Result<_>>()?;
+        self.mem_forget = (0..shown)
+            .map(|_| self.button(self.body, "", F_LINK, true))
+            .collect::<Result<_>>()?;
         PORTRAITS.with(|p| *p.borrow_mut() = c.portraits.clone());
         SEL.set(c.character);
         FRAME.set(0);
@@ -2804,6 +2925,7 @@ impl Settings {
             Ctl::CalBrowse => f.cal_browse,
             Ctl::Char(i) => *self.tiles.get(i)?,
             Ctl::Hotkey => f.hotkey,
+            Ctl::ScreenHotkey => f.screen_hotkey,
             Ctl::TextSize => f.text_size,
             Ctl::Limit(i) => *f.limits.get(i)?,
             Ctl::Quiet => f.quiet,
@@ -2815,6 +2937,8 @@ impl Settings {
             Ctl::Cheat => f.cheat,
             Ctl::CheatEnter => f.cheat_enter,
             Ctl::CheatOn(i) => *self.cheat_on.get(i)?,
+            Ctl::MemPin(i) => *self.mem_pin.get(i)?,
+            Ctl::MemForget(i) => *self.mem_forget.get(i)?,
             Ctl::M(i, c) => self.models.get(i)?.get(c),
             Ctl::S(i, c) => self.servers.get(i)?.get(c),
         };
@@ -2844,6 +2968,7 @@ impl Settings {
             (Ctl::CalFile, f.cal_file),
             (Ctl::CalBrowse, f.cal_browse),
             (Ctl::Hotkey, f.hotkey),
+            (Ctl::ScreenHotkey, f.screen_hotkey),
             (Ctl::TextSize, f.text_size),
             (Ctl::Quiet, f.quiet),
             (Ctl::Reduced, f.reduced),
@@ -2863,6 +2988,12 @@ impl Settings {
         }
         if let Some(i) = self.cheat_on.iter().position(|t| *t == h) {
             return Some(Ctl::CheatOn(i));
+        }
+        if let Some(i) = self.mem_pin.iter().position(|t| *t == h) {
+            return Some(Ctl::MemPin(i));
+        }
+        if let Some(i) = self.mem_forget.iter().position(|t| *t == h) {
+            return Some(Ctl::MemForget(i));
         }
         if let Some(i) = self.fixed.limits.iter().position(|t| *t == h) {
             return Some(Ctl::Limit(i));
@@ -3060,6 +3191,7 @@ impl Settings {
                 self.fixed.cal_file,
                 self.fixed.cal_browse,
                 self.fixed.hotkey,
+                self.fixed.screen_hotkey,
                 self.fixed.text_size,
                 self.fixed.quiet,
                 self.fixed.reduced,
@@ -3069,6 +3201,8 @@ impl Settings {
                 self.fixed.updates,
             ])
             .chain(self.cheat_on.iter().copied())
+            .chain(self.mem_pin.iter().copied())
+            .chain(self.mem_forget.iter().copied())
             .chain(self.fixed.limits)
             .filter(|h| !h.is_invalid())
             .collect();
@@ -3199,10 +3333,13 @@ impl Settings {
             .flat_map(|m| m.all())
             .chain(self.servers.iter().flat_map(|s| s.all()))
             .chain(self.tiles.iter().copied())
+            .chain(self.mem_pin.iter().copied())
+            .chain(self.mem_forget.iter().copied())
             .chain(self.fixed.limits)
             .chain([
                 self.fixed.profile,
                 self.fixed.hotkey,
+                self.fixed.screen_hotkey,
                 self.fixed.text_size,
                 self.fixed.save,
                 self.fixed.cancel,
@@ -3509,6 +3646,18 @@ impl Settings {
             Ctl::Reduced => self.start_anim(),
             Ctl::CheatEnter => return Action::Cheat,
             Ctl::CheatOn(i) => return Action::CheatOn(i),
+            Ctl::MemPin(i) | Ctl::MemForget(i) => {
+                self.read_controls();
+                if let Some(m) = self.form.companion.memories.get_mut(i) {
+                    match ctl {
+                        Ctl::MemForget(_) => m.forget = !m.forget,
+                        _ if !m.forget => m.pin = !m.pin,
+                        _ => {}
+                    }
+                }
+                self.rebuild();
+                self.invalidate_all();
+            }
             _ => {}
         }
         Action::None
@@ -3547,6 +3696,7 @@ impl Settings {
         // The character is already in the form: tiles set it when picked.
         let comp = &mut self.form.companion;
         comp.hotkey = super::window_text(f.hotkey);
+        comp.screen_hotkey = super::window_text(f.screen_hotkey);
         let size = unsafe { SendMessageW(f.text_size, CB_GETCURSEL, None, None) }.0;
         comp.text_size = match size {
             1.. => super::TEXT_SIZES
@@ -4181,6 +4331,7 @@ fn save() {
                             Field::CalendarLink => "the calendar's link".into(),
                             Field::Character
                             | Field::Hotkey
+                            | Field::ScreenHotkey
                             | Field::NotesFolder
                             | Field::CalendarFile
                             | Field::TeamsClient
@@ -4202,6 +4353,8 @@ fn save() {
                 quiet: c.quiet,
                 reduced_motion: c.reduced_motion,
                 text_size: c.text_size,
+                workspace: c.workspace.0.clone(),
+                memories: super::form::memory_changes(&c.memories),
             },
         })
     });

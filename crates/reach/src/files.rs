@@ -394,7 +394,7 @@ pub fn find(dir: &Path, want: &str, own: &Path, stop: crate::Stop) -> Result<Str
     Ok(out)
 }
 
-fn decode(b: &[u8]) -> Option<String> {
+pub(crate) fn decode(b: &[u8]) -> Option<String> {
     let wide = |b: &[u8], f: fn([u8; 2]) -> u16| {
         let w: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| f(*c)).collect();
         String::from_utf16_lossy(&w)

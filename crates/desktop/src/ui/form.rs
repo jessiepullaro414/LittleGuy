@@ -139,6 +139,48 @@ pub struct CheatsForm {
     pub said: String,
 }
 
+/// One memory of the open workspace, and what Save is to do with it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct MemoryRow {
+    pub id: String,
+    /// Shown as `Mn`.
+    pub seq: i64,
+    pub text: String,
+    /// As saved.
+    pub pinned: bool,
+    /// The model saved it (`memory_save`), not you.
+    pub by_model: bool,
+    /// Pinned after Save.
+    pub pin: bool,
+    /// Deleted on Save.
+    pub forget: bool,
+}
+
+/// What Save does to one memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MemoryChange {
+    Pin { id: String, pinned: bool },
+    Forget { id: String },
+}
+
+/// The changes to make to the memories, in order.
+pub fn memory_changes(rows: &[MemoryRow]) -> Vec<MemoryChange> {
+    rows.iter()
+        .filter_map(|m| {
+            if m.forget {
+                Some(MemoryChange::Forget { id: m.id.clone() })
+            } else if m.pin != m.pinned {
+                Some(MemoryChange::Pin {
+                    id: m.id.clone(),
+                    pinned: m.pin,
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct NotesForm {
     pub on: bool,
@@ -201,6 +243,8 @@ pub struct CompanionForm {
     pub character: usize,
     /// The chat hotkey as typed ("Ctrl+Alt+Space"; empty for none).
     pub hotkey: String,
+    /// The screen hotkey as typed ("Ctrl+Alt+Shift+S"; empty for none).
+    pub screen_hotkey: String,
     pub quiet: bool,
     pub reduced_motion: bool,
     /// In percent; 0 for Windows' own, which is `windows_text_size`.
@@ -216,6 +260,8 @@ pub struct CompanionForm {
     pub limits: littleguy_core::config::LimitsSection,
     /// The open workspace: (id, name).
     pub workspace: (String, String),
+    /// The open workspace's memories (pinned first).
+    pub memories: Vec<MemoryRow>,
     pub cheats: CheatsForm,
     pub notes: NotesForm,
     pub mail: MailForm,
@@ -260,6 +306,7 @@ pub enum Field {
     Server(usize, SField),
     Character,
     Hotkey,
+    ScreenHotkey,
     NotesFolder,
     CalendarLink,
     CalendarFile,
@@ -507,6 +554,17 @@ impl Form {
             Ok(None) => "off".into(),
             Err(e) => return Err(FormError::at(Field::Hotkey, format!("Chat hotkey: {e}."))),
         };
+        cfg.app.screen_hotkey =
+            match littleguy_core::hotkey::Hotkey::parse(&self.companion.screen_hotkey) {
+                Ok(Some(h)) => h.to_string(),
+                Ok(None) => "off".into(),
+                Err(e) => {
+                    return Err(FormError::at(
+                        Field::ScreenHotkey,
+                        format!("Screen hotkey: {e}."),
+                    ))
+                }
+            };
         let notes = &self.companion.notes;
         cfg.notes.on = notes.on;
         cfg.notes.recap = notes.recap;
@@ -743,6 +801,9 @@ impl Form {
         if msg.starts_with("app.hotkey") {
             return Some(Field::Hotkey);
         }
+        if msg.starts_with("app.screen_hotkey") {
+            return Some(Field::ScreenHotkey);
+        }
         if msg.starts_with("notes.folder") {
             return Some(Field::NotesFolder);
         }
@@ -916,6 +977,7 @@ mod tests {
             portraits: Vec::new(),
             character: 0,
             hotkey: littleguy_core::hotkey::DEFAULT_HOTKEY.into(),
+            screen_hotkey: littleguy_core::hotkey::DEFAULT_SCREEN_HOTKEY.into(),
             quiet: false,
             reduced_motion: false,
             text_size: 0,
@@ -926,6 +988,7 @@ mod tests {
             check_updates: true,
             limits: Default::default(),
             workspace: ("ws-1".into(), "General".into()),
+            memories: Vec::new(),
             cheats: CheatsForm::default(),
             notes: NotesForm {
                 recap: true,
@@ -1225,6 +1288,57 @@ mod tests {
         let e = f.to_config(&cfg).unwrap_err();
         assert_eq!(e.field, Some(Field::Hotkey));
         assert!(e.message.starts_with("Chat hotkey:"), "{}", e.message);
+    }
+
+    #[test]
+    fn memory_changes_are_only_what_changed() {
+        let row = |id: &str, pinned, pin, forget| MemoryRow {
+            id: id.into(),
+            seq: 1,
+            text: "t".into(),
+            pinned,
+            by_model: false,
+            pin,
+            forget,
+        };
+        let rows = [
+            row("a", true, true, false),
+            row("b", false, true, false),
+            row("c", true, false, false),
+            row("d", true, false, true),
+        ];
+        assert_eq!(
+            memory_changes(&rows),
+            vec![
+                MemoryChange::Pin {
+                    id: "b".into(),
+                    pinned: true
+                },
+                MemoryChange::Pin {
+                    id: "c".into(),
+                    pinned: false
+                },
+                MemoryChange::Forget { id: "d".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn screen_hotkey_flows_through_and_is_checked() {
+        let cfg = base();
+        let mut f = Form::from_config(&cfg, &none, companion());
+        f.companion.screen_hotkey = "win + shift + k".into();
+        assert_eq!(f.to_config(&cfg).unwrap().app.screen_hotkey, "Shift+Win+K");
+        f.companion.screen_hotkey = String::new();
+        assert_eq!(f.to_config(&cfg).unwrap().app.screen_hotkey, "off");
+        f.companion.screen_hotkey = "S".into();
+        let e = f.to_config(&cfg).unwrap_err();
+        assert_eq!(e.field, Some(Field::ScreenHotkey));
+        assert!(e.message.starts_with("Screen hotkey:"), "{}", e.message);
+        // The same keys as the chat's: the config says no, at that field.
+        f.companion.screen_hotkey = f.companion.hotkey.clone();
+        let e = f.to_config(&cfg).unwrap_err();
+        assert_eq!(e.field, Some(Field::ScreenHotkey), "{}", e.message);
     }
 
     #[test]

@@ -90,6 +90,12 @@ release install puts `packs/` next to `little-guy.exe`.
   character works through with you; `/digest` sums up today's commits, tasks
   and journal; `/clip` asks about, or keeps, what's on the clipboard,
   screenshots included.
+- **Ask about a file or a window** ([docs/helpers.md](docs/helpers.md)):
+  drop a text file, Word document, PDF or picture on the character, or press
+  **Ctrl+Alt+Shift+S** for a picture of the window you're in, then ask. A
+  model without pictures gets the text Windows reads in it, on this PC.
+- **Memories**: `/remember` keeps a fact in every chat in the workspace;
+  Settings lists them, to pin or forget.
 - **The web, files and GitHub Actions** ([docs/reach.md](docs/reach.md)):
   `/watch gh owner/repo then get files` waits for a run and saves what it
   made; `/get <address>` saves a file; and the model can read pages and files

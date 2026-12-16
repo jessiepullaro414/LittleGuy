@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Drop a file on the pet**: text files, Word documents, PDFs and pictures
+  dropped on the character or the chat go with your next message, to ask
+  about. Files that look like they hold keys or passwords are refused.
+- **Ask about my screen**: **Ctrl+Alt+Shift+S** (or `/screen`) takes a
+  picture of the window you're in for the next message. A model without
+  pictures gets the text Windows reads in it, on this computer. Only when you
+  press it. `/detach` drops what's waiting.
+- **Memories**: `/remember` now keeps the fact in every chat in the
+  workspace (pinned), and Settings lists the memories, to pin, unpin or
+  forget.
+
 ## 0.1.3 - 2026-12-14
 
 - **Always allow, for changes too**: an approval card now offers **Always

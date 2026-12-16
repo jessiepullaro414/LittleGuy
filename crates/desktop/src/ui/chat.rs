@@ -31,7 +31,7 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+    DefSubclassProc, DragAcceptFiles, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW, HDROP,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -495,6 +495,8 @@ fn create(dpi: u32, topmost: bool) -> Result<()> {
             None,
         )?;
         let _ = SetWindowSubclass(edit, Some(edit_proc), 1, 0);
+        // Files dropped on the chat are asked about, as on the pet.
+        DragAcceptFiles(hwnd, true);
         SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(MAX_INPUT_CHARS)), None);
         SendMessageW(edit, EM_SETMARGINS, Some(WPARAM(3)), Some(LPARAM(0)));
         let tail_hwnd = CreateWindowExW(
@@ -1987,6 +1989,10 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             }
             // Anchored to the walrus: the panel is not dragged around.
             WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
+            WM_DROPFILES => {
+                crate::app::files_dropped(crate::attach::dropped(HDROP(wp.0 as *mut _)));
+                return LRESULT(0);
+            }
             WM_CTLCOLOREDIT => {
                 if let Some(st) = EDIT_STYLE.get() {
                     let dc = HDC(wp.0 as *mut _);

@@ -50,6 +50,8 @@ pub const COMMANDS: &[Command] = &[
     ("/meetings", "today's meetings from your calendar"),
     ("/digest", "wrap up the day"),
     ("/clip", "use what's on the clipboard"),
+    ("/screen", "a picture of your last window, to ask about"),
+    ("/detach", "don't send the dropped file or picture"),
     ("/wear", "put something on"),
     ("/unwear", "take something off"),
     ("/outfit", "save or wear a whole outfit"),

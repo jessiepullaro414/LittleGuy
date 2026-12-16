@@ -249,10 +249,18 @@ pub struct AppSection {
     /// empty or "off" for none. See [`crate::hotkey::Hotkey::parse`].
     #[serde(skip_serializing_if = "is_default_hotkey")]
     pub hotkey: String,
+    /// Global shortcut that sends a picture of the window you're in to the
+    /// chat ("Ctrl+Alt+Shift+S"); empty or "off" for none.
+    #[serde(skip_serializing_if = "is_default_screen_hotkey")]
+    pub screen_hotkey: String,
 }
 
 fn is_default_hotkey(s: &String) -> bool {
     s == crate::hotkey::DEFAULT_HOTKEY
+}
+
+fn is_default_screen_hotkey(s: &String) -> bool {
+    s == crate::hotkey::DEFAULT_SCREEN_HOTKEY
 }
 
 impl Default for AppSection {
@@ -267,6 +275,7 @@ impl Default for AppSection {
             scale: 0,
             chat_model: None,
             hotkey: crate::hotkey::DEFAULT_HOTKEY.into(),
+            screen_hotkey: crate::hotkey::DEFAULT_SCREEN_HOTKEY.into(),
         }
     }
 }
@@ -567,6 +576,13 @@ impl AppConfig {
         }
         if let Err(e) = crate::hotkey::Hotkey::parse(&self.app.hotkey) {
             return bad(format!("app.hotkey: {e}"));
+        }
+        match crate::hotkey::Hotkey::parse(&self.app.screen_hotkey) {
+            Err(e) => return bad(format!("app.screen_hotkey: {e}")),
+            Ok(Some(s)) if crate::hotkey::Hotkey::parse(&self.app.hotkey) == Ok(Some(s)) => {
+                return bad(format!("app.screen_hotkey: {s} is already the chat hotkey"));
+            }
+            Ok(_) => {}
         }
         for d in &self.digest.folders {
             if !d.is_absolute() {
@@ -1058,6 +1074,24 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn screen_hotkey_defaults_quietly_and_must_differ() {
+        let c = AppConfig::parse("").unwrap();
+        assert_eq!(c.app.screen_hotkey, "Ctrl+Alt+Shift+S");
+        assert!(!toml::to_string(&c).unwrap().contains("screen_hotkey"));
+        let c = AppConfig::parse("[app]\nscreen_hotkey = \"off\"\n").unwrap();
+        assert!(toml::to_string(&c)
+            .unwrap()
+            .contains("screen_hotkey = \"off\""));
+        assert!(AppConfig::parse("[app]\nscreen_hotkey = \"Shift+S\"\n").is_err());
+        let same =
+            AppConfig::parse("[app]\nhotkey = \"Ctrl+Alt+K\"\nscreen_hotkey = \"ctrl+alt+k\"\n");
+        assert!(same
+            .unwrap_err()
+            .to_string()
+            .contains("already the chat hotkey"));
     }
 
     #[test]

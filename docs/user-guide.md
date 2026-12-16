@@ -155,6 +155,12 @@ See [helpers.md](helpers.md).
   or a journal entry. `/clip what does this mean?` asks the model. For a
   screenshot, snip with Win+Shift+S first; the model's profile needs
   "Supports images" ticked.
+- **Drop a file** (text, Word, PDF or a picture) on the character or the
+  chat, then ask about it. **Ctrl+Alt+Shift+S** does the same with a
+  picture of the window you're in (`/screen` from the chat). A model without
+  pictures gets the text Windows reads in it. `/detach` drops it.
+- `/remember Sam owns the build box` keeps a fact in every chat in this
+  workspace. Settings, Memories, lists them, to pin or forget.
 
 ## The web and your files
 

@@ -294,15 +294,16 @@ fn journal_and_log() {
 #[test]
 fn memories() {
     let s = store();
+    // `/remember` pins: asked for in so many words, it's in every chat.
     assert!(ok(&s, "/remember Sam owns the build box").contains("M1"));
-    ok(&s, "/remember prefers short answers");
-    assert!(ok(&s, "/pin 2").contains("Pinned M2"));
+    assert!(ok(&s, "/remember prefers short answers").contains("every chat here"));
+    assert!(ok(&s, "/pin 1").contains("Unpinned M1"));
     let m = ok(&s, "/memories");
     assert!(
         m.find("M2").unwrap() < m.find("M1").unwrap(),
         "pinned first: {m}"
     );
-    assert!(ok(&s, "/pin m2").contains("Unpinned"));
+    assert!(ok(&s, "/pin m1").contains("Pinned M1"));
     assert!(ok(&s, "/forget 1").contains("Forgotten"));
     assert!(err(&s, "/forget 1").contains("no memory M1"));
     assert!(
@@ -419,7 +420,6 @@ fn offline_capture_and_restart() {
         ok(&s, "/task survive a restart due fri");
         ok_at(&s, at(2026, 12, 9, 9, 0), "/start 1");
         ok(&s, "/remember the walrus likes herring");
-        ok(&s, "/pin 1");
     }
     let s = Store::open(&path).unwrap();
     assert!(ok(&s, "/inbox").contains("captured while offline"));

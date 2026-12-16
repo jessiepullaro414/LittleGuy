@@ -64,6 +64,17 @@ There is no telemetry.
 
 ## Behaviour a security tool may flag
 
+- **Window pictures.** When the user presses the screen hotkey
+  (Ctrl+Alt+Shift+S by default, can be turned off in Settings) or types
+  `/screen`, Little Guy takes a picture of one window (`PrintWindow`, or a
+  screen copy of that window's area) to send to the user's chat model. If
+  that model doesn't take pictures, Windows' own OCR (`Windows.Media.Ocr`)
+  reads the text in it on the computer. Nothing is captured in the
+  background.
+- **Dropped files.** A file dropped on Little Guy is read (text, `.docx`,
+  PDF or a picture) and sent to the user's chat model with their next
+  message.
+
 - **Updates.** When the user chooses to install an update, Little Guy
   downloads the installer from the GitHub release, checks its SHA-256
   against the one GitHub lists, removes the "downloaded from the internet"

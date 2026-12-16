@@ -146,7 +146,8 @@ const HELP: &str = "\
 - `/report week` (or `last week`, `month`, `2026-12-01..2026-12-11`)
 
 **Memory and search**
-- `/remember Sam owns the build box` · `/memories` · `/pin 2` · `/forget 2` · `/memories export`
+- `/remember Sam owns the build box` (kept in every chat here) · `/memories` · `/pin 2` · `/forget 2` · `/memories export`
+- Settings lists the memories too, to pin or forget.
 - `/search cert renewal`
 
 **Time and workspaces**
@@ -174,6 +175,8 @@ const HELP: &str = "\
 - `/meetings` (today's, from your calendar) · `/meetings tomorrow` · `/meetings join` · `/meetings update`
 - `/digest` · `/digest save` · `/digest add C:\\code`
 - `/clip` · `/clip what does this mean?` · `/clip task` · `/clip remember`
+- Drop a file (text, Word, PDF or a picture) on me or the chat, then ask about it.
+- Ctrl+Alt+Shift+S takes a picture of the window you're in to ask about; `/screen` does it from here. `/detach` drops what's waiting to be sent.
 
 **Wardrobe and treats**
 - `/wardrobe` opens the wardrobe: click things to try them on · `/wardrobe list`
@@ -787,10 +790,12 @@ fn exec(store: &Store, ctx: &Ctx<'_>, cmd: &Command) -> Result<Reply, WorkError>
             Ok(Reply::ok(s))
         }
         Command::Remember(text) => {
+            // Asked for in so many words: pinned, so every chat here has it.
             let m = store.add_memory(ws, text, MemorySource::User, now_ms)?;
+            store.set_memory_pinned(ws, &m.id, true, now_ms)?;
             Ok(Reply::ok(format!(
-                "Got it, I'll remember that (**M{}**). `/pin {}` to keep it in every chat.",
-                m.seq, m.seq
+                "Got it, I'll keep that in mind in every chat here (**M{}**). `/pin {}` unpins it; `/forget {}` deletes it.",
+                m.seq, m.seq, m.seq
             )))
         }
         Command::Memories => {

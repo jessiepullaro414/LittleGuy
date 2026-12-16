@@ -18,6 +18,10 @@ pub struct Hotkey {
 /// keyboard layout", and Alt+Space opens a window's system menu.)
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
+/// The default for sending a picture of the window you're in. With Shift,
+/// so it leaves Ctrl+Alt+S to the apps that use it (some IDEs' settings).
+pub const DEFAULT_SCREEN_HOTKEY: &str = "Ctrl+Alt+Shift+S";
+
 impl Hotkey {
     /// `"Ctrl+Alt+Space"`, `"Win+Shift+L"`, `"Ctrl+Shift+F9"`, ... Case and
     /// spaces around `+` don't matter. At least one of Ctrl, Alt or Win is

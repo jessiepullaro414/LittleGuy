@@ -22,7 +22,7 @@ in (`now` plus a time zone), so every rule is tested with a fixed clock.
 | `/agenda` | Overdue, today, next 7 days, blocked, untriaged inbox count. |
 | `/inbox` · `/triage <n> task\|journal [kind]\|note\|drop` | Review quick captures; drop hides an item (kept, not deleted). |
 | `/journal [kind] <text>` · `/log` | Journal entry (kinds: finding, done, troubleshooting, decision, blocker, reference, note; default note); today's entries. |
-| `/remember <text>` · `/memories` · `/pin <n>` · `/forget <n>` | Memories. `/pin` toggles; pinned ones go into every prompt. `/forget` deletes (user only). |
+| `/remember <text>` · `/memories` · `/pin <n>` · `/forget <n>` | Memories. `/remember` saves it pinned (you asked in so many words); `/pin` toggles; pinned ones go into every prompt. `/forget` deletes (user only). Settings, Memories, lists them with Pin/Unpin and Forget, applied on Save. Memories the model saves (`memory_save`) are not pinned: it finds them with `search`, and you can pin them. |
 | `/memories export` | Writes `little-guy-memories-<workspace>-<date>.md` into the folder the app passes. |
 | `/search <words>` | Tasks, journal, memories, chat and inbox of this workspace. All words, prefix match. |
 | `/report week\|last week\|month\|last month\|today\|yesterday\|<from>..<to>` | Markdown draft of completed tasks and journal entries, with references. |

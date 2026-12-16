@@ -551,50 +551,8 @@ fn draw_tile(
 
 /// Read a picture (any format Windows can), shrunk to at most 800 px across.
 pub fn load_picture(path: &Path) -> std::result::Result<Rgba, String> {
-    use windows::Win32::Graphics::Imaging::*;
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    let bad = |e: windows::core::Error| format!("I can't read that picture ({}).", e.message());
-    unsafe {
-        let wic: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(bad)?;
-        let dec = wic
-            .CreateDecoderFromFilename(
-                &HSTRING::from(path.as_os_str()),
-                None,
-                GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )
-            .map_err(bad)?;
-        let frame = dec.GetFrame(0).map_err(bad)?;
-        let (mut w, mut h) = (0, 0);
-        frame.GetSize(&mut w, &mut h).map_err(bad)?;
-        if w == 0 || h == 0 {
-            return Err("That picture is empty.".into());
-        }
-        let k = (800.0 / w.max(h) as f64).min(1.0);
-        let (tw, th) = (
-            ((w as f64 * k).round() as u32).max(1),
-            ((h as f64 * k).round() as u32).max(1),
-        );
-        let scaler = wic.CreateBitmapScaler().map_err(bad)?;
-        scaler
-            .Initialize(&frame, tw, th, WICBitmapInterpolationModeFant)
-            .map_err(bad)?;
-        let conv = wic.CreateFormatConverter().map_err(bad)?;
-        conv.Initialize(
-            &scaler,
-            &GUID_WICPixelFormat32bppRGBA,
-            WICBitmapDitherTypeNone,
-            None,
-            0.0,
-            WICBitmapPaletteTypeCustom,
-        )
-        .map_err(bad)?;
-        let mut buf = vec![0u8; (tw * th * 4) as usize];
-        conv.CopyPixels(std::ptr::null(), tw * 4, &mut buf)
-            .map_err(bad)?;
-        Rgba::from_bytes(tw, th, &buf).ok_or_else(|| "That picture is empty.".to_string())
-    }
+    let (w, h, px) = crate::attach::wic_pixels(path, 800, true)?;
+    Rgba::from_bytes(w, h, &px).ok_or_else(|| "That picture is empty.".to_string())
 }
 
 // ---- the window ---------------------------------------------------------------------

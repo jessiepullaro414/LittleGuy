@@ -1,5 +1,5 @@
 //! What Little Guy can reach outside its own database: web pages and
-//! downloads ([`web`]), files ([`files`]), GitHub Actions runs
+//! downloads ([`web`]), files ([`files`]), dropped files ([`attach`]), GitHub Actions runs
 //! ([`github`]) and Little Guy's own updates ([`update`]).
 //!
 //! Everything here is blocking, for a worker thread, and takes a [`Stop`] to
@@ -7,6 +7,7 @@
 //! may run (docs/reach.md) and this crate holds the limits that hold
 //! whatever the answer.
 
+pub mod attach;
 pub mod files;
 pub mod github;
 pub mod update;
