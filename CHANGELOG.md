@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 - 2026-12-16
 
 - **Drop a file on the pet**: text files, Word (`.docx` and old `.doc`),
   RTF, OpenDocument, spreadsheets (`.xlsx`, `.xls`, `.xlsb`, `.ods`), slides
